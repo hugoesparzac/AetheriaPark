@@ -1,21 +1,31 @@
 # System Assumptions — AetheriaPark
 
-This document records the functional, security, data modeling, and reporting assumptions made for the **AetheriaPark** MVP to keep the design consistent and free of unnecessary complexity.
+This document records the functional, security, data modeling, and reporting assumptions agreed upon for **AetheriaPark** to keep the domain design consistent and unambiguous.
 
 ---
 
 ## 1. Domain & Scope Assumptions
 
-- **Single Park Operation:** The system serves a single amusement park operating in one local timezone (configured at the application level, e.g., `America/Mexico_City`). There is no multi-tenancy or multi-branch support.
+- **Single Park & Online Operation:** The system serves a single amusement park operating 100% online in one configured local timezone (e.g., `America/Mexico_City`) with a Spanish-only user interface. There is no multi-tenancy, multi-branch support, or offline mode.
 - **Currency:** All monetary values (`ticket_price`, `unit_price`, `total_amount`) use a single park currency stored as `NUMERIC(10, 2)`.
-- **One Assigned Ride per Operator:** Each ride can have one or more `RideOperator` employees assigned to it, and each `RideOperator` is assigned to at most one ride (`assigned_ride_id`). `Admin` employees cannot be assigned to a ride. A `RideOperator` may temporarily have no assigned ride (e.g., before initial assignment or when a ride is retired) to avoid creation-order deadlocks.
-- **Operating Schedules:** A ride can have one or more operating time blocks (e.g., `10:00–14:00` and `17:00–20:00`).
+- **Ride Catalog & Many-to-Many Operator Assignments:**
+    - `Admin` employees create, view, edit, and remove/deactivate park rides (`rides`) and manage staff ride assignments (`employee_rides`).
+    - Each `Ride` can have one or more `RideOperator` employees assigned to it, and each `RideOperator` can be assigned to one or more rides (or temporarily zero rides before initial assignment). `Admin` employees cannot be assigned to rides.
+    - A `RideOperator` can view and edit **only** the rides assigned to them, configure their schedules/capacities, sell tickets for them, and validate visitor check-in on them.
+- **Operating Schedules, Fixed-Duration Slots & Capacity:** A ride can have one or more operating time blocks (e.g., `10:00–14:00` and `17:00–20:00`):
     - `day_of_week` is optional (`0` = Sunday through `6` = Saturday). A `NULL` value means the schedule applies every day.
-    - Schedules do not cross midnight (`end_time > start_time`).
-    - A ticket time slot (`usage_time`) is valid when `start_time <= usage_time < end_time` (boundary closing time is excluded so tickets are not sold for the exact closing minute).
-    - Overlapping schedules for the same ride and day are rejected by business validation.
-- **Sale & Ticket Cardinality:** One `Sale` belongs to one `Buyer`, is registered by one `RideOperator` (`Employee`), and contains one or more `Ticket` records. Because each `Ticket` belongs to a single `Sale`, every ticket belongs to a single buyer.
-- **Historical Price Integrity:** `tickets.unit_price` stores a snapshot of `rides.ticket_price` at the time of purchase, and `sales.total_amount` stores the sum of its tickets. Changing a ride's price later never alters historical revenue reports.
+    - Schedules do not cross midnight (`end_time > start_time`), and overlapping schedules for the same ride and day (including daily `NULL` schedules) are rejected by business validation.
+    - Each schedule defines a fixed `slot_duration_minutes` (`> 0`, e.g., `30` or `60`) and `slot_capacity` (`> 0`).
+    - A ticket time slot (`usage_time`) is valid when `start_time <= usage_time < end_time`, aligns to a fixed-duration slot offset from `start_time` (`(usage_time - start_time)` is an exact multiple of `slot_duration_minutes` and `usage_time + slot_duration_minutes <= end_time`), and the count of active (non-deleted) tickets for `(ride_id, usage_date, usage_time)` is strictly less than `slot_capacity`.
+- **Buyer Management by Role:** `Admin` employees have full CRUD over `buyers` (register, search, edit, soft-delete). `RideOperator` employees can search existing buyers and register new buyers (quick registration at the ticket booth), without edit or delete permissions.
+- **Sale & Ticket Cardinality:** One `Sale` belongs to one `Buyer`, is registered by one `RideOperator` (`Employee`), and contains one or more `Ticket` records for active rides assigned to that operator. Because each `Ticket` belongs to a single `Sale`, every ticket belongs to a single buyer.
+- **7-Day Advance Window:** Tickets may only be purchased or rescheduled for a scheduled slot within **7 calendar days** from the current park date/time (`current_park_date <= usage_date <= current_park_date + 7 days` and scheduled date/time not in the past).
+- **Historical Price Integrity:** `tickets.unit_price` stores a snapshot of `rides.ticket_price` at the time of purchase, and `sales.total_amount` stores the sum of its active (non-deleted) child tickets. Changing a ride's price later never alters historical revenue reports.
+- **Ticket Vouchers, Rescheduling, Cancellation & Check-In:**
+    - Each issued ticket generates a printable/downloadable voucher containing its globally unique `ticket_code` and QR representation.
+    - **Single Reschedule (`> 24h`):** An unused (`checked_in_at IS NULL`), non-canceled (`deleted_at IS NULL`) ticket may be rescheduled **at most once** (`reschedule_count` increments from `0` to `1`) to another valid slot of the same ride within the 7-day advance window with available capacity, provided **more than 24 hours** remain before the ticket's currently scheduled park date/time.
+    - **Individual or Full Cancellation (`> 24h`):** Either an individual ticket or an entire sale can be canceled (soft-deleted) only when **more than 24 hours** remain before the scheduled park date/time of every affected ticket and none of the affected tickets have been checked in. Canceling an individual ticket frees its slot capacity, recalculates `sales.total_amount`, and automatically soft-deletes the parent `Sale` if no active tickets remain.
+    - **Ride Check-In:** A `RideOperator` validates visitor admission on their assigned rides by entering `ticket_code` or scanning its QR from the browser. Valid check-in sets `checked_in_at` and `checked_in_by_employee_id`, permanently locking the ticket against re-entry, rescheduling, or cancellation.
 
 ---
 
@@ -24,7 +34,7 @@ This document records the functional, security, data modeling, and reporting ass
 - **Internal Staff Only:** No public self-registration exists. Administrative employees (`Admin`) create `Employee` records and provision their `User` credentials.
 - **Initial Bootstrap Account:** At least one initial `Admin` employee and linked `User` account are provisioned via an idempotent database seeder on first startup (credentials injected via environment variables / user secrets, never hardcoded).
 - **Single Source of Truth for Roles:** The employee's role (`Admin` or `RideOperator`) lives on `employees.role` rather than being duplicated on `users`. JWT role claims are issued from `employees.role` during login, preventing role drift between the two tables.
-- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`. Deactivating a `User` (`is_active = false`) blocks login immediately without deleting historical sales linked to the employee.
+- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`. Deactivating a `User` (`is_active = false`) blocks login immediately without deleting historical sales or check-ins linked to the employee.
 - **Password Security:** Passwords are stored exclusively as salted hashes (`BCrypt`) and never returned in DTOs or logs.
 
 ---
@@ -34,27 +44,28 @@ This document records the functional, security, data modeling, and reporting ass
 - **Primary Keys:** All tables use `UUID` primary keys generated with **UUIDv7** (`Guid.CreateVersion7()` in .NET 10) for sequential B-tree index locality and non-enumerable IDs.
 - **Unique Ticket Codes:** `tickets.ticket_code` is generated in the backend using cryptographically secure randomness (`RandomNumberGenerator`) in a human-readable format (e.g., `AP-YYYYMMDD-XXXXXXXX`) and enforced with a database-level `UNIQUE` constraint.
 - **Pragmatic Auditing (No Shadow Audit Tables):** Every table includes `created_at`, `updated_at`, `created_by`, and `updated_by`, automatically populated by a single EF Core `SaveChangesInterceptor`. `created_by` and `updated_by` are nullable `UUID` foreign keys to `users.id` (nullable to support initial seed data and system tasks).
-- **Soft Deletes (`deleted_at`):** "Delete" operations across all CRUD (ABML) endpoints perform a soft delete by setting `deleted_at` (UTC timestamp) and applying EF Core global query filters (`deleted_at IS NULL`). This preserves referential integrity and ensures historical sales and financial reports remain accurate even after a ride, buyer, or employee is removed.
-    - Soft-deleting a `Sale` cascades the soft delete to its associated `Ticket` rows so voided sales are excluded from revenue and ticket counts.
-    - Uniqueness rules on mutable identifiers (`users.username`, `employees.document_number`, `buyers.document_number`, `rides.name`) use PostgreSQL partial unique indexes (`WHERE deleted_at IS NULL`), allowing re-creation after a logical deletion while keeping `tickets.ticket_code` globally unique.
+- **Soft Deletes (`deleted_at`):** Delete/cancel operations across all endpoints perform a soft delete by setting `deleted_at` (UTC timestamp) and applying EF Core global query filters (`deleted_at IS NULL`). This preserves referential integrity and ensures historical sales and financial reports remain accurate even after a ride, buyer, or employee is removed.
+    - Soft-deleting a `Sale` cascades the soft delete to all its remaining active `Ticket` rows so canceled sales are excluded from revenue, ticket counts, and slot occupancy.
+    - Uniqueness rules on mutable identifiers and active links (`users.username`, `users.employee_id`, `employees.document_number`, `employees.email`, `employee_rides(employee_id, ride_id)`, `buyers.document_number`, `rides.name`) use PostgreSQL partial unique indexes (`WHERE deleted_at IS NULL`), allowing re-creation after a logical deletion while keeping `tickets.ticket_code` globally unique.
 - **Optimistic Concurrency:** Handled via PostgreSQL's native system column `xmin` mapped as a concurrency token in EF Core Fluent API—no extra `row_version` column is required.
-- **Timestamps:** All `timestamptz` columns are stored in UTC. `usage_date` (`date`) and `usage_time` (`time`) represent wall-clock park date/time to match ride schedules cleanly without timezone shift bugs.
+- **Timestamps:** All `timestamptz` columns are stored in UTC. `usage_date` (`date`) and `usage_time` (`time`) represent wall-clock park date/time to match ride schedules and 24h/7-day rules cleanly without timezone shift bugs.
 
 ---
 
-## 4. Reporting & Query Assumptions
+## 4. Reporting & Query Assumptions (`Admin` Only)
 
-- **Direct Database Projections:** All 7+ reporting queries execute aggregations directly in PostgreSQL and project into dedicated read-only DTOs (`AsNoTracking()`).
-- **Date Filtering Semantics:**
-    - _Tickets sold on a given date_ (all rides or a specific ride) and _sales revenue by day / month & year_ filter by `sales.sale_date` converted to the park's local date, excluding soft-deleted sales/tickets.
-    - _Top buyer in a given month & year_ counts non-deleted `tickets` belonging to non-deleted `sales` in that month/year (ties broken by highest total amount spent, then alphabetically).
-    - _Top-selling ride to date_ counts all non-deleted `tickets` across all time up to the query timestamp.
-    - _Ride operators with assigned rides_ lists active (non-deleted) employees where `role = 'RideOperator'` along with their assigned ride (`LEFT JOIN` so unassigned operators are visible if needed, or filtered as required by the endpoint).
+- **Role Restriction & Direct Database Projections:** All 7 reporting queries are accessible exclusively to `Admin` users, execute aggregations directly in PostgreSQL, and project into dedicated read-only DTOs (`AsNoTracking()`).
+- **Date Filtering & Aggregation Semantics:**
+    - _Tickets sold on a given date_ (all rides or a specific ride) counts non-deleted `tickets` belonging to non-deleted `sales` filtered by **purchase date** (`sales.sale_date` converted to the park's local calendar date).
+    - _Sales revenue by day / month & year_ sums net revenue of non-deleted `sales` (`sales.total_amount`, equal to the sum of non-deleted child `tickets.unit_price`) filtered by `sales.sale_date` in the park's local timezone.
+    - _Ride operators with assigned rides_ lists active (non-deleted) employees where `role = 'RideOperator'` alongside all their active (non-deleted) assigned rides via `employee_rides` (`LEFT JOIN` so operators temporarily without assigned rides remain visible).
+    - _Top buyer in a given month & year_ counts non-deleted `tickets` belonging to non-deleted `sales` in that purchase month/year (ties broken by highest net amount spent, then alphabetically).
+    - _Top-selling ride to date_ counts all non-deleted `tickets` belonging to non-deleted `sales` across all time up to the query timestamp.
 
 ---
 
-## 5. Explicitly Out of Scope (MVP)
+## 5. Explicitly Out of Scope
 
-- Payment gateway integration, cash register reconciliation, refunds/partial cancellations, or tax calculations.
-- Ticket capacity limits per time slot or QR/barcode physical scanner hardware integration.
-- Multi-park management, localization/i18n, or distributed caching (Redis).
+- Online payment gateway integration, cash register reconciliation, partial monetary fee penalties, or tax calculations.
+- Dedicated physical turnstile/barcode hardware integration (check-in is browser-based via manual code entry or camera QR scan).
+- Multi-park management, public visitor web portal, offline sync, localization/i18n beyond Spanish UI copy, or distributed caching (Redis).

@@ -29,21 +29,22 @@ Internal management system for an amusement park to administer rides, operating 
 ### Roles & Access Control
 The system is strictly for internal park staff (no public self-registration; accounts are provisioned by administrators):
 
-- **`RideOperator`:** Manages rides, operating schedules, and ticket sales.
-- **`Admin`:** Manages buyers, employees, and user account assignments.
+- **`Admin`:** Manages the ride catalog, employees (including many-to-many ride assignments for operators), user login accounts, buyers, and all operational/financial reports.
+- **`RideOperator`:** Edits their assigned rides, configures operating schedules with fixed-duration slots and capacities, searches/registers buyers, sells/reschedules/cancels tickets, issues printable QR vouchers, and validates visitor check-in on assigned rides.
 
 ### Business Rules
-- **Operating Hours Validation:** Every ride has defined operating schedules (e.g., `17:00–20:00`, `20:00–23:00`). Ticket sales for a time outside the ride's active schedule (`start_time <= usage_time < end_time`) are rejected.
-- **Unique Tickets:** Each ticket has a globally unique identification code, belongs to a single buyer, and records the date, time slot, ride, and price snapshot.
+- **Schedules, Slots & Capacity Validation:** Every ride has non-overlapping operating schedules with fixed-duration time slots and per-slot capacity limits. Ticket sales and reschedules are restricted to a maximum **7-day advance window** on active slots (`start_time <= usage_time < end_time`) with available capacity.
+- **Rescheduling, Cancellation & Check-In:** Unused tickets can be rescheduled **at most once** or canceled (individually or as a full sale) only when **more than 24 hours** remain before the scheduled slot. Checking in a ticket (via code or browser QR scan) marks it as used and locks it against reuse, rescheduling, or cancellation.
+- **Unique Tickets & QR Vouchers:** Each ticket has a globally unique identification code, belongs to a single buyer, records the date, time slot, ride, and price snapshot, and provides a printable/downloadable QR voucher.
 
 ### Modules
-- **CRUD:** Users, Employees, Buyers, Rides & Schedules, Sales, and Tickets.
-- **Reports & Queries:**
-  - Total tickets sold across all rides on a specific date.
-  - Total tickets sold for a specific ride on a specific date.
-  - Total sales revenue for a specific day.
-  - Total sales revenue for a specific month and year.
-  - List of ride operators with their assigned rides.
+- **Operations:** Users, Employees & Ride Assignments, Buyers, Rides & Slot Schedules, Ticket Sales, QR Vouchers, Rescheduling/Cancellations, and Ride Check-In.
+- **Reports & Queries (`Admin` only):**
+  - Total non-canceled tickets sold across all rides on a specific purchase date.
+  - Total non-canceled tickets sold for a specific ride on a specific purchase date.
+  - Total net sales revenue for a specific day.
+  - Total net sales revenue for a specific month and year.
+  - List of active ride operators with all their assigned rides.
   - Top buyer by ticket volume for a specific month and year.
   - Top-selling ride to date.
 

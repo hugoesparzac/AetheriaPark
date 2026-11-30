@@ -8,11 +8,16 @@ Internal web management system for a **single amusement park** (no multi-tenancy
 - **UI copy only:** Spanish is permitted strictly for user-facing interface text (labels, buttons, validation messages shown to end users) when the UI is presented in Spanish.
 
 ### Roles & Core Business Rules
-- **`RideOperator`:** CRUD for rides and operating schedules; registers ticket sales and issues tickets.
-- **`Admin`:** CRUD for buyers, employees, and user account assignments.
-- **Operating Hours Validation:** Every ride has defined operating schedules (e.g., `17:00–20:00`, `20:00–23:00`). Selling a ticket for a time outside the ride's active schedule (`start_time <= usage_time < end_time`) MUST be rejected authoritatively in the backend (`SaleService`) and flagged in the frontend.
-- **Unique Tickets:** Every ticket has a globally unique identification code (enforced with a unique DB index), belongs to a single buyer, and stores the date, time slot, ride reference, and unit price snapshot.
-- **Reporting Queries:** Aggregate reports (tickets sold by date/ride, daily/monthly sales totals, operators with assigned rides, top buyer by month/year, top-selling ride) MUST use direct database projections (`Select` into read-only report DTOs with `AsNoTracking()`), never loading full entity graphs into memory.
+- **`Admin`:** Full CRUD for the ride catalog (`Rides`), `Employees` (including **many-to-many** ride assignments for `RideOperator` staff), `Users` (login account provisioning and activation/deactivation), and `Buyers`; exclusive access to all **7 operational and financial reports**.
+- **`RideOperator`:** Views/edits **only their assigned rides** and configures their operating schedules, fixed-duration time slots, and per-slot capacities; searches or registers new `Buyers` (no edit/delete); sells tickets for their assigned active rides, prints/downloads QR ticket vouchers, reschedules or cancels tickets/sales under the 24h rule, and validates visitor check-in on assigned rides.
+- **Schedules, Fixed-Duration Slots & Capacity:** Every ride defines non-overlapping operating schedules (daily or by day of week) with a fixed `slot_duration_minutes` and `slot_capacity`. Selling or rescheduling a ticket outside a valid active slot (`start_time <= usage_time < end_time`, aligned to slot duration), beyond the **7-day maximum advance window**, or when the slot capacity is full MUST be rejected authoritatively in the backend and flagged in the frontend.
+- **Rescheduling, Cancellation & Check-In Rules:**
+  - Tickets can be purchased or rescheduled at most **7 calendar days** ahead of the current park date/time.
+  - An unused, non-canceled ticket may be rescheduled **at most once** (`reschedule_count <= 1`) only when **more than 24 hours** remain before its currently scheduled date/time.
+  - Individual tickets or an entire sale may be canceled (soft-deleted) only when **more than 24 hours** remain before the scheduled date/time of the affected ticket(s) and none have been checked in; canceling an individual ticket recalculates `sales.total_amount` (and soft-deletes the parent `Sale` if no active tickets remain).
+  - Visitor check-in (via `ticket_code` lookup or browser QR scan on an operator's assigned ride) marks the ticket as used (`checked_in_at`), permanently preventing reuse, rescheduling, or cancellation.
+- **Unique Tickets & QR Vouchers:** Every ticket has a globally unique identification code (enforced with a unique DB index), belongs to a single buyer via its parent `Sale`, stores the date, time slot, ride reference, and unit price snapshot, and renders a printable/downloadable voucher with its code and QR.
+- **Reporting Queries (`Admin` only):** Aggregate reports (non-canceled tickets sold by **purchase date** across all rides or by ride, daily/monthly net sales revenue, active operators with all their assigned rides, top buyer by month/year, top-selling ride to date) MUST use direct database projections (`Select` into read-only report DTOs with `AsNoTracking()`), never loading full entity graphs into memory.
 
 ## Stack & Architecture
 - **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, `global.json`, and `compose.yml`.
@@ -87,3 +92,13 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 
 ## Project Conventions & Expensive Decisions
 <!-- Automatically updated when running /backlog and /pair -->
+- **100% Online Web Operation:** Internal browser-based portal only; no offline sync or local queue mode.
+- **Single Park, Single Currency & Spanish-Only UI:** One physical amusement park operating in one configured local timezone and currency (`NUMERIC(10, 2)`), with Spanish UI copy and English code/docs/GitHub issues.
+- **Internal Staff Access Only:** No public visitor portal, self-registration, or online payment checkout.
+- **Many-to-Many Operator–Ride Assignment (`employee_rides`):** A `RideOperator` can be assigned to one or more rides (or temporarily none upon creation), and a ride can have multiple assigned operators. `Admin` staff create/remove rides and manage assignments; operators only edit schedules, sell tickets, and check in visitors for their assigned rides.
+- **Fixed-Duration Time Slots & Per-Slot Capacity:** Schedules define `slot_duration_minutes` and `slot_capacity`; slot availability is enforced dynamically against non-deleted tickets for `(ride_id, usage_date, usage_time)`.
+- **Browser-Based QR Vouchers & Check-In:** Tickets generate printable/downloadable vouchers with unique code + QR and are checked in via browser camera QR scan or manual code entry (no dedicated physical turnstile hardware integration).
+- **Milestones Roadmap (GitHub Issues `#3`–`#16`):**
+  - `M1: Access, Staff & Ride Catalog` (`#3`–`#7`)
+  - `M2: Visitors, Ticketing & Ride Check-In` (`#8`–`#12`)
+  - `M3: Operational & Financial Reports` (`#13`–`#16`)
