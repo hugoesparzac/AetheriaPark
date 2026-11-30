@@ -1,0 +1,27 @@
+using AetheriaPark.Business.Features.Auth;
+using AetheriaPark.Data.Persistence;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace AetheriaPark.Business.Common;
+
+public static class BusinessServiceCollectionExtensions
+{
+    public static IServiceCollection AddBusinessServices(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        _ = services.AddDataServices();
+        _ = services.Configure<BootstrapAdminOptions>(
+            configuration.GetSection(BootstrapAdminOptions.SectionName));
+        _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        _ = services.AddScoped<AuthenticationService>();
+        _ = services.AddScoped<BootstrapAdminSeeder>();
+        _ = services.AddScoped<SignInRequestValidator>();
+        _ = services.AddSingleton(provider =>
+            new JwtTokenIssuer(provider.GetRequiredService<IOptions<JwtOptions>>().Value));
+
+        return services;
+    }
+}

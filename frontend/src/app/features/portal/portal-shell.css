@@ -1,0 +1,138 @@
+:host {
+  display: block;
+  min-height: 100dvh;
+  background: #f5f1e8;
+  color: #1f2937;
+}
+
+.portal {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-rows: auto 1fr;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background: #1f2937;
+  color: #fff;
+}
+
+.brand {
+  color: inherit;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.identity {
+  display: grid;
+  justify-items: end;
+  line-height: 1.25;
+}
+
+.employee-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.role {
+  color: #fcd34d;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sign-out {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.sign-out:hover {
+  background: rgb(255 255 255 / 12%);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(13rem, 16rem) 1fr;
+  gap: 1.5rem;
+  padding: 1.5rem;
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid rgb(31 41 55 / 8%);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 85%);
+  box-shadow: 0 8px 24px rgb(31 41 55 / 6%);
+}
+
+nav a {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.6rem;
+  color: #374151;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+nav a:hover {
+  background: #f3f4f6;
+}
+
+nav a.active {
+  background: #1f2937;
+  color: #fff;
+}
+
+.content {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid rgb(31 41 55 / 8%);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(31 41 55 / 6%);
+}
+
+@media (max-width: 760px) {
+  .workspace {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  nav {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  nav a {
+    white-space: nowrap;
+  }
+}
