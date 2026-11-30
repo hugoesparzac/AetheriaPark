@@ -1,0 +1,19 @@
+using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace AetheriaPark.Data.Persistence;
+
+public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext> options)
+    : DbContext(options)
+{
+    public DbSet<Employee> Employees => Set<Employee>();
+
+    public DbSet<User> Users => Set<User>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        _ = modelBuilder.ApplyConfigurationsFromAssembly(typeof(AetheriaParkDbContext).Assembly);
+    }
+}

@@ -1,0 +1,28 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+
+namespace AetheriaPark.IntegrationTests.Fixtures;
+
+public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
+    : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        _ = builder.UseEnvironment("Testing");
+        _ = builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = fixture.ConnectionString,
+                ["Jwt:Issuer"] = "AetheriaPark",
+                ["Jwt:Audience"] = "AetheriaParkPortal",
+                ["Jwt:SigningKey"] = "integration-test-signing-key-32-bytes!",
+                ["BootstrapAdmin:FirstName"] = "Ada",
+                ["BootstrapAdmin:LastName"] = "Lovelace",
+                ["BootstrapAdmin:DocumentNumber"] = "ADMIN-001",
+                ["BootstrapAdmin:Email"] = "admin@aetheria.park",
+                ["BootstrapAdmin:Username"] = "admin",
+                ["BootstrapAdmin:Password"] = "ChangeMe123!",
+            }));
+    }
+}

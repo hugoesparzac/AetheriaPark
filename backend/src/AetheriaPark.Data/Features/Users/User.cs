@@ -1,11 +1,10 @@
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Employees;
 
 namespace AetheriaPark.Data.Features.Users;
 
-public sealed class User
+public sealed class User : AuditableEntity
 {
-    public Guid Id { get; init; }
-
     public Guid EmployeeId { get; init; }
 
     public string Username { get; init; } = string.Empty;
