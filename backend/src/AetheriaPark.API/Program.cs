@@ -1,4 +1,5 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using AetheriaPark.API.Common;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
@@ -13,7 +14,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 const string FrontendCorsPolicy = "Frontend";
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+    options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
 builder.Services.AddProblemDetails();
 builder.Services.AddBusinessServices(builder.Configuration);
 _ = builder.Services
@@ -73,22 +75,30 @@ _ = builder.Services.AddCors(options =>
         policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 _ = builder.Services.AddRateLimiter(options =>
 {
-    _ = options.AddFixedWindowLimiter(RateLimitPolicies.Login, limiter =>
-    {
-        limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
-    });
+    _ = options.AddPolicy(
+        RateLimitPolicies.Login,
+        context => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
     options.OnRejected = async (context, cancellationToken) =>
     {
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.Headers["Retry-After"] = "60";
+        ProblemDetails problem = new()
+        {
+            Title = "Demasiados intentos",
+            Detail = "Espera un minuto antes de volver a intentar.",
+            Status = StatusCodes.Status429TooManyRequests,
+        };
         await context.HttpContext.Response.WriteAsJsonAsync(
-            new ProblemDetails
-            {
-                Title = "Demasiados intentos",
-                Detail = "Espera un minuto antes de volver a intentar.",
-                Status = StatusCodes.Status429TooManyRequests,
-            },
+            problem,
+            options: null,
+            contentType: "application/problem+json",
             cancellationToken);
     };
 });

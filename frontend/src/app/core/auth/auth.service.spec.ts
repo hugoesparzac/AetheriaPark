@@ -71,6 +71,8 @@ describe('AuthService', () => {
     // Assert
     expect(authenticatedBeforeExpiry).toBe(true);
     expect(authenticatedAfterExpiry).toBe(false);
+    expect(authService.session()).toBeNull();
+    expect(localStorage.getItem('aetheriapark.auth.session')).toBeNull();
   });
 });
 

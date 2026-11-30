@@ -88,6 +88,7 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
+        List<HttpStatusCode> statuses = [];
         HttpResponseMessage? response = null;
 
         // Act
@@ -96,14 +97,42 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             response = await client.PostAsJsonAsync(
                 "/api/auth/login",
                 new { Username = "admin", Password = "wrong-password" });
+            statuses.Add(response.StatusCode);
         }
 
         // Assert
         Assert.NotNull(response);
-        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(5, statuses.Count(status => status == HttpStatusCode.Unauthorized));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("60", response.Headers.GetValues("Retry-After").Single());
         ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
         Assert.NotNull(problem);
         Assert.Equal("Demasiados intentos", problem.Title);
+    }
+
+    [Fact]
+    public async Task PostLogin_ReturnsSpanishValidationProblem_WhenUsernameIsNull()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = (string?)null, Password = "ChangeMe123!" });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.Contains(
+            problem.Errors,
+            error => error.Key.Equals("Username", StringComparison.OrdinalIgnoreCase)
+                && error.Value.Contains("El usuario es obligatorio."));
     }
 
     [Theory]

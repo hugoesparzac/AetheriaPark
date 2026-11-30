@@ -23,7 +23,16 @@ export class AuthService {
 
   isAuthenticated(): boolean {
     const session = this._session();
-    return session !== null && !isExpired(session.token);
+    if (session === null) {
+      return false;
+    }
+
+    if (isExpired(session.token)) {
+      this.signOut();
+      return false;
+    }
+
+    return true;
   }
 
   isAdmin(): boolean {

@@ -37,12 +37,22 @@ export class Login {
       },
       error: (error: unknown) => {
         this.isSubmitting.set(false);
-        this.errorMessage.set(
-          error instanceof HttpErrorResponse && error.status === 401
-            ? 'Usuario o contraseña incorrectos.'
-            : 'No se pudo conectar con el servidor. Intenta nuevamente.'
-        );
+        this.errorMessage.set(loginErrorMessage(error));
       },
     });
   }
+}
+
+function loginErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 401) {
+      return 'Usuario o contraseña incorrectos.';
+    }
+
+    if (error.status === 429) {
+      return 'Demasiados intentos. Espera un minuto antes de volver a intentar.';
+    }
+  }
+
+  return 'No se pudo conectar con el servidor. Intenta nuevamente.';
 }

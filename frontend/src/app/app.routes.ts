@@ -13,6 +13,7 @@ export const routes: Routes = [
     path: 'portal',
     component: PortalShell,
     canActivate: [authGuard],
+    canActivateChild: [authGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'overview' },
       {

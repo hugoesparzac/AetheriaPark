@@ -67,6 +67,37 @@ describe('authInterceptor', () => {
     expect(navigate).toHaveBeenCalledWith(['/login']);
     httpMock.verify();
   });
+
+  it('authInterceptor_keepsSession_whenLoginReturns401', () => {
+    // Arrange
+    localStorage.clear();
+    const navigate = vi.fn().mockResolvedValue(true);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        { provide: Router, useValue: { navigate } },
+      ],
+    });
+    const authService = TestBed.inject(AuthService);
+    const http = TestBed.inject(HttpClient);
+    const httpMock = TestBed.inject(HttpTestingController);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+
+    // Act
+    http.post('/api/auth/login', {}).subscribe({ error: () => undefined });
+    const request = httpMock.expectOne('/api/auth/login');
+    request.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    // Assert
+    expect(authService.isAuthenticated()).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    httpMock.verify();
+  });
 });
 
 function createValidToken(): string {
