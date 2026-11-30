@@ -44,6 +44,62 @@ public sealed class SignInRequestValidatorTests
     }
 
     [Fact]
+    public void Validate_UsernameTooLong_ReturnsUsernameError()
+    {
+        // Arrange
+        SignInRequest request = new(new string('a', 51), "secret");
+
+        // Act
+        TestValidationResult<SignInRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.Username)
+            .WithErrorMessage("Username is too long.");
+        result.ShouldNotHaveValidationErrorFor(r => r.Password);
+    }
+
+    [Fact]
+    public void Validate_UsernameAtMaxLength_HasNoErrors()
+    {
+        // Arrange
+        SignInRequest request = new(new string('a', 50), "secret");
+
+        // Act
+        TestValidationResult<SignInRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Validate_PasswordTooLong_ReturnsPasswordError()
+    {
+        // Arrange
+        SignInRequest request = new("admin", new string('a', 129));
+
+        // Act
+        TestValidationResult<SignInRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.Password)
+            .WithErrorMessage("Password is too long.");
+        result.ShouldNotHaveValidationErrorFor(r => r.Username);
+    }
+
+    [Fact]
+    public void Validate_PasswordAtMaxLength_HasNoErrors()
+    {
+        // Arrange
+        SignInRequest request = new("admin", new string('a', 128));
+
+        // Act
+        TestValidationResult<SignInRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
     public void Validate_BothBlank_ReturnsBothErrors()
     {
         // Arrange
