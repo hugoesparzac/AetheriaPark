@@ -40,6 +40,42 @@ describe('Login', () => {
     expect(navigate).toHaveBeenCalledWith(['/portal']);
     httpMock.verify();
   });
+
+  it('loginComponent_showsSpanishGenericError_whenCredentialsAreRejected', async () => {
+    // Arrange
+    const navigate = vi.fn().mockResolvedValue(true);
+    TestBed.configureTestingModule({
+      imports: [Login],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Router, useValue: { navigate } },
+      ],
+    });
+    const fixture = TestBed.createComponent(Login);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    setInputValue(fixture.nativeElement, '#username', 'unknown');
+    setInputValue(fixture.nativeElement, '#password', 'wrong-password');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    const request = httpMock.expectOne('/api/auth/login');
+    request.flush(
+      { title: 'Credenciales inválidas', detail: 'Usuario o contraseña incorrectos.' },
+      { status: 401, statusText: 'Unauthorized' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Usuario o contraseña incorrectos.');
+    expect(navigate).not.toHaveBeenCalled();
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
