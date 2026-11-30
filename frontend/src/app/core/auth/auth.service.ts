@@ -1,0 +1,64 @@
+import { computed, Injectable, signal } from '@angular/core';
+
+export interface AuthSession {
+  token: string;
+  employeeName: string;
+  role: string;
+}
+
+const STORAGE_KEY = 'aetheriapark.auth.session';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly _session = signal<AuthSession | null>(readSession());
+  readonly session = this._session.asReadonly();
+  readonly isAuthenticated = computed(() => {
+    const session = this._session();
+    return session !== null && !isExpired(session.token);
+  });
+
+  signIn(session: AuthSession): void {
+    this._session.set(session);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  }
+
+  signOut(): void {
+    this._session.set(null);
+    localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+function readSession(): AuthSession | null {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const session = JSON.parse(raw) as AuthSession;
+    if (isExpired(session.token)) {
+      localStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
+
+    return session;
+  } catch {
+    localStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+}
+
+function isExpired(token: string): boolean {
+  const payload = token.split('.')[1];
+  if (!payload) {
+    return true;
+  }
+
+  try {
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(normalized)) as { exp?: number };
+    return typeof decoded.exp !== 'number' || decoded.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
