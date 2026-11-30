@@ -27,9 +27,34 @@ describe('AuthService', () => {
       role: 'Admin',
     });
   });
+  it('authService_discardsExpiredSession', () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({});
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createExpiredToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({});
+
+    // Act
+    const restoredSession = TestBed.inject(AuthService);
+
+    // Assert
+    expect(restoredSession.session()).toBeNull();
+    expect(restoredSession.isAuthenticated()).toBe(false);
+  });
 });
 
 function createValidToken(): string {
   const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 * 60 }));
+  return `header.${payload}.signature`;
+}
+
+function createExpiredToken(): string {
+  const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }));
   return `header.${payload}.signature`;
 }
