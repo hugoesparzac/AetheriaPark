@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
@@ -92,5 +93,33 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task ProtectedProfile_ReturnsEmployeeProfile_WithBearerToken()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/auth/me", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        CurrentUserResponse? profile = await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
+        Assert.NotNull(profile);
+        Assert.Equal("Ada Lovelace", profile.EmployeeName);
+        Assert.Equal("Admin", profile.Role);
+    }
+
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
+
+    private sealed record CurrentUserResponse(string EmployeeName, string Role);
 }
