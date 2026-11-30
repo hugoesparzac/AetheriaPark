@@ -16,6 +16,7 @@ export class AuthService {
     const session = this._session();
     return session !== null && !isExpired(session.token);
   });
+  readonly isAdmin = computed(() => this.isAuthenticated() && this._session()?.role === 'Admin');
 
   signIn(session: AuthSession): void {
     this._session.set(session);
