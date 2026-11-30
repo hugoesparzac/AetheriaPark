@@ -10,6 +10,8 @@ import { authGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 
 describe('authGuard', () => {
+  beforeEach(() => localStorage.clear());
+
   function evaluateGuard(): boolean | UrlTree {
     return TestBed.runInInjectionContext(() =>
       authGuard({} as ActivatedRouteSnapshot, { url: '/portal' } as RouterStateSnapshot)
@@ -28,6 +30,7 @@ describe('authGuard', () => {
     const missingSessionResult = evaluateGuard();
 
     // Assert
+    expect(missingSessionResult).toBeInstanceOf(UrlTree);
     expect(router.serializeUrl(missingSessionResult as UrlTree)).toBe('/login');
 
     // Arrange
@@ -42,6 +45,7 @@ describe('authGuard', () => {
     const expiredSessionResult = evaluateGuard();
 
     // Assert
+    expect(expiredSessionResult).toBeInstanceOf(UrlTree);
     expect(router.serializeUrl(expiredSessionResult as UrlTree)).toBe('/login');
   });
   it('authGuard_allowsProtectedRoute_whenSessionIsValid', () => {
