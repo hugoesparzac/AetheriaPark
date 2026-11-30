@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
 using AetheriaPark.API.Common;
@@ -32,7 +33,32 @@ _ = builder.Services.Configure<ApiBehaviorOptions>(options =>
     };
 });
 _ = builder.Services.Configure<ForwardedHeadersOptions>(options =>
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = builder.Configuration.GetValue("ForwardedHeaders:ForwardLimit", 1);
+
+    string[] knownProxies = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownProxies")
+        .Get<string[]>() ?? [];
+    foreach (string proxy in knownProxies)
+    {
+        if (IPAddress.TryParse(proxy, out IPAddress? address))
+        {
+            options.KnownProxies.Add(address);
+        }
+    }
+
+    string[] knownNetworks = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownIPNetworks")
+        .Get<string[]>() ?? [];
+    foreach (string network in knownNetworks)
+    {
+        if (System.Net.IPNetwork.TryParse(network, out System.Net.IPNetwork parsed))
+        {
+            options.KnownIPNetworks.Add(parsed);
+        }
+    }
+});
 builder.Services.AddBusinessServices(builder.Configuration);
 _ = builder.Services
     .AddOptions<JwtOptions>()

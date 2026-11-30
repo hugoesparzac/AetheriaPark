@@ -126,6 +126,62 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(problem);
         Assert.Equal("Demasiados intentos", problem.Title);
         Assert.Equal(HttpStatusCode.Unauthorized, otherIpResponse.StatusCode);
+        lastResponse.Dispose();
+    }
+
+    [Fact]
+    public async Task PostLogin_PartitionsRateLimitByForwardedClientIp()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        List<HttpStatusCode> statuses = [];
+
+        // Act
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            using HttpRequestMessage request = CreateLoginRequest(
+                "127.0.0.1",
+                "wrong-password",
+                "203.0.113.10");
+            using HttpResponseMessage response = await client.SendAsync(request);
+            statuses.Add(response.StatusCode);
+        }
+
+        using HttpRequestMessage otherClientRequest = CreateLoginRequest(
+            "127.0.0.1",
+            "wrong-password",
+            "203.0.113.11");
+        using HttpResponseMessage otherClientResponse =
+            await client.SendAsync(otherClientRequest);
+
+        // Assert
+        Assert.Equal(5, statuses.Count(status => status == HttpStatusCode.Unauthorized));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+        Assert.Equal(HttpStatusCode.Unauthorized, otherClientResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostLogin_ReturnsSpanishValidationProblem_WhenJsonIsMalformed()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using StringContent content = new("{ not-json", Encoding.UTF8, "application/json");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            new Uri("/api/auth/login", UriKind.Relative),
+            content);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.NotEmpty(problem.Errors);
     }
 
     [Fact]
@@ -264,7 +320,10 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Admin", profile.Role);
     }
 
-    private static HttpRequestMessage CreateLoginRequest(string ipAddress, string password)
+    private static HttpRequestMessage CreateLoginRequest(
+        string ipAddress,
+        string password,
+        string? forwardedFor = null)
     {
         HttpRequestMessage request = new(
             HttpMethod.Post,
@@ -273,6 +332,11 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             Content = JsonContent.Create(new { Username = "admin", Password = password }),
         };
         _ = request.Headers.TryAddWithoutValidation("X-Test-Remote-IP", ipAddress);
+        if (forwardedFor is not null)
+        {
+            _ = request.Headers.TryAddWithoutValidation("X-Forwarded-For", forwardedFor);
+        }
+
         return request;
     }
 
