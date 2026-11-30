@@ -1,4 +1,6 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { Observable, tap } from 'rxjs';
 
 export interface AuthSession {
   token: string;
@@ -6,10 +8,16 @@ export interface AuthSession {
   role: string;
 }
 
+export interface SignInCredentials {
+  username: string;
+  password: string;
+}
+
 const STORAGE_KEY = 'aetheriapark.auth.session';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly http = inject(HttpClient);
   private readonly _session = signal<AuthSession | null>(readSession());
   readonly session = this._session.asReadonly();
   readonly isAuthenticated = computed(() => {
@@ -17,6 +25,12 @@ export class AuthService {
     return session !== null && !isExpired(session.token);
   });
   readonly isAdmin = computed(() => this.isAuthenticated() && this._session()?.role === 'Admin');
+
+  login(credentials: SignInCredentials): Observable<AuthSession> {
+    return this.http
+      .post<AuthSession>('/api/auth/login', credentials)
+      .pipe(tap((session) => this.signIn(session)));
+  }
 
   signIn(session: AuthSession): void {
     this._session.set(session);
