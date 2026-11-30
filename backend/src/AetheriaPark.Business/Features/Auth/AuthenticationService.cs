@@ -20,6 +20,9 @@ public sealed class AuthenticationService(IUserRepository userRepository)
             return null;
         }
 
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await userRepository.SaveChangesAsync(cancellationToken);
+
         return new AuthenticatedUser(
             user.EmployeeId,
             $"{user.Employee.FirstName} {user.Employee.LastName}",

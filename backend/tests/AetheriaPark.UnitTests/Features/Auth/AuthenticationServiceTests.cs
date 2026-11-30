@@ -108,9 +108,42 @@ public sealed class AuthenticationServiceTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task AuthenticateAsync_RecordsLastLoginAt_OnSuccess()
+    {
+        // Arrange
+        Employee employee = new()
+        {
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Role = EmployeeRole.Admin,
+        };
+        User user = new()
+        {
+            IsActive = true,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("secret"),
+            Employee = employee,
+        };
+        AuthenticationService service = new(new FakeUserRepository(user));
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+
+        // Act
+        AuthenticatedUser? result = await service.AuthenticateAsync(
+            "admin",
+            "secret",
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.NotNull(user.LastLoginAt);
+        Assert.InRange(user.LastLoginAt.Value, before, DateTimeOffset.UtcNow);
+    }
+
     private sealed class FakeUserRepository(User? user) : IUserRepository
     {
         public Task<User?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
             Task.FromResult(user);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
