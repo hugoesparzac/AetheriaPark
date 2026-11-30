@@ -1,5 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet, Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 
 interface NavigationItem {
@@ -15,6 +15,7 @@ interface NavigationItem {
 })
 export class PortalShell {
   private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
 
   protected readonly session = this.authService.session;
   protected readonly roleLabel = computed(() => {
@@ -41,4 +42,9 @@ export class PortalShell {
       { path: '/portal/sales', label: 'Ventas' },
     ];
   });
+
+  protected signOut(): void {
+    this.authService.signOut();
+    void this.router.navigate(['/login']);
+  }
 }

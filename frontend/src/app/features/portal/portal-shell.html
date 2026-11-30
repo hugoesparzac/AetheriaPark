@@ -1,9 +1,14 @@
 <div class="portal">
   <header class="topbar">
     <a class="brand" routerLink="/portal">AetheriaPark</a>
-    <div class="identity">
-      <span class="employee-name">{{ session()?.employeeName }}</span>
-      <span class="role">{{ roleLabel() }}</span>
+    <div class="account">
+      <div class="identity">
+        <span class="employee-name">{{ session()?.employeeName }}</span>
+        <span class="role">{{ roleLabel() }}</span>
+      </div>
+      <button type="button" class="sign-out" aria-label="Cerrar sesión" (click)="signOut()">
+        Salir
+      </button>
     </div>
   </header>
 

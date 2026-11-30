@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { vi } from 'vitest';
 import { AuthService } from '../../core/auth/auth.service';
 import { PortalShell } from './portal-shell';
 
@@ -39,6 +40,36 @@ describe('PortalShell', () => {
       'Ventas',
       'Reportes',
     ]);
+  });
+
+  it('portalShell_signOut_clearsSessionAndRedirectsToLogin', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [PortalShell],
+      providers: [provideHttpClient(), provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+    const fixture = TestBed.createComponent(PortalShell);
+    fixture.detectChanges();
+    const signOutButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Cerrar sesión"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    signOutButton.click();
+    await fixture.whenStable();
+
+    // Assert
+    expect(authService.isAuthenticated()).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(['/login']);
   });
 });
 

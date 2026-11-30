@@ -29,6 +29,12 @@
   text-decoration: none;
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
 .identity {
   display: grid;
   justify-items: end;
@@ -46,6 +52,23 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.sign-out {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.sign-out:hover {
+  background: rgb(255 255 255 / 12%);
 }
 
 .workspace {
