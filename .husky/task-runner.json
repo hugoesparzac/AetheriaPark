@@ -1,0 +1,63 @@
+{
+  "tasks": [
+    {
+      "name": "dotnet-format-whitespace-staged",
+      "group": "pre-commit",
+      "command": "dotnet",
+      "args": ["format", "whitespace", "backend/AetheriaPark.slnx", "--include", "${staged}"],
+      "include": ["backend/**/*.cs"]
+    },
+    {
+      "name": "dotnet-format-style-staged",
+      "group": "pre-commit",
+      "command": "dotnet",
+      "args": ["format", "style", "backend/AetheriaPark.slnx", "--include", "${staged}"],
+      "include": ["backend/**/*.cs"]
+    },
+    {
+      "name": "angular-prettier-staged",
+      "group": "pre-commit",
+      "command": "./frontend/node_modules/.bin/prettier",
+      "args": [
+        "--config",
+        "frontend/.prettierrc",
+        "--ignore-path",
+        "frontend/.prettierignore",
+        "--write",
+        "${staged}"
+      ],
+      "include": ["frontend/**/*.{ts,html,scss,css,json}"]
+    },
+    {
+      "name": "angular-eslint-staged",
+      "group": "pre-commit",
+      "command": "./frontend/node_modules/.bin/eslint",
+      "args": ["--config", "frontend/eslint.config.js", "--fix", "${staged}"],
+      "include": ["frontend/**/*.{ts,html}"]
+    },
+    {
+      "name": "dotnet-format-analyzers",
+      "group": "pre-push",
+      "command": "dotnet",
+      "args": ["format", "analyzers", "backend/AetheriaPark.slnx", "--verify-no-changes"]
+    },
+    {
+      "name": "dotnet-build-check",
+      "group": "pre-push",
+      "command": "dotnet",
+      "args": ["build", "backend/AetheriaPark.slnx", "--no-restore"]
+    },
+    {
+      "name": "angular-lint-check",
+      "group": "pre-push",
+      "command": "npm",
+      "args": ["--prefix", "frontend", "run", "lint"]
+    },
+    {
+      "name": "angular-build-check",
+      "group": "pre-push",
+      "command": "npm",
+      "args": ["--prefix", "frontend", "run", "build"]
+    }
+  ]
+}

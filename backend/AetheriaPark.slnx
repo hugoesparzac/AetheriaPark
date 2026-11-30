@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AetheriaPark.API/AetheriaPark.API.csproj" />
+    <Project Path="src/AetheriaPark.Business/AetheriaPark.Business.csproj" />
+    <Project Path="src/AetheriaPark.Data/AetheriaPark.Data.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AetheriaPark.IntegrationTests/AetheriaPark.IntegrationTests.csproj" />
+    <Project Path="tests/AetheriaPark.UnitTests/AetheriaPark.UnitTests.csproj" />
+  </Folder>
+</Solution>

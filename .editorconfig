@@ -1,0 +1,207 @@
+# Top-most EditorConfig file
+root = true
+
+# ==============================================================================
+# Global defaults for all files
+# ==============================================================================
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.md]
+max_line_length = off
+trim_trailing_whitespace = false
+
+[*.{json,yml,yaml,xml,csproj,slnx,props,targets,http}]
+indent_size = 2
+
+[{*.sh,Dockerfile,*.Dockerfile,.husky/*}]
+end_of_line = lf
+indent_size = 2
+
+# ==============================================================================
+# Angular / Frontend (TypeScript, HTML, Styles)
+# ==============================================================================
+[*.{ts,js,mjs,cjs,html,scss,css}]
+indent_size = 2
+
+[*.{ts,js,mjs,cjs}]
+quote_type = single
+ij_typescript_use_double_quotes = false
+
+# ==============================================================================
+# C# Formatting, Modern Style & Naming Rules
+# ==============================================================================
+[*.cs]
+# Indentation & Spacing
+csharp_indent_case_contents = true
+csharp_indent_case_contents_when_block = true
+csharp_indent_switch_labels = true
+csharp_indent_labels = one_less_than_current
+csharp_space_after_cast = false
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_space_between_method_call_parameter_list_parentheses = false
+csharp_space_between_method_declaration_parameter_list_parentheses = false
+csharp_space_between_parentheses = false
+csharp_space_before_colon_in_inheritance_clause = true
+csharp_space_after_colon_in_inheritance_clause = true
+
+# Newline & Brace Preferences (Allman style)
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_new_line_before_members_in_object_initializers = true
+csharp_new_line_before_members_in_anonymous_types = true
+csharp_new_line_between_query_expression_clauses = true
+
+# Using Directives
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_using_directive_placement = outside_namespace:warning
+
+# Modern C# Syntax Enforcement
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_prefer_braces = true:warning
+csharp_prefer_simple_using_statement = true:warning
+csharp_style_prefer_collection_expression = true:warning
+csharp_style_prefer_primary_constructors = suggestion
+csharp_style_prefer_switch_expression = true:warning
+csharp_style_prefer_pattern_matching = true:warning
+csharp_style_prefer_not_pattern = true:warning
+csharp_style_prefer_extended_property_pattern = true:warning
+csharp_style_pattern_matching_over_is_with_cast_check = true:warning
+csharp_style_pattern_matching_over_as_with_null_check = true:warning
+csharp_style_prefer_null_check_over_type_check = true:warning
+csharp_style_unused_value_expression_statement_preference = discard_variable:warning
+csharp_style_unused_value_assignment_preference = discard_variable:warning
+
+# 'var' Preferences
+csharp_style_var_for_built_in_types = false:warning
+csharp_style_var_when_type_is_apparent = true:warning
+csharp_style_var_elsewhere = false:warning
+
+# Expression-Bodied Members & Modifiers
+csharp_style_expression_bodied_accessors = true:warning
+csharp_style_expression_bodied_properties = true:warning
+csharp_style_expression_bodied_constructors = false:warning
+csharp_style_expression_bodied_methods = when_on_single_line:suggestion
+dotnet_style_readonly_field = true:warning
+dotnet_style_prefer_auto_properties = true:warning
+dotnet_style_object_initializer = true:warning
+dotnet_style_collection_initializer = true:warning
+dotnet_style_coalesce_expression = true:warning
+dotnet_style_null_propagation = true:warning
+dotnet_style_qualification_for_field = false:warning
+dotnet_style_qualification_for_property = false:warning
+dotnet_style_qualification_for_method = false:warning
+dotnet_style_qualification_for_event = false:warning
+dotnet_style_predefined_type_for_locals_parameters_members = true:warning
+dotnet_style_predefined_type_for_member_access = true:warning
+
+# ==============================================================================
+# Naming Conventions (Order matters: most specific rules first)
+# ==============================================================================
+# Interfaces -> IPascalCase
+dotnet_naming_rule.interface_should_be_begins_with_i.severity = warning
+dotnet_naming_rule.interface_should_be_begins_with_i.symbols = interface
+dotnet_naming_rule.interface_should_be_begins_with_i.style = begins_with_i
+
+dotnet_naming_symbols.interface.applicable_kinds = interface
+dotnet_naming_symbols.interface.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+
+dotnet_naming_style.begins_with_i.required_prefix = I
+dotnet_naming_style.begins_with_i.capitalization = pascal_case
+
+# Types (Classes, Structs, Enums, Records, Delegates) -> PascalCase
+dotnet_naming_rule.types_should_be_pascal_case.severity = warning
+dotnet_naming_rule.types_should_be_pascal_case.symbols = types
+dotnet_naming_rule.types_should_be_pascal_case.style = pascal_case
+
+dotnet_naming_symbols.types.applicable_kinds = class, struct, interface, enum, delegate
+dotnet_naming_symbols.types.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+# Constants -> PascalCase (must appear before private_fields)
+dotnet_naming_rule.constants_should_be_pascal_case.severity = warning
+dotnet_naming_rule.constants_should_be_pascal_case.symbols = constants
+dotnet_naming_rule.constants_should_be_pascal_case.style = pascal_case
+
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+dotnet_naming_symbols.constants.required_modifiers = const
+
+# Private & Internal Fields -> _camelCase
+dotnet_naming_rule.private_fields_should_be_camel_case.severity = warning
+dotnet_naming_rule.private_fields_should_be_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_should_be_camel_case.style = underscore_camel_case
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private, internal, private_protected
+dotnet_naming_symbols.private_fields.required_modifiers =
+
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+
+# Public & Internal Members (Methods, Properties, Events) -> PascalCase
+dotnet_naming_rule.public_members_should_be_pascal_case.severity = warning
+dotnet_naming_rule.public_members_should_be_pascal_case.symbols = public_members
+dotnet_naming_rule.public_members_should_be_pascal_case.style = pascal_case
+
+dotnet_naming_symbols.public_members.applicable_kinds = property, method, event
+dotnet_naming_symbols.public_members.applicable_accessibilities = public, internal, private, protected, protected_internal, private_protected
+
+# ==============================================================================
+# Code Analysis Overrides (tuned for AnalysisLevel = latest-all)
+# ==============================================================================
+# Do not require ConfigureAwait(false) in ASP.NET Core / application code
+dotnet_diagnostic.CA2007.severity = none
+
+# Do not force .resx localization for string literals in logs or exceptions
+dotnet_diagnostic.CA1303.severity = none
+
+# Redundant when <Nullable>enable</Nullable> is active
+dotnet_diagnostic.CA1062.severity = none
+
+# Avoid false positives on internal classes instantiated via DI, reflection, or serializers
+dotnet_diagnostic.CA1812.severity = none
+
+# Allow domain-specific suffixes (e.g., Event, Collection) where appropriate
+dotnet_diagnostic.CA1711.severity = none
+
+# Allow collection property setters required by model binders, EF Core, and deserializers
+dotnet_diagnostic.CA2227.severity = none
+
+# Keep high-performance LoggerMessage source generators as a suggestion, not a build blocker
+dotnet_diagnostic.CA1848.severity = suggestion
+
+# Keep general exception catch warnings as suggestions (useful for global exception middleware)
+dotnet_diagnostic.CA1031.severity = suggestion
+
+# Allow public Controllers and Program in executable Web API project (needed by integration tests)
+dotnet_diagnostic.CA1515.severity = none
+
+# ==============================================================================
+# Test Projects Overrides (xUnit / Integration Tests)
+# ==============================================================================
+[**/*{Tests,Test}/{*.cs,**/*.cs}]
+# Allow underscores in descriptive test method names (e.g., Method_Scenario_ExpectedResult)
+dotnet_diagnostic.CA1707.severity = none
+
+# Allow non-static test methods required by xUnit
+dotnet_diagnostic.CA1822.severity = none
+
+# Allow unused return values in mock setups and assertions
+dotnet_diagnostic.CA1806.severity = none
+dotnet_diagnostic.IDE0058.severity = none
+
+# ==============================================================================
+# Generated Code (EF Core Migrations)
+# ==============================================================================
+[**/Migrations/*.cs]
+generated_code = true
