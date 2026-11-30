@@ -1,3 +1,4 @@
+
 version: 2
 updates:
   - package-ecosystem: "nuget"
@@ -24,7 +25,9 @@ updates:
           - "*"
     ignore:
       - dependency-name: "typescript"
-      update-types: ["version-update:semver-major", "version-update:semver-minor"]
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
     commit-message:
       prefix: "chore"
       include: "scope"
