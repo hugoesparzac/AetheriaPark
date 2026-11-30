@@ -29,7 +29,7 @@ Database engine: **PostgreSQL 16** (configured via EF Core Fluent API in `Aether
 
 ## 1. `rides`
 
-Stores the amusement park rides available for ticket sales.
+Stores the amusement park rides managed in the catalog by `Admin` staff and operated by assigned `RideOperator` staff.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
@@ -44,7 +44,7 @@ Stores the amusement park rides available for ticket sales.
 
 ## 2. `ride_schedules`
 
-Defines the operating time blocks for each ride. Checked by `VentaService` before issuing any ticket.
+Defines the operating time blocks, fixed-duration slots, and per-slot capacities for each ride. Validated by `SaleService` and `TicketService` before issuing or rescheduling any ticket.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
@@ -53,6 +53,8 @@ Defines the operating time blocks for each ride. Checked by `VentaService` befor
 |`day_of_week`|`smallint`|Yes|`CHECK (day_of_week IS NULL OR day_of_week BETWEEN 0 AND 6)`|`NULL` for every day; otherwise `0` (Sunday) to `6` (Saturday).|
 |`start_time`|`time`|No|—|Opening time of the operating block (inclusive).|
 |`end_time`|`time`|No|`CHECK (end_time > start_time)`|Closing time of the operating block (exclusive).|
+|`slot_duration_minutes`|`integer`|No|`CHECK (slot_duration_minutes > 0)`|Fixed duration in minutes of each admission turn within the block (e.g., `30`, `60`).|
+|`slot_capacity`|`integer`|No|`CHECK (slot_capacity > 0)`|Maximum number of active tickets allowed per `(ride_id, usage_date, usage_time)` slot.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
 ---
@@ -70,12 +72,24 @@ Stores park personnel. Acts as the single source of truth for staff roles.
 |`email`|`varchar(255)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Work email address.|
 |`phone`|`varchar(30)`|Yes|—|Contact phone number.|
 |`role`|`varchar(30)`|No|`CHECK (role IN ('Admin', 'RideOperator'))`|Staff role controlling system permissions.|
-|`assigned_ride_id`|`uuid`|Yes|`FK -> rides(id)`, `CHECK (role <> 'Admin' OR assigned_ride_id IS NULL)`|Ride assigned to a `RideOperator`; always `NULL` for `Admin`.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
 ---
 
-## 4. `users`
+## 4. `employee_rides`
+
+Many-to-many join table assigning one or more rides to `RideOperator` employees (`Admin` employees cannot have active rows).
+
+|Column|Type|Nullable|Constraints / Default|Description|
+|---|---|---|---|---|
+|`id`|`uuid`|No|`PK`|Unique assignment identifier.|
+|`employee_id`|`uuid`|No|`FK -> employees(id)`|`RideOperator` employee assigned to the ride.|
+|`ride_id`|`uuid`|No|`FK -> rides(id)`|Assigned park ride.|
+|_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
+
+---
+
+## 5. `users`
 
 Stores authentication credentials provisioned by `Admin` staff and linked 1-to-1 with an `employees` record.
 
@@ -91,9 +105,9 @@ Stores authentication credentials provisioned by `Admin` staff and linked 1-to-1
 
 ---
 
-## 5. `buyers`
+## 6. `buyers`
 
-Stores park visitors registered by `Admin` staff before purchasing ride tickets.
+Stores park visitors registered by `Admin` staff or `RideOperator` staff (quick registration) before purchasing ride tickets.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
@@ -107,7 +121,7 @@ Stores park visitors registered by `Admin` staff before purchasing ride tickets.
 
 ---
 
-## 6. `sales`
+## 7. `sales`
 
 Records ticket purchase transactions registered by a `RideOperator` for a `Buyer`.
 
@@ -116,25 +130,28 @@ Records ticket purchase transactions registered by a `RideOperator` for a `Buyer
 |`id`|`uuid`|No|`PK`|Unique sale transaction identifier.|
 |`buyer_id`|`uuid`|No|`FK -> buyers(id)`|Buyer who purchased the tickets.|
 |`employee_id`|`uuid`|No|`FK -> employees(id)`|`RideOperator` employee who registered the sale.|
-|`sale_date`|`timestamptz`|No|`DEFAULT now()`|UTC timestamp when the sale was completed (used for daily/monthly revenue reports).|
-|`total_amount`|`numeric(10,2)`|No|`CHECK (total_amount >= 0)`|Total sale amount (sum of child `tickets.unit_price`).|
+|`sale_date`|`timestamptz`|No|`DEFAULT now()`|UTC timestamp when the sale was completed (used for daily/monthly ticket volume and revenue reports).|
+|`total_amount`|`numeric(10,2)`|No|`CHECK (total_amount >= 0)`|Net sale amount (sum of active non-deleted child `tickets.unit_price`).|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
 ---
 
-## 7. `tickets`
+## 8. `tickets`
 
-Represents individual ride admission tickets issued within a `Sale`.
+Represents individual ride admission tickets issued within a `Sale`, supporting QR vouchers, single-time rescheduling, individual cancellation, and ride check-in.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
 |`id`|`uuid`|No|`PK`|Unique ticket identifier.|
 |`sale_id`|`uuid`|No|`FK -> sales(id)`|Parent sale transaction (determines the ticket's single `Buyer`).|
 |`ride_id`|`uuid`|No|`FK -> rides(id)`|Ride that this ticket grants access to.|
-|`ticket_code`|`varchar(32)`|No|`UNIQUE` (global)|Cryptographically generated unique ticket code (e.g., `AP-20261129-XXXXXXXX`).|
-|`usage_date`|`date`|No|—|Scheduled park calendar date for using the ticket.|
-|`usage_time`|`time`|No|—|Scheduled admission time; must fall within an active `ride_schedules` block.|
+|`ticket_code`|`varchar(32)`|No|`UNIQUE` (global)|Cryptographically generated unique ticket code (e.g., `AP-20261129-XXXXXXXX`) encoded in the QR voucher.|
+|`usage_date`|`date`|No|—|Scheduled park calendar date for using the ticket (within 7 days of purchase/reschedule).|
+|`usage_time`|`time`|No|—|Scheduled admission turn start time; must match a valid `ride_schedules` slot with available capacity.|
 |`unit_price`|`numeric(10,2)`|No|`CHECK (unit_price >= 0)`|Price snapshot copied from `rides.ticket_price` at purchase time.|
+|`reschedule_count`|`smallint`|No|`DEFAULT 0`, `CHECK (reschedule_count IN (0, 1))`|Tracks whether the ticket has already used its single allowed reschedule.|
+|`checked_in_at`|`timestamptz`|Yes|`CHECK ((checked_in_at IS NULL) = (checked_in_by_employee_id IS NULL))`|UTC timestamp when visitor check-in was validated (`NULL` until used).|
+|`checked_in_by_employee_id`|`uuid`|Yes|`FK -> employees(id)`|`RideOperator` employee who validated visitor check-in at the ride.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
 ---
@@ -144,15 +161,19 @@ Represents individual ride admission tickets issued within a `Sale`.
 |Table|Index Name|Columns|Purpose|
 |---|---|---|---|
 |`rides`|`ux_rides_name_active`|`(name)` WHERE `deleted_at IS NULL`|Prevents duplicate active ride names.|
-|`ride_schedules`|`ix_ride_schedules_ride_day_time`|`(ride_id, day_of_week, start_time, end_time)`|Fast schedule validation during ticket sales.|
+|`ride_schedules`|`ix_ride_schedules_ride_day_time`|`(ride_id, day_of_week, start_time, end_time)`|Fast schedule and slot lookup during ticket sales and rescheduling.|
 |`employees`|`ux_employees_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate employee IDs.|
 |`employees`|`ux_employees_email_active`|`(email)` WHERE `deleted_at IS NULL`|Prevents duplicate employee emails.|
-|`employees`|`ix_employees_assigned_ride_id`|`(assigned_ride_id)`|Optimizes operator-by-ride listing report.|
+|`employees`|`ix_employees_role`|`(role)`|Optimizes active `RideOperator` filtering in staffing report.|
+|`employee_rides`|`ux_employee_rides_employee_ride_active`|`(employee_id, ride_id)` WHERE `deleted_at IS NULL`|Prevents duplicate active operator-to-ride assignments.|
+|`employee_rides`|`ix_employee_rides_ride_id`|`(ride_id)`|Optimizes lookup of operators assigned to a ride.|
 |`users`|`ux_users_employee_id_active`|`(employee_id)` WHERE `deleted_at IS NULL`|Enforces 1-to-1 active user per employee.|
 |`users`|`ux_users_username_active`|`(username)` WHERE `deleted_at IS NULL`|Fast login lookup and unique usernames.|
 |`buyers`|`ux_buyers_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate buyer registrations.|
-|`sales`|`ix_sales_sale_date`|`(sale_date)`|Optimizes daily and monthly revenue reports.|
+|`sales`|`ix_sales_sale_date`|`(sale_date)`|Optimizes daily/monthly ticket volume and revenue reports by purchase date.|
 |`sales`|`ix_sales_buyer_sale_date`|`(buyer_id, sale_date)`|Optimizes top buyer per month/year report.|
-|`tickets`|`ux_tickets_ticket_code`|`(ticket_code)`|Enforces globally unique ticket identification codes.|
-|`tickets`|`ix_tickets_ride_usage_date`|`(ride_id, usage_date)`|Optimizes tickets-by-ride and top-selling ride reports.|
-|`tickets`|`ix_tickets_usage_date`|`(usage_date)`|Optimizes total tickets sold by date report.|
+|`sales`|`ix_sales_employee_id`|`(employee_id)`|Optimizes sales lookup by operator.|
+|`tickets`|`ux_tickets_ticket_code`|`(ticket_code)`|Enforces globally unique ticket identification codes and fast check-in lookup.|
+|`tickets`|`ix_tickets_sale_id`|`(sale_id)`|Optimizes sale detail loading and cascading sale cancellation.|
+|`tickets`|`ix_tickets_ride_slot_active`|`(ride_id, usage_date, usage_time)`|Optimizes per-slot capacity validation during sales and rescheduling.|
+|`tickets`|`ix_tickets_ride_id`|`(ride_id)`|Optimizes tickets-by-ride and top-selling ride reports.|
