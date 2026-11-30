@@ -9,21 +9,37 @@ on:
       - ".github/workflows/frontend-ci.yml"
   pull_request:
     branches: ["main", "develop"]
-    paths:
-      - "frontend/**"
-      - ".editorconfig"
-      - ".github/workflows/frontend-ci.yml"
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: frontend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Frontend Changes
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - name: Check changed files
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            frontend:
+              - "frontend/**"
+              - ".editorconfig"
+              - ".github/workflows/frontend-ci.yml"
+
   build:
     name: Format, Lint, Build & Test (Angular)
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,10 +47,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
