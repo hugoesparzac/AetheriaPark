@@ -89,26 +89,66 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
         List<HttpStatusCode> statuses = [];
-        HttpResponseMessage? response = null;
+        HttpResponseMessage? lastResponse = null;
 
         // Act
         for (int attempt = 0; attempt < 6; attempt++)
         {
-            response = await client.PostAsJsonAsync(
-                "/api/auth/login",
-                new { Username = "admin", Password = "wrong-password" });
+            using HttpRequestMessage request = CreateLoginRequest(
+                "10.0.0.1",
+                "wrong-password");
+            HttpResponseMessage response = await client.SendAsync(request);
             statuses.Add(response.StatusCode);
+            if (attempt == 5)
+            {
+                lastResponse = response;
+            }
+            else
+            {
+                response.Dispose();
+            }
         }
 
+        using HttpRequestMessage otherIpRequest = CreateLoginRequest(
+            "10.0.0.2",
+            "wrong-password");
+        using HttpResponseMessage otherIpResponse = await client.SendAsync(otherIpRequest);
+
         // Assert
-        Assert.NotNull(response);
+        Assert.NotNull(lastResponse);
         Assert.Equal(5, statuses.Count(status => status == HttpStatusCode.Unauthorized));
         Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("60", response.Headers.GetValues("Retry-After").Single());
-        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.Equal(
+            "application/problem+json",
+            lastResponse.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("60", lastResponse.Headers.GetValues("Retry-After").Single());
+        ProblemDetails? problem = await lastResponse.Content.ReadFromJsonAsync<ProblemDetails>();
         Assert.NotNull(problem);
         Assert.Equal("Demasiados intentos", problem.Title);
+        Assert.Equal(HttpStatusCode.Unauthorized, otherIpResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostLogin_ReturnsSpanishValidationProblem_WhenBodyIsNull()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using StringContent content = new("null", Encoding.UTF8, "application/json");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            new Uri("/api/auth/login", UriKind.Relative),
+            content);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.NotEmpty(problem.Errors);
     }
 
     [Fact]
@@ -222,6 +262,18 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(profile);
         Assert.Equal("Ada Lovelace", profile.EmployeeName);
         Assert.Equal("Admin", profile.Role);
+    }
+
+    private static HttpRequestMessage CreateLoginRequest(string ipAddress, string password)
+    {
+        HttpRequestMessage request = new(
+            HttpMethod.Post,
+            new Uri("/api/auth/login", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new { Username = "admin", Password = password }),
+        };
+        _ = request.Headers.TryAddWithoutValidation("X-Test-Remote-IP", ipAddress);
+        return request;
     }
 
     private static string CreateExpiredToken()

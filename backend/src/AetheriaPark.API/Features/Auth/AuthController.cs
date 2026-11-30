@@ -21,9 +21,15 @@ public sealed class AuthController(
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<LoginResponse>> Login(
-        [FromBody] SignInRequest request,
+        [FromBody] SignInRequest? request,
         CancellationToken cancellationToken)
     {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
         ValidationResult validation = await signInRequestValidator.ValidateAsync(
             request,
             cancellationToken);
@@ -34,12 +40,7 @@ public sealed class AuthController(
                 ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
             }
 
-            return BadRequest(new ValidationProblemDetails(ModelState)
-            {
-                Title = "Datos inválidos",
-                Detail = "Revisa los campos del formulario.",
-                Status = StatusCodes.Status400BadRequest,
-            });
+            return BadRequest(CreateValidationProblem());
         }
 
         AuthenticatedUser? user = await authenticationService.AuthenticateAsync(
@@ -70,4 +71,12 @@ public sealed class AuthController(
         string role = User.FindFirst("role")?.Value ?? string.Empty;
         return Ok(new CurrentUserResponse(employeeName, role));
     }
+
+    private ValidationProblemDetails CreateValidationProblem() =>
+        new(ModelState)
+        {
+            Title = "Datos inválidos",
+            Detail = "Revisa los campos del formulario.",
+            Status = StatusCodes.Status400BadRequest,
+        };
 }

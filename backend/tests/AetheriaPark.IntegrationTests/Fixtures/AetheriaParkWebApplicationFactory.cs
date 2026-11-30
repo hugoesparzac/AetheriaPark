@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AetheriaPark.IntegrationTests.Fixtures;
 
@@ -12,6 +13,8 @@ public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         _ = builder.UseEnvironment("Testing");
+        _ = builder.ConfigureServices(services =>
+            services.AddSingleton<IStartupFilter, RemoteIpStartupFilter>());
         _ = builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {

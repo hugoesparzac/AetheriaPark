@@ -4,6 +4,7 @@ using AetheriaPark.API.Common;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
@@ -17,6 +18,21 @@ const string FrontendCorsPolicy = "Frontend";
 builder.Services.AddControllers(options =>
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
 builder.Services.AddProblemDetails();
+_ = builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        ValidationProblemDetails problem = new(context.ModelState)
+        {
+            Title = "Datos inválidos",
+            Detail = "Revisa los campos del formulario.",
+            Status = StatusCodes.Status400BadRequest,
+        };
+        return new BadRequestObjectResult(problem);
+    };
+});
+_ = builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
 builder.Services.AddBusinessServices(builder.Configuration);
 _ = builder.Services
     .AddOptions<JwtOptions>()
@@ -131,6 +147,7 @@ if (app.Environment.IsDevelopment())
 }
 
 _ = app.UseExceptionHandler();
+_ = app.UseForwardedHeaders();
 _ = app.UseCors(FrontendCorsPolicy);
 _ = app.UseRateLimiter();
 if (!app.Environment.IsEnvironment("Testing"))
