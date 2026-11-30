@@ -1,0 +1,21 @@
+<div class="portal">
+  <header class="topbar">
+    <a class="brand" routerLink="/portal">AetheriaPark</a>
+    <div class="identity">
+      <span class="employee-name">{{ session()?.employeeName }}</span>
+      <span class="role">{{ roleLabel() }}</span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <nav aria-label="Navegación principal">
+      @for (item of navigation(); track item.path) {
+        <a [routerLink]="item.path" routerLinkActive="active">{{ item.label }}</a>
+      }
+    </nav>
+
+    <main class="content">
+      <router-outlet />
+    </main>
+  </div>
+</div>
