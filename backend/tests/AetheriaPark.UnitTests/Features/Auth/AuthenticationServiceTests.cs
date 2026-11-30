@@ -1,0 +1,41 @@
+using AetheriaPark.Business.Features.Auth;
+using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Users;
+
+namespace AetheriaPark.UnitTests.Features.Auth;
+
+public sealed class AuthenticationServiceTests
+{
+    [Fact]
+    public async Task AuthenticateAsync_ReturnsProfileAndRole_WhenAdminCredentialsAreValid()
+    {
+        Employee employee = new()
+        {
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Role = EmployeeRole.Admin,
+        };
+        User user = new()
+        {
+            IsActive = true,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("secret"),
+            Employee = employee,
+        };
+        AuthenticationService service = new(new FakeUserRepository(user));
+
+        AuthenticatedUser? result = await service.AuthenticateAsync(
+            "admin",
+            "secret",
+            CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("Ada Lovelace", result.EmployeeName);
+        Assert.Equal(EmployeeRole.Admin, result.Role);
+    }
+
+    private sealed class FakeUserRepository(User? user) : IUserRepository
+    {
+        public Task<User?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
+            Task.FromResult(user);
+    }
+}
