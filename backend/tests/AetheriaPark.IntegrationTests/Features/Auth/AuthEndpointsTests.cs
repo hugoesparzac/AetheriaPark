@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace AetheriaPark.IntegrationTests.Features.Auth;
@@ -42,6 +43,38 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.False(string.IsNullOrWhiteSpace(payload.Token));
         Assert.Equal("Ada Lovelace", payload.EmployeeName);
         Assert.Equal("Admin", payload.Role);
+    }
+
+    [Theory]
+    [InlineData("unknown", "ChangeMe123!", false)]
+    [InlineData("admin", "wrong-password", false)]
+    [InlineData("admin", "ChangeMe123!", true)]
+    public async Task PostLogin_ReturnsGenericUnauthorized_ForUnknownPasswordOrInactiveAccount(
+        string username,
+        string password,
+        bool deactivateAccount)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        if (deactivateAccount)
+        {
+            await using AetheriaParkDbContext db = new(_options);
+            _ = await db.Users
+                .Where(user => user.Username == username)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.IsActive, false));
+        }
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = username, Password = password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Usuario o contraseña incorrectos.", problem.Detail);
     }
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
