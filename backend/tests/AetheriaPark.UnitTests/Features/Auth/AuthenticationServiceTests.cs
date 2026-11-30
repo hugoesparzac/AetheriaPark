@@ -80,6 +80,34 @@ public sealed class AuthenticationServiceTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task AuthenticateAsync_RejectsDeactivatedUser_WithGenericInvalidCredentials()
+    {
+        // Arrange
+        Employee employee = new()
+        {
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Role = EmployeeRole.Admin,
+        };
+        User user = new()
+        {
+            IsActive = false,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("secret"),
+            Employee = employee,
+        };
+        AuthenticationService service = new(new FakeUserRepository(user));
+
+        // Act
+        AuthenticatedUser? result = await service.AuthenticateAsync(
+            "admin",
+            "secret",
+            CancellationToken.None);
+
+        // Assert
+        Assert.Null(result);
+    }
+
     private sealed class FakeUserRepository(User? user) : IUserRepository
     {
         public Task<User?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
