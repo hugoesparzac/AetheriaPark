@@ -77,5 +77,20 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Usuario o contraseña incorrectos.", problem.Detail);
     }
 
+    [Fact]
+    public async Task ProtectedProfile_ReturnsUnauthorized_WithoutBearerToken()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/auth/me", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 }
