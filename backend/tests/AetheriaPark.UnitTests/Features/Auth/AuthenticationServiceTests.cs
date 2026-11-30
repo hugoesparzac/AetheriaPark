@@ -9,6 +9,7 @@ public sealed class AuthenticationServiceTests
     [Fact]
     public async Task AuthenticateAsync_ReturnsProfileAndRole_WhenAdminCredentialsAreValid()
     {
+        // Arrange
         Employee employee = new()
         {
             FirstName = "Ada",
@@ -23,14 +24,32 @@ public sealed class AuthenticationServiceTests
         };
         AuthenticationService service = new(new FakeUserRepository(user));
 
+        // Act
         AuthenticatedUser? result = await service.AuthenticateAsync(
             "admin",
             "secret",
             CancellationToken.None);
 
+        // Assert
         Assert.NotNull(result);
         Assert.Equal("Ada Lovelace", result.EmployeeName);
         Assert.Equal(EmployeeRole.Admin, result.Role);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_RejectsUnknownUsername_WithGenericInvalidCredentials()
+    {
+        // Arrange
+        AuthenticationService service = new(new FakeUserRepository(null));
+
+        // Act
+        AuthenticatedUser? result = await service.AuthenticateAsync(
+            "unknown",
+            "secret",
+            CancellationToken.None);
+
+        // Assert
+        Assert.Null(result);
     }
 
     private sealed class FakeUserRepository(User? user) : IUserRepository
