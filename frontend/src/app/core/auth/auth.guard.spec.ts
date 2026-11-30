@@ -44,9 +44,32 @@ describe('authGuard', () => {
     // Assert
     expect(router.serializeUrl(expiredSessionResult as UrlTree)).toBe('/login');
   });
+  it('authGuard_allowsProtectedRoute_whenSessionIsValid', () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      providers: [provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+
+    // Act
+    const result = evaluateGuard();
+
+    // Assert
+    expect(result).toBe(true);
+  });
 });
 
 function createExpiredToken(): string {
   const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }));
+  return `header.${payload}.signature`;
+}
+
+function createValidToken(): string {
+  const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 * 60 }));
   return `header.${payload}.signature`;
 }
