@@ -7,6 +7,8 @@ namespace AetheriaPark.IntegrationTests.Fixtures;
 public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
     : WebApplicationFactory<Program>
 {
+    internal const string SigningKey = "integration-test-signing-key-32-bytes!";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         _ = builder.UseEnvironment("Testing");
@@ -16,7 +18,7 @@ public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
                 ["ConnectionStrings:DefaultConnection"] = fixture.ConnectionString,
                 ["Jwt:Issuer"] = "AetheriaPark",
                 ["Jwt:Audience"] = "AetheriaParkPortal",
-                ["Jwt:SigningKey"] = "integration-test-signing-key-32-bytes!",
+                ["Jwt:SigningKey"] = SigningKey,
                 ["BootstrapAdmin:FirstName"] = "Ada",
                 ["BootstrapAdmin:LastName"] = "Lovelace",
                 ["BootstrapAdmin:DocumentNumber"] = "ADMIN-001",

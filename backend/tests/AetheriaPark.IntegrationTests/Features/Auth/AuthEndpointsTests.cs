@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AetheriaPark.IntegrationTests.Features.Auth;
 
@@ -79,6 +83,78 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task PostLogin_ReturnsTooManyRequests_AfterRepeatedFailures()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        HttpResponseMessage? response = null;
+
+        // Act
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            response = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new { Username = "admin", Password = "wrong-password" });
+        }
+
+        // Assert
+        Assert.NotNull(response);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Demasiados intentos", problem.Title);
+    }
+
+    [Theory]
+    [InlineData("", "ChangeMe123!", "Username")]
+    [InlineData("admin", "", "Password")]
+    [InlineData(" ", " ", "Username")]
+    public async Task PostLogin_ReturnsValidationProblem_WhenCredentialsAreBlank(
+        string username,
+        string password,
+        string expectedField)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = username, Password = password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        KeyValuePair<string, string[]> fieldErrors = problem.Errors.Single(error =>
+            error.Key.Equals(expectedField, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(fieldErrors.Value);
+    }
+
+    [Theory]
+    [InlineData("expired")]
+    [InlineData("malformed")]
+    public async Task ProtectedProfile_ReturnsUnauthorized_ForExpiredOrMalformedToken(string tokenKind)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        string token = tokenKind == "expired" ? CreateExpiredToken() : "not-a-jwt";
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/auth/me", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task ProtectedProfile_ReturnsUnauthorized_WithoutBearerToken()
     {
         // Arrange
@@ -117,6 +193,29 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(profile);
         Assert.Equal("Ada Lovelace", profile.EmployeeName);
         Assert.Equal("Admin", profile.Role);
+    }
+
+    private static string CreateExpiredToken()
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(-5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", Guid.NewGuid().ToString()),
+                new Claim("name", "Ada Lovelace"),
+                new Claim("role", "Admin"),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);

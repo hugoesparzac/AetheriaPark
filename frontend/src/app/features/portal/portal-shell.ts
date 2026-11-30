@@ -25,7 +25,7 @@ export class PortalShell {
   protected readonly navigation = computed<NavigationItem[]>(() => {
     if (this.session()?.role === 'Admin') {
       return [
-        { path: '/portal', label: 'Resumen' },
+        { path: '/portal/overview', label: 'Resumen' },
         { path: '/portal/employees', label: 'Empleados' },
         { path: '/portal/users', label: 'Usuarios' },
         { path: '/portal/rides', label: 'Atracciones' },
@@ -36,10 +36,11 @@ export class PortalShell {
     }
 
     return [
-      { path: '/portal', label: 'Resumen' },
+      { path: '/portal/overview', label: 'Resumen' },
       { path: '/portal/rides', label: 'Mis atracciones' },
       { path: '/portal/buyers', label: 'Compradores' },
       { path: '/portal/sales', label: 'Ventas' },
+      { path: '/portal/check-in', label: 'Check-in' },
     ];
   });
 

@@ -1,6 +1,18 @@
 @AetheriaPark.API_HostAddress = http://localhost:5299
+@token = paste-token-from-login-here
 
-GET {{AetheriaPark.API_HostAddress}}/weatherforecast/
+POST {{AetheriaPark.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "change_me_admin_password"
+}
+
+###
+
+GET {{AetheriaPark.API_HostAddress}}/api/auth/me
+Authorization: Bearer {{token}}
 Accept: application/json
 
 ###

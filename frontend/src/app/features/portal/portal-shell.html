@@ -15,7 +15,12 @@
   <div class="workspace">
     <nav aria-label="Navegación principal">
       @for (item of navigation(); track item.path) {
-        <a [routerLink]="item.path" routerLinkActive="active">{{ item.label }}</a>
+        <a
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          >{{ item.label }}</a
+        >
       }
     </nav>
 

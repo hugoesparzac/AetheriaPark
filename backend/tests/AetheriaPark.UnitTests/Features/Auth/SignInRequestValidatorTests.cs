@@ -21,7 +21,7 @@ public sealed class SignInRequestValidatorTests
 
         // Assert
         result.ShouldHaveValidationErrorFor(r => r.Username)
-            .WithErrorMessage("Username is required.");
+            .WithErrorMessage("El usuario es obligatorio.");
         result.ShouldNotHaveValidationErrorFor(r => r.Password);
     }
 
@@ -39,7 +39,7 @@ public sealed class SignInRequestValidatorTests
 
         // Assert
         result.ShouldHaveValidationErrorFor(r => r.Password)
-            .WithErrorMessage("Password is required.");
+            .WithErrorMessage("La contraseña es obligatoria.");
         result.ShouldNotHaveValidationErrorFor(r => r.Username);
     }
 
@@ -54,7 +54,7 @@ public sealed class SignInRequestValidatorTests
 
         // Assert
         result.ShouldHaveValidationErrorFor(r => r.Username)
-            .WithErrorMessage("Username is too long.");
+            .WithErrorMessage("El usuario es demasiado largo.");
         result.ShouldNotHaveValidationErrorFor(r => r.Password);
     }
 
@@ -82,7 +82,7 @@ public sealed class SignInRequestValidatorTests
 
         // Assert
         result.ShouldHaveValidationErrorFor(r => r.Password)
-            .WithErrorMessage("Password is too long.");
+            .WithErrorMessage("La contraseña es demasiado larga.");
         result.ShouldNotHaveValidationErrorFor(r => r.Username);
     }
 

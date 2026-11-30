@@ -104,7 +104,7 @@ AetheriaPark/
 ├── .gitattributes
 ├── .gitignore
 ├── AGENTS.md                        # Repository instructions for AI coding agents
-├── compose.yml                      # Local PostgreSQL container
+├── compose.yaml                     # Local PostgreSQL container
 ├── CONTRIBUTING.md
 ├── global.json                      # Pins .NET 10 SDK across the monorepo
 ├── LICENSE
@@ -143,6 +143,23 @@ docker compose up -d
 ```
 
 ### 3. Backend (.NET 10)
+
+Configure local secrets outside the repository (required before the first run):
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=aetheria_park;Username=aetheria_user;Password=change_me_local_password" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:Issuer" "AetheriaPark" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:Audience" "AetheriaParkPortal" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -hex 48)" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:FirstName" "Ada" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:LastName" "Lovelace" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:DocumentNumber" "ADMIN-001" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Email" "admin@aetheria.park" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Username" "admin" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Password" "change_me_admin_password" --project backend/src/AetheriaPark.API
+```
+
+Use the same PostgreSQL values as `.env`. Never commit real secrets. On startup the API applies EF Core migrations and idempotently seeds the bootstrap Admin account.
 
 ```bash
 dotnet restore backend/AetheriaPark.slnx

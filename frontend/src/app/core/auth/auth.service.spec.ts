@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
+import { afterEach, vi } from 'vitest';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
+  afterEach(() => vi.useRealTimers());
   it('authService_restoresValidSession_fromLocalStorage', () => {
     // Arrange
     localStorage.clear();
@@ -47,6 +49,29 @@ describe('AuthService', () => {
     expect(restoredSession.session()).toBeNull();
     expect(restoredSession.isAuthenticated()).toBe(false);
   });
+
+  it('authService_rejectsSession_afterTokenExpiry', () => {
+    // Arrange
+    localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(0));
+    TestBed.configureTestingModule({});
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createTokenWithExpiry(60),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+
+    // Act
+    const authenticatedBeforeExpiry = authService.isAuthenticated();
+    vi.setSystemTime(new Date(120_000));
+    const authenticatedAfterExpiry = authService.isAuthenticated();
+
+    // Assert
+    expect(authenticatedBeforeExpiry).toBe(true);
+    expect(authenticatedAfterExpiry).toBe(false);
+  });
 });
 
 function createValidToken(): string {
@@ -56,5 +81,10 @@ function createValidToken(): string {
 
 function createExpiredToken(): string {
   const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 60 }));
+  return `header.${payload}.signature`;
+}
+
+function createTokenWithExpiry(exp: number): string {
+  const payload = btoa(JSON.stringify({ exp }));
   return `header.${payload}.signature`;
 }

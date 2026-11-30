@@ -18,6 +18,7 @@ public static class BusinessServiceCollectionExtensions
         _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         _ = services.AddScoped<AuthenticationService>();
         _ = services.AddScoped<BootstrapAdminSeeder>();
+        _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddSingleton(provider =>
             new JwtTokenIssuer(provider.GetRequiredService<IOptions<JwtOptions>>().Value));
 

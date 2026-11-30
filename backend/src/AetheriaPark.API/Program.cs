@@ -1,7 +1,10 @@
 using System.Text;
+using AetheriaPark.API.Common;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
@@ -13,6 +16,19 @@ const string FrontendCorsPolicy = "Frontend";
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddBusinessServices(builder.Configuration);
+_ = builder.Services
+    .AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Issuer),
+        "JWT issuer is not configured.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Audience),
+        "JWT audience is not configured.")
+    .Validate(
+        options => Encoding.UTF8.GetByteCount(options.SigningKey) >= 32,
+        "JWT signing key must be at least 32 bytes.")
+    .ValidateOnStart();
 
 _ = builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -44,9 +60,38 @@ _ = builder.Services
         };
     });
 _ = builder.Services.AddAuthorization();
+string[] allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? ["http://localhost:4200"];
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins = ["http://localhost:4200"];
+}
+
 _ = builder.Services.AddCors(options =>
     options.AddPolicy(FrontendCorsPolicy, policy =>
-        policy.WithOrigins("http://localhost:4200").AllowAnyHeader().AllowAnyMethod()));
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+_ = builder.Services.AddRateLimiter(options =>
+{
+    _ = options.AddFixedWindowLimiter(RateLimitPolicies.Login, limiter =>
+    {
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new ProblemDetails
+            {
+                Title = "Demasiados intentos",
+                Detail = "Espera un minuto antes de volver a intentar.",
+                Status = StatusCodes.Status429TooManyRequests,
+            },
+            cancellationToken);
+    };
+});
 _ = builder.Services.AddOpenApi(options =>
     options.AddDocumentTransformer((document, _, _) =>
     {
@@ -77,6 +122,7 @@ if (app.Environment.IsDevelopment())
 
 _ = app.UseExceptionHandler();
 _ = app.UseCors(FrontendCorsPolicy);
+_ = app.UseRateLimiter();
 if (!app.Environment.IsEnvironment("Testing"))
 {
     _ = app.UseHttpsRedirection();

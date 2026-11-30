@@ -8,14 +8,14 @@ public sealed class SignInRequestValidator : AbstractValidator<SignInRequest>
     {
         _ = RuleFor(request => request.Username)
             .NotEmpty()
-            .WithMessage("Username is required.")
+            .WithMessage("El usuario es obligatorio.")
             .MaximumLength(50)
-            .WithMessage("Username is too long.");
+            .WithMessage("El usuario es demasiado largo.");
 
         _ = RuleFor(request => request.Password)
             .NotEmpty()
-            .WithMessage("Password is required.")
+            .WithMessage("La contraseña es obligatoria.")
             .MaximumLength(128)
-            .WithMessage("Password is too long.");
+            .WithMessage("La contraseña es demasiado larga.");
     }
 }

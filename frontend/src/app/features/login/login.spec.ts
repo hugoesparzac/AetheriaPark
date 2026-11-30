@@ -76,6 +76,39 @@ describe('Login', () => {
     expect(navigate).not.toHaveBeenCalled();
     httpMock.verify();
   });
+
+  it('loginComponent_showsConnectionError_whenServerFails', async () => {
+    // Arrange
+    const navigate = vi.fn().mockResolvedValue(true);
+    TestBed.configureTestingModule({
+      imports: [Login],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Router, useValue: { navigate } },
+      ],
+    });
+    const fixture = TestBed.createComponent(Login);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    setInputValue(fixture.nativeElement, '#username', 'admin');
+    setInputValue(fixture.nativeElement, '#password', 'ChangeMe123!');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    const request = httpMock.expectOne('/api/auth/login');
+    request.flush({ title: 'Server error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('No se pudo conectar con el servidor. Intenta nuevamente.');
+    expect(navigate).not.toHaveBeenCalled();
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 
 export interface AuthSession {
@@ -20,11 +20,15 @@ export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly _session = signal<AuthSession | null>(readSession());
   readonly session = this._session.asReadonly();
-  readonly isAuthenticated = computed(() => {
+
+  isAuthenticated(): boolean {
     const session = this._session();
     return session !== null && !isExpired(session.token);
-  });
-  readonly isAdmin = computed(() => this.isAuthenticated() && this._session()?.role === 'Admin');
+  }
+
+  isAdmin(): boolean {
+    return this.isAuthenticated() && this._session()?.role === 'Admin';
+  }
 
   login(credentials: SignInCredentials): Observable<AuthSession> {
     return this.http
