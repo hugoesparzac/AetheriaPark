@@ -622,6 +622,11 @@ public sealed class EmployeeServiceTests
 
         public void Remove(Ride ride) => Rides.Remove(ride);
 
+        public Task ClearActiveAssignmentsAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task SaveChangesAsync(CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }

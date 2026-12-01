@@ -81,6 +81,7 @@ public sealed class RideService(IRideRepository rideRepository)
         Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
             ?? throw new RideNotFoundException("La atracción no existe.");
 
+        await rideRepository.ClearActiveAssignmentsAsync(ride.Id, cancellationToken);
         rideRepository.Remove(ride);
         await SaveChangesAsync(cancellationToken);
     }

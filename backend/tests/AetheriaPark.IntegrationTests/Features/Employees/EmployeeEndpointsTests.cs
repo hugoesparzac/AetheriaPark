@@ -451,6 +451,48 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             assignment => assignment.DeletedAt != null);
     }
 
+    [Fact]
+    public async Task RideRemoval_ClearsActiveOperatorAssignments()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-600",
+            email: "grace.ride.removal@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{carousel.Id}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        EmployeeResponse listed = Assert.Single(
+            employees,
+            employee => employee.Id == created.Id);
+        Assert.Empty(listed.AssignedRides);
+
+        await using AetheriaParkDbContext db = new(_options);
+        EmployeeRide assignment = Assert.Single(
+            await db.EmployeeRides
+                .IgnoreQueryFilters()
+                .Where(candidate => candidate.EmployeeId == created.Id
+                    && candidate.RideId == carousel.Id)
+                .ToListAsync());
+        Assert.NotNull(assignment.DeletedAt);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
