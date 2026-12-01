@@ -15,6 +15,13 @@ public sealed class EmployeeService(IEmployeeRepository employeeRepository)
     {
         string documentNumber = request.DocumentNumber.Trim();
         string email = request.Email.Trim().ToLowerInvariant();
+        EmployeeRole role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false);
+        if (role == EmployeeRole.Admin && request.RideIds is { Count: > 0 })
+        {
+            throw new EmployeeRideAssignmentException(
+                "Un administrador no puede tener atracciones asignadas.");
+        }
+
         bool documentExists = await employeeRepository.ExistsByDocumentAsync(
             documentNumber,
             null,
@@ -43,7 +50,7 @@ public sealed class EmployeeService(IEmployeeRepository employeeRepository)
             DocumentNumber = documentNumber,
             Email = email,
             Phone = NormalizePhone(request.Phone),
-            Role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false),
+            Role = role,
         };
 
         await employeeRepository.AddAsync(employee, cancellationToken);

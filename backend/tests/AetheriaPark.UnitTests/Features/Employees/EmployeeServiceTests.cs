@@ -121,6 +121,34 @@ public sealed class EmployeeServiceTests
         Assert.Equal(0, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task CreateAsync_RejectsAdminWithRideAssignments()
+    {
+        // Arrange
+        FakeEmployeeRepository repository = new();
+        EmployeeService service = new(repository);
+        EmployeeRequest request = new(
+            FirstName: "Ada",
+            LastName: "Lovelace",
+            DocumentNumber: "DOC-003",
+            Email: "ada.admin@example.com",
+            Phone: null,
+            Role: "Admin",
+            RideIds: [Guid.CreateVersion7()]);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        EmployeeRideAssignmentException exception =
+            await Assert.ThrowsAsync<EmployeeRideAssignmentException>(act);
+        Assert.Equal(
+            "Un administrador no puede tener atracciones asignadas.",
+            exception.Message);
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeEmployeeRepository : IEmployeeRepository
     {
         public List<Employee> Added { get; } = [];
