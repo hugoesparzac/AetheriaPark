@@ -1,0 +1,26 @@
+using AetheriaPark.Business.Features.Rides;
+using FluentValidation.TestHelper;
+
+namespace AetheriaPark.UnitTests.Features.Rides;
+
+public sealed class RideRequestValidatorTests
+{
+    private readonly RideRequestValidator _validator = new();
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("   ")]
+    public void Validate_BlankName_ReturnsSpanishRequiredError(string name)
+    {
+        // Arrange
+        RideRequest request = new(name, null, 100m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.Name)
+            .WithErrorMessage("El nombre de la atracción es obligatorio.");
+    }
+}

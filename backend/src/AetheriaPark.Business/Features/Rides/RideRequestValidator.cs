@@ -1,0 +1,13 @@
+using FluentValidation;
+
+namespace AetheriaPark.Business.Features.Rides;
+
+public sealed class RideRequestValidator : AbstractValidator<RideRequest>
+{
+    public RideRequestValidator()
+    {
+        _ = RuleFor(request => request.Name)
+            .Must(name => !string.IsNullOrWhiteSpace(name))
+            .WithMessage("El nombre de la atracción es obligatorio.");
+    }
+}
