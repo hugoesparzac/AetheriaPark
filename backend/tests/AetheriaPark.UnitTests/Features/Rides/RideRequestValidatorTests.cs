@@ -37,4 +37,18 @@ public sealed class RideRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.Name)
             .WithErrorMessage("El nombre de la atracción es demasiado largo.");
     }
+
+    [Fact]
+    public void Validate_DescriptionAboveMaxLength_ReturnsSpanishLengthError()
+    {
+        // Arrange
+        RideRequest request = new("Montaña Rusa", new string('d', 501), 100m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.Description)
+            .WithErrorMessage("La descripción es demasiado larga.");
+    }
 }
