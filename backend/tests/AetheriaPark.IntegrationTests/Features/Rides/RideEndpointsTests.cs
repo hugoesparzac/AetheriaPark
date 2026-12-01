@@ -328,6 +328,58 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RideMutations_AttributeCreatedAndUpdatedBy_ToAuthenticatedAdmin()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        Guid adminUserId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            adminUserId = await db.Users
+                .Where(user => user.Username == "admin")
+                .Select(user => user.Id)
+                .SingleAsync();
+        }
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{created.Id}",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Renovada",
+                TicketPrice = 180m,
+                IsActive = false,
+            });
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        // Assert
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Ride persisted = await dbAssert.Rides
+            .IgnoreQueryFilters()
+            .SingleAsync(ride => ride.Id == created.Id);
+        Assert.Equal(adminUserId, persisted.CreatedBy);
+        Assert.Equal(adminUserId, persisted.UpdatedBy);
+        Assert.NotNull(persisted.DeletedAt);
+    }
+
     public static IEnumerable<object[]> InvalidRides()
     {
         yield return

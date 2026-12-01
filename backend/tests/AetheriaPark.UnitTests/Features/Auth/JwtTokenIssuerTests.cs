@@ -16,7 +16,11 @@ public sealed class JwtTokenIssuerTests
             Audience = "AetheriaParkPortal",
             SigningKey = new string('k', 32),
         });
-        AuthenticatedUser user = new(Guid.CreateVersion7(), "Ada Lovelace", EmployeeRole.Admin);
+        AuthenticatedUser user = new(
+            Guid.CreateVersion7(),
+            "Ada Lovelace",
+            EmployeeRole.Admin,
+            Guid.CreateVersion7());
 
         // Act
         string token = issuer.CreateToken(user);

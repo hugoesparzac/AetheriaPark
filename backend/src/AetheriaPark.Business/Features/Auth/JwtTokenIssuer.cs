@@ -20,6 +20,7 @@ public sealed class JwtTokenIssuer(JwtOptions options)
                 new Claim("sub", user.EmployeeId.ToString()),
                 new Claim("name", user.EmployeeName),
                 new Claim("role", user.Role.ToString()),
+                new Claim("userId", user.UserId.ToString()),
             ]),
             Expires = DateTime.UtcNow.AddHours(8),
             SigningCredentials = credentials,

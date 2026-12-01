@@ -27,6 +27,7 @@ public sealed class AuthenticationService(IUserRepository userRepository)
         return new AuthenticatedUser(
             user.EmployeeId,
             $"{user.Employee.FirstName} {user.Employee.LastName}",
-            user.Employee.Role);
+            user.Employee.Role,
+            user.Id);
     }
 }
