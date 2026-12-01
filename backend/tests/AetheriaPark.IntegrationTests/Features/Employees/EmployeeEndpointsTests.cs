@@ -1,12 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AetheriaPark.IntegrationTests.Features.Employees;
 
@@ -631,6 +635,60 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         }
     }
 
+    [Theory]
+    [InlineData("GET", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("POST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("PUT", null, HttpStatusCode.Unauthorized)]
+    [InlineData("PUT", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("DELETE", null, HttpStatusCode.Unauthorized)]
+    [InlineData("DELETE", "RideOperator", HttpStatusCode.Forbidden)]
+    public async Task EmployeesEndpoints_ReturnUnauthorizedWithoutToken_AndForbiddenForRideOperator(
+        string method,
+        string? role,
+        HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        string path = method is "GET" or "POST"
+            ? "/api/employees"
+            : $"/api/employees/{Guid.CreateVersion7()}";
+        using HttpRequestMessage request = new(
+            new HttpMethod(method),
+            new Uri(path, UriKind.Relative));
+        if (method is "POST" or "PUT")
+        {
+            request.Content = JsonContent.Create(new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-900",
+                Email = "grace.auth@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        }
+
+        if (role is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                CreateTokenForRole(role));
+        }
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(1, await db.Employees.CountAsync());
+        Assert.Equal(0, await db.EmployeeRides.CountAsync());
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
@@ -700,6 +758,30 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.NotNull(login);
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private static string CreateTokenForRole(string role)
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", Guid.NewGuid().ToString()),
+                new Claim("name", "Grace Hopper"),
+                new Claim("role", role),
+                new Claim("userId", Guid.NewGuid().ToString()),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
