@@ -41,6 +41,7 @@ describe('EmployeeDirectory', () => {
         ],
       },
     ]);
+    httpMock.expectOne('/api/rides').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -62,6 +63,53 @@ describe('EmployeeDirectory', () => {
     expect(rows[1].textContent).toContain('Operador de atracciones');
     expect(rows[1].textContent).toContain('Montaña Rusa');
     expect(rows[1].textContent).toContain('Carrusel');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_showsRideSelectorOnlyForRideOperator', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: null,
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const roleSelect = fixture.nativeElement.querySelector('#employee-role') as HTMLSelectElement;
+    const initialSelector = fixture.nativeElement.querySelector(
+      '[data-testid="ride-selector"]'
+    ) as HTMLElement | null;
+
+    // Act
+    roleSelect.value = 'Admin';
+    roleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const adminSelector = fixture.nativeElement.querySelector('[data-testid="ride-selector"]');
+    roleSelect.value = 'RideOperator';
+    roleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const operatorSelector = fixture.nativeElement.querySelector(
+      '[data-testid="ride-selector"]'
+    ) as HTMLElement | null;
+
+    // Assert
+    expect(initialSelector).not.toBeNull();
+    expect(initialSelector?.textContent).toContain('Montaña Rusa');
+    expect(adminSelector).toBeNull();
+    expect(operatorSelector).not.toBeNull();
+    expect(operatorSelector?.textContent).toContain('Montaña Rusa');
     httpMock.verify();
   });
 });

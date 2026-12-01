@@ -10,6 +10,63 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  <form class="employee-form" [formGroup]="form" novalidate>
+    <h3 class="form-title">Registrar empleado</h3>
+
+    <div class="field">
+      <label for="employee-first-name">Nombre</label>
+      <input id="employee-first-name" type="text" formControlName="firstName" />
+    </div>
+
+    <div class="field">
+      <label for="employee-last-name">Apellido</label>
+      <input id="employee-last-name" type="text" formControlName="lastName" />
+    </div>
+
+    <div class="field">
+      <label for="employee-document">Documento</label>
+      <input id="employee-document" type="text" formControlName="documentNumber" />
+    </div>
+
+    <div class="field">
+      <label for="employee-email">Correo electrónico</label>
+      <input id="employee-email" type="email" formControlName="email" />
+    </div>
+
+    <div class="field">
+      <label for="employee-phone">Teléfono</label>
+      <input id="employee-phone" type="tel" formControlName="phone" />
+    </div>
+
+    <div class="field">
+      <label for="employee-role">Rol</label>
+      <select id="employee-role" formControlName="role">
+        <option value="RideOperator">Operador de atracciones</option>
+        <option value="Admin">Administrador</option>
+      </select>
+    </div>
+
+    @if (isRideOperator()) {
+      <fieldset class="field ride-selector" data-testid="ride-selector">
+        <legend>Atracciones asignadas</legend>
+        <div class="ride-options">
+          @for (ride of rides(); track ride.id) {
+            <label class="ride-option">
+              <input
+                type="checkbox"
+                [checked]="hasRide(ride.id)"
+                (change)="toggleRide(ride.id, $event)"
+              />
+              {{ ride.name }}
+            </label>
+          } @empty {
+            <p class="hint">No hay atracciones registradas.</p>
+          }
+        </div>
+      </fieldset>
+    }
+  </form>
+
   <div class="table-scroll">
     <table>
       <caption class="sr-only">
