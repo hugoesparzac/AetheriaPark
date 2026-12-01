@@ -105,6 +105,54 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("La atracción no existe.", problem.Detail);
     }
 
+    [Fact]
+    public async Task PostRide_ReturnsConflict_ForDuplicateNameIgnoringCaseAndWhitespace()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "  montaña rusa  ",
+                Description = "Otra",
+                TicketPrice = 200m,
+                IsActive = true,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            duplicateResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem =
+            await duplicateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Nombre duplicado", problem.Title);
+        Assert.Equal("Ya existe una atracción con ese nombre.", problem.Detail);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse listed = Assert.Single(rides);
+        Assert.Equal("Montaña Rusa", listed.Name);
+    }
+
     public static IEnumerable<object[]> InvalidRides()
     {
         yield return
