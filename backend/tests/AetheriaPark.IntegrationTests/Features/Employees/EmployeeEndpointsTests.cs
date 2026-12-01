@@ -179,6 +179,100 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.DoesNotContain(employees, employee => employee.Email == "new@example.com");
     }
 
+    [Fact]
+    public async Task EmployeesEndpoints_RejectAdminAssignmentsAndUnknownOrRemovedRides_WithSpanishFeedback()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse activeRide = await CreateRideAsync(client, "Carrusel", 80m);
+        RideResponse removedRide = await CreateRideAsync(client, "Montaña Rusa", 150m);
+        HttpResponseMessage deleteRideResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{removedRide.Id}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NoContent, deleteRideResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage adminAssignmentResponse = await PostEmployeeAsync(
+            client,
+            documentNumber: "EMP-200",
+            email: "admin.assign@example.com",
+            role: "Admin",
+            rideIds: [activeRide.Id]);
+        HttpResponseMessage unknownRideResponse = await PostEmployeeAsync(
+            client,
+            documentNumber: "EMP-201",
+            email: "unknown.ride@example.com",
+            role: "RideOperator",
+            rideIds: [Guid.CreateVersion7()]);
+        HttpResponseMessage removedRideResponse = await PostEmployeeAsync(
+            client,
+            documentNumber: "EMP-202",
+            email: "removed.ride@example.com",
+            role: "RideOperator",
+            rideIds: [removedRide.Id]);
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, adminAssignmentResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            adminAssignmentResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? adminProblem =
+            await adminAssignmentResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(adminProblem);
+        Assert.Equal("Asignación inválida", adminProblem.Title);
+        Assert.Equal(
+            "Un administrador no puede tener atracciones asignadas.",
+            adminProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.BadRequest, unknownRideResponse.StatusCode);
+        ProblemDetails? unknownProblem =
+            await unknownRideResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(unknownProblem);
+        Assert.Equal("Asignación inválida", unknownProblem.Title);
+        Assert.Equal(
+            "Una o más atracciones seleccionadas no existen o fueron eliminadas.",
+            unknownProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.BadRequest, removedRideResponse.StatusCode);
+        ProblemDetails? removedProblem =
+            await removedRideResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(removedProblem);
+        Assert.Equal("Asignación inválida", removedProblem.Title);
+        Assert.Equal(
+            "Una o más atracciones seleccionadas no existen o fueron eliminadas.",
+            removedProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        Assert.DoesNotContain(
+            employees,
+            employee => employee.DocumentNumber is "EMP-200" or "EMP-201" or "EMP-202");
+    }
+
+    private static Task<HttpResponseMessage> PostEmployeeAsync(
+        HttpClient client,
+        string documentNumber,
+        string email,
+        string role,
+        Guid[] rideIds) =>
+        client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = documentNumber,
+                Email = email,
+                Phone = (string?)null,
+                Role = role,
+                RideIds = rideIds,
+            });
+
     private static async Task<RideResponse> CreateRideAsync(
         HttpClient client,
         string name,
