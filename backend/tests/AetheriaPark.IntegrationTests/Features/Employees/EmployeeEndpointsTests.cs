@@ -800,6 +800,51 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal("El empleado no existe.", problem.Detail);
     }
 
+    [Theory]
+    [InlineData("document")]
+    [InlineData("email")]
+    public async Task Database_RejectsDuplicateActiveEmployeeIdentifiers_IgnoringCase(string field)
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Employee first = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-CASE",
+            Email = "case@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        _ = db.Employees.Add(first);
+        _ = await db.SaveChangesAsync();
+        Employee second = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = field == "document" ? "doc-case" : "DOC-OTHER",
+            Email = field == "email" ? "CASE@EXAMPLE.COM" : "other@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        _ = db.Employees.Add(second);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        string expectedIndex = field == "document"
+            ? "ux_employees_document_active"
+            : "ux_employees_email_active";
+        Assert.Contains(
+            expectedIndex,
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
