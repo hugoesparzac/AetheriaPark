@@ -81,4 +81,17 @@ public sealed class RideRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.TicketPrice)
             .WithErrorMessage("El precio debe tener como máximo dos decimales.");
     }
+
+    [Fact]
+    public void Validate_ValidRequestWithNullDescription_HasNoErrors()
+    {
+        // Arrange
+        RideRequest request = new("Montaña Rusa", null, 199.99m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
+    }
 }
