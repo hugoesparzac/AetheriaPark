@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
@@ -841,6 +842,57 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             : "ux_employees_email_active";
         Assert.Contains(
             expectedIndex,
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Database_RejectsDuplicateActiveEmployeeRideAssignment()
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-ASSIGNMENT",
+            Email = "assignment@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Rides.Add(ride);
+        EmployeeRide firstAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = ride.Id,
+        };
+        _ = db.EmployeeRides.Add(firstAssignment);
+        _ = await db.SaveChangesAsync();
+        EmployeeRide duplicateAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = ride.Id,
+        };
+        _ = db.EmployeeRides.Add(duplicateAssignment);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        Assert.Contains(
+            "ux_employee_rides_employee_ride_active",
             exception.InnerException?.Message ?? string.Empty,
             StringComparison.Ordinal);
     }
