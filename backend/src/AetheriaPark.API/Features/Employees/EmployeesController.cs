@@ -87,6 +87,96 @@ public sealed class EmployeesController(
         }
     }
 
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<EmployeeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<EmployeeResponse>> UpdateEmployee(
+        Guid id,
+        [FromBody] EmployeeRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await employeeRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        Guid? actorEmployeeId = Guid.TryParse(
+            User.FindFirst("sub")?.Value,
+            out Guid parsedEmployeeId)
+            ? parsedEmployeeId
+            : null;
+        try
+        {
+            EmployeeResponse response = await employeeService.UpdateAsync(
+                id,
+                actorEmployeeId,
+                request,
+                cancellationToken);
+            return Ok(response);
+        }
+        catch (EmployeeDocumentConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Documento duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (EmployeeEmailConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Correo duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (EmployeeRideAssignmentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Asignación inválida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest,
+            });
+        }
+        catch (EmployeeSelfDemotionException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Cambio de rol no permitido",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (EmployeeNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Empleado no encontrado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)
         {

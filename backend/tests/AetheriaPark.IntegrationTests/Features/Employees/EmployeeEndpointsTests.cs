@@ -254,6 +254,98 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             employee => employee.DocumentNumber is "EMP-200" or "EMP-201" or "EMP-202");
     }
 
+    [Fact]
+    public async Task EmployeesEndpoints_UpdateEmployeeAndAssignments_AndDirectoryReflectsChanges()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        RideResponse mountain = await CreateRideAsync(client, "Montaña Rusa", 150m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-300",
+            email: "grace.update@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{created.Id}",
+            new
+            {
+                FirstName = "  Grace B.  ",
+                LastName = "  Hopper  ",
+                DocumentNumber = "  EMP-301  ",
+                Email = "  GRACE.UPDATED@EXAMPLE.COM  ",
+                Phone = "  555-0200  ",
+                Role = "RideOperator",
+                RideIds = new[] { mountain.Id },
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        EmployeeResponse? updated =
+            await updateResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal(created.Id, updated.Id);
+        Assert.Equal("Grace B.", updated.FirstName);
+        Assert.Equal("Hopper", updated.LastName);
+        Assert.Equal("EMP-301", updated.DocumentNumber);
+        Assert.Equal("grace.updated@example.com", updated.Email);
+        Assert.Equal("555-0200", updated.Phone);
+        Assert.Equal("RideOperator", updated.Role);
+        EmployeeRideResponse assigned = Assert.Single(updated.AssignedRides);
+        Assert.Equal(mountain.Id, assigned.RideId);
+        Assert.Equal("Montaña Rusa", assigned.RideName);
+        Assert.DoesNotContain(
+            updated.AssignedRides,
+            ride => ride.RideId == carousel.Id);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        EmployeeResponse listed = Assert.Single(
+            employees,
+            employee => employee.Id == created.Id);
+        Assert.Equal("Grace B.", listed.FirstName);
+        Assert.Equal("Hopper", listed.LastName);
+        Assert.Equal("EMP-301", listed.DocumentNumber);
+        Assert.Equal("grace.updated@example.com", listed.Email);
+        Assert.Equal("555-0200", listed.Phone);
+        Assert.Equal("RideOperator", listed.Role);
+        EmployeeRideResponse listedAssignment = Assert.Single(listed.AssignedRides);
+        Assert.Equal(mountain.Id, listedAssignment.RideId);
+        Assert.Equal("Montaña Rusa", listedAssignment.RideName);
+        Assert.DoesNotContain(
+            listed.AssignedRides,
+            ride => ride.RideId == carousel.Id);
+    }
+
+    private static async Task<EmployeeResponse> CreateEmployeeAsync(
+        HttpClient client,
+        string documentNumber,
+        string email,
+        string role,
+        Guid[] rideIds)
+    {
+        HttpResponseMessage response = await PostEmployeeAsync(
+            client,
+            documentNumber,
+            email,
+            role,
+            rideIds);
+        response.EnsureSuccessStatusCode();
+        EmployeeResponse? employee =
+            await response.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(employee);
+        return employee;
+    }
+
     private static Task<HttpResponseMessage> PostEmployeeAsync(
         HttpClient client,
         string documentNumber,
