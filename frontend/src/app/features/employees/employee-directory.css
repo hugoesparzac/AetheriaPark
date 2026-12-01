@@ -61,6 +61,20 @@
   background: #fff;
 }
 
+.employee-form button {
+  padding: 0.6rem 0.9rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: #1f2937;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.employee-form button:hover {
+  background: #374151;
+}
+
 .field {
   display: grid;
   gap: 0.25rem;

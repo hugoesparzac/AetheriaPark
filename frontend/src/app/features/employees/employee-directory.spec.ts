@@ -112,4 +112,114 @@ describe('EmployeeDirectory', () => {
     expect(operatorSelector?.textContent).toContain('Montaña Rusa');
     httpMock.verify();
   });
+
+  it('employeeDirectory_createsEmployeeWithSelectedRides', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: null,
+        ticketPrice: 150,
+        isActive: true,
+      },
+      {
+        id: 'ride-2',
+        name: 'Carrusel',
+        description: null,
+        ticketPrice: 80,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    setInputValue(fixture.nativeElement, '#employee-first-name', '  Grace  ');
+    setInputValue(fixture.nativeElement, '#employee-last-name', '  Hopper  ');
+    setInputValue(fixture.nativeElement, '#employee-document', '  EMP-001  ');
+    setInputValue(fixture.nativeElement, '#employee-email', '  grace@example.com  ');
+    setInputValue(fixture.nativeElement, '#employee-phone', '  555-0100  ');
+    const rideCheckboxes = fixture.nativeElement.querySelectorAll(
+      '[data-testid="ride-selector"] input[type="checkbox"]'
+    ) as NodeListOf<HTMLInputElement>;
+    rideCheckboxes[0].click();
+    rideCheckboxes[1].click();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const createRequest = httpMock.expectOne({ method: 'POST', url: '/api/employees' });
+    const payload = createRequest.request.body as {
+      firstName: string;
+      lastName: string;
+      documentNumber: string;
+      email: string;
+      phone: string | null;
+      role: string;
+      rideIds: string[];
+    };
+    createRequest.flush({
+      id: 'employee-1',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: '555-0100',
+      role: 'RideOperator',
+      assignedRides: [
+        { rideId: 'ride-1', rideName: 'Montaña Rusa' },
+        { rideId: 'ride-2', rideName: 'Carrusel' },
+      ],
+    });
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'RideOperator',
+        assignedRides: [
+          { rideId: 'ride-1', rideName: 'Montaña Rusa' },
+          { rideId: 'ride-2', rideName: 'Carrusel' },
+        ],
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(payload).toEqual({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: '555-0100',
+      role: 'RideOperator',
+      rideIds: ['ride-1', 'ride-2'],
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="employee-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Grace Hopper');
+    expect(row.textContent).toContain('Operador de atracciones');
+    expect(row.textContent).toContain('Montaña Rusa');
+    expect(row.textContent).toContain('Carrusel');
+    httpMock.verify();
+  });
 });
+
+function setInputValue(root: HTMLElement, selector: string, value: string): void {
+  const input = root.querySelector(selector) as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}

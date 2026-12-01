@@ -10,7 +10,7 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
-  <form class="employee-form" [formGroup]="form" novalidate>
+  <form class="employee-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <h3 class="form-title">Registrar empleado</h3>
 
     <div class="field">
@@ -65,6 +65,8 @@
         </div>
       </fieldset>
     }
+
+    <button type="submit">Guardar empleado</button>
   </form>
 
   <div class="table-scroll">

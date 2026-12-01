@@ -1,7 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Ride, RideService } from '../rides/ride.service';
-import { Employee, EmployeeService } from './employee.service';
+import { Employee, EmployeeInput, EmployeeService } from './employee.service';
 
 @Component({
   selector: 'app-employee-directory',
@@ -59,6 +60,40 @@ export class EmployeeDirectory {
     );
   }
 
+  protected submit(): void {
+    const value = this.form.getRawValue();
+    const input: EmployeeInput = {
+      firstName: value.firstName.trim(),
+      lastName: value.lastName.trim(),
+      documentNumber: value.documentNumber.trim(),
+      email: value.email.trim(),
+      phone: value.phone.trim() || null,
+      role: value.role,
+      rideIds: this.isRideOperator() ? this.selectedRideIds() : [],
+    };
+
+    this.errorMessage.set(null);
+    this.employeeService.create(input).subscribe({
+      next: () => {
+        this.resetForm();
+        this.loadEmployees();
+      },
+      error: (error: unknown) => this.errorMessage.set(employeeErrorMessage(error)),
+    });
+  }
+
+  private resetForm(): void {
+    this.form.reset({
+      firstName: '',
+      lastName: '',
+      documentNumber: '',
+      email: '',
+      phone: '',
+      role: 'RideOperator',
+    });
+    this.selectedRideIds.set([]);
+  }
+
   private loadEmployees(): void {
     this.employeeService.list().subscribe({
       next: (employees) => this.employees.set(employees),
@@ -74,4 +109,24 @@ export class EmployeeDirectory {
         this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
     });
   }
+}
+
+function employeeErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 409) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'Ya existe un empleado con esos datos.';
+    }
+
+    if (error.status === 400) {
+      const problem = error.error as {
+        detail?: string;
+        errors?: Record<string, string[]>;
+      } | null;
+      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+      return firstError ?? problem?.detail ?? 'Revisa los datos del formulario.';
+    }
+  }
+
+  return 'No se pudo guardar el empleado. Intenta nuevamente.';
 }
