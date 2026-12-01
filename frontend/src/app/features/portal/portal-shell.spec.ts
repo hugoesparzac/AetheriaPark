@@ -68,6 +68,57 @@ describe('PortalShell', () => {
     expect(navigationLabels).toEqual(['Resumen', 'Compradores', 'Ventas', 'Check-in']);
   });
 
+  it('portalShell_mobileMenu_listsNavigationAndSignsOut', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [PortalShell],
+      providers: [provideHttpClient(), provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+    const fixture = TestBed.createComponent(PortalShell);
+    fixture.detectChanges();
+    const toggle = fixture.nativeElement.querySelector(
+      'button[aria-label="Abrir menú"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    toggle.click();
+    fixture.detectChanges();
+    const mobileMenu = fixture.nativeElement.querySelector('#mobile-menu') as HTMLElement;
+    const mobileLinks = Array.from(mobileMenu.querySelectorAll('a')).map((link) =>
+      link.textContent?.trim()
+    );
+    const expanded = toggle.getAttribute('aria-expanded');
+    const toggleLabel = toggle.getAttribute('aria-label');
+    const signOutButton = mobileMenu.querySelector('button') as HTMLButtonElement;
+    signOutButton.click();
+    await fixture.whenStable();
+
+    // Assert
+    expect(expanded).toBe('true');
+    expect(toggleLabel).toBe('Cerrar menú');
+    expect(mobileLinks).toEqual([
+      'Resumen',
+      'Empleados',
+      'Usuarios',
+      'Atracciones',
+      'Compradores',
+      'Ventas',
+      'Reportes',
+    ]);
+    expect(mobileMenu.textContent).toContain('Cerrar sesión');
+    expect(authService.isAuthenticated()).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(['/login']);
+  });
+
   it('portalShell_signOut_clearsSessionAndRedirectsToLogin', async () => {
     // Arrange
     localStorage.clear();
