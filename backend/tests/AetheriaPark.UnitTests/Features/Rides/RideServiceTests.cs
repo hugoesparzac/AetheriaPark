@@ -112,6 +112,26 @@ public sealed class RideServiceTests
         Assert.Equal(0, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_ReturnsNotFound_WhenRideDoesNotExist()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa", null, 100m);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        RideNotFoundException exception = await Assert.ThrowsAsync<RideNotFoundException>(act);
+        Assert.Equal("La atracción no existe.", exception.Message);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
