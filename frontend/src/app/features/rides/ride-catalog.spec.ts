@@ -87,6 +87,42 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_showsSpanishConflictMessage_whenNameIsTaken', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa');
+    setInputValue(fixture.nativeElement, '#ride-price', '150');
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'POST', url: '/api/rides' })
+      .flush(
+        { title: 'Nombre duplicado', detail: 'Ya existe una atracción con ese nombre.' },
+        { status: 409, statusText: 'Conflict' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Ya existe una atracción con ese nombre.');
+    httpMock.expectNone('/api/rides');
+    httpMock.verify();
+  });
+
   it('rideCatalog_createsRide_andRefreshesCatalog_whenFormIsValid', async () => {
     // Arrange
     TestBed.configureTestingModule({

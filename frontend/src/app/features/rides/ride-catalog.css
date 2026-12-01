@@ -77,6 +77,15 @@
   gap: 0.4rem;
 }
 
+.form-error {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 0.85rem;
+}
+
 .field-error {
   margin: 0;
   color: #b91c1c;

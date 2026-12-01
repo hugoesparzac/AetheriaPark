@@ -42,6 +42,10 @@
       </label>
     </div>
 
+    @if (errorMessage()) {
+      <p class="form-error" role="alert">{{ errorMessage() }}</p>
+    }
+
     <button type="submit">Guardar atracción</button>
   </form>
 
