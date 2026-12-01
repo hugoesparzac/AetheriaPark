@@ -79,7 +79,7 @@ AetheriaPark/
 ├── .husky/                          # Git hooks (pre-commit, commit-msg, pre-push)
 ├── backend/
 │   ├── Directory.Build.props
-│   ├── global.json                  # Pins the .NET 10 SDK for backend commands
+│   ├── global.json                  # Pins the .NET 10 SDK when running from backend/
 │   ├── AetheriaPark.slnx
 │   ├── src/
 │   │   ├── AetheriaPark.API/        # Controllers (by Feature), Middlewares, OpenAPI, Program.cs

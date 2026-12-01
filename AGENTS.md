@@ -23,7 +23,7 @@ Internal web management system for a **single amusement park** (no multi-tenancy
 ## Stack & Architecture
 - **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, and `compose.yaml`, plus a backend-scoped `global.json`.
 - **Backend (`backend/AetheriaPark.slnx`):**
-  - Runtime & SDK: `.NET 10` (`net10.0`) pinned by `backend/global.json`, `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
+  - Runtime & SDK: `.NET 10` (`net10.0`) pinned by `backend/global.json` (run backend commands from `backend/` to honor the pin; CI uses `working-directory: backend`), `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
   - Architecture: 3-layer **N-Tier** (`AetheriaPark.API -> AetheriaPark.Business -> AetheriaPark.Data`) organized **by feature** under `Features/` (`Auth`, `Users`, `Employees`, `Buyers`, `Rides`, `Sales`, `Tickets`, `Reports`).
   - **Strict Layer Boundary:** `AetheriaPark.API` MUST NOT reference `AetheriaPark.Data`. Register persistence in `AetheriaPark.Data/Persistence/DependencyInjection.cs` (`AddDataServices`) and invoke it from `AetheriaPark.Business/Common/DependencyInjection.cs` (`AddBusinessServices`).
   - **Response DTOs:** API controllers return Business-layer DTOs; never expose `AetheriaPark.Data` entities from endpoints.
