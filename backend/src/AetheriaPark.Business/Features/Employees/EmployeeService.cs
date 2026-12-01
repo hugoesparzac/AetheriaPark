@@ -120,6 +120,7 @@ public sealed class EmployeeService(
         }
 
         employeeRepository.Remove(employee);
+        await employeeRepository.RevokeLinkedUserAsync(employee.Id, cancellationToken);
         await employeeRepository.SaveChangesAsync(cancellationToken);
     }
 

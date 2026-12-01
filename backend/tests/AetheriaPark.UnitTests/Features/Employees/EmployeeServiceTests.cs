@@ -1,6 +1,7 @@
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Users;
 
 namespace AetheriaPark.UnitTests.Features.Employees;
 
@@ -400,6 +401,43 @@ public sealed class EmployeeServiceTests
         Assert.Equal(0, employeeRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task DeleteAsync_RemovesEmployeeAndLinkedUser()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-009",
+            Email = "grace.operator@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        employeeRepository.Employees.Add(employee);
+        User linkedUser = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            Username = "grace.hopper",
+            PasswordHash = "hash",
+            IsActive = true,
+        };
+        employeeRepository.LinkedUsers.Add(linkedUser);
+        EmployeeService service = new(employeeRepository, new FakeRideRepository());
+
+        // Act
+        await service.DeleteAsync(employee.Id, null, CancellationToken.None);
+
+        // Assert
+        Assert.Empty(employeeRepository.Employees);
+        Assert.Empty(employeeRepository.LinkedUsers);
+        Assert.Contains(employee.Id, employeeRepository.RevokedEmployeeIds);
+        Assert.Equal(1, employeeRepository.SaveChangesCount);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
 
@@ -423,6 +461,10 @@ public sealed class EmployeeServiceTests
         public List<EmployeeRide> AddedAssignments { get; } = [];
 
         public List<EmployeeRide> RemovedAssignments { get; } = [];
+
+        public List<User> LinkedUsers { get; } = [];
+
+        public List<Guid> RevokedEmployeeIds { get; } = [];
 
         public List<string> ExistingDocumentNumbers { get; } = [];
 
@@ -458,6 +500,15 @@ public sealed class EmployeeServiceTests
         }
 
         public void Remove(Employee employee) => _ = Employees.Remove(employee);
+
+        public Task RevokeLinkedUserAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken)
+        {
+            RevokedEmployeeIds.Add(employeeId);
+            _ = LinkedUsers.RemoveAll(user => user.EmployeeId == employeeId);
+            return Task.CompletedTask;
+        }
 
         public Task<bool> ExistsByDocumentAsync(
             string documentNumber,

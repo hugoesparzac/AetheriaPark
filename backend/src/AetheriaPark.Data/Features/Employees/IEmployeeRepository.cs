@@ -26,6 +26,8 @@ public interface IEmployeeRepository
 
     void RemoveRideAssignment(EmployeeRide assignment);
 
+    Task RevokeLinkedUserAsync(Guid employeeId, CancellationToken cancellationToken);
+
     void Remove(Employee employee);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
