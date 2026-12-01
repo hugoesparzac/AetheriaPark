@@ -45,6 +45,24 @@ export class RideCatalog {
     this.resetForm();
   }
 
+  protected deleteRide(ride: Ride): void {
+    if (!window.confirm(`¿Eliminar la atracción "${ride.name}"?`)) {
+      return;
+    }
+
+    this.errorMessage.set(null);
+    this.rideService.remove(ride.id).subscribe({
+      next: () => {
+        if (this.editingId() === ride.id) {
+          this.cancelEdit();
+        }
+
+        this.loadRides();
+      },
+      error: (error: unknown) => this.errorMessage.set(rideErrorMessage(error)),
+    });
+  }
+
   protected submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();

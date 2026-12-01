@@ -32,4 +32,8 @@ export class RideService {
   update(id: string, input: RideInput): Observable<Ride> {
     return this.http.put<Ride>(`/api/rides/${id}`, input);
   }
+
+  remove(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/rides/${id}`);
+  }
 }

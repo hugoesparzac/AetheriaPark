@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { RideCatalog } from './ride-catalog';
 
 describe('RideCatalog', () => {
@@ -84,6 +85,48 @@ describe('RideCatalog', () => {
     expect(longSubmitText).toContain('El nombre no debe superar 100 caracteres.');
     expect(longSubmitText).toContain('La descripción no debe superar 500 caracteres.');
     httpMock.expectNone({ method: 'POST', url: '/api/rides' });
+    httpMock.verify();
+  });
+
+  it('rideCatalog_deletesRide_afterConfirmation', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-ride"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/rides/ride-1' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar la atracción "Montaña Rusa"?');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="ride-row"]');
+    expect(rows.length).toBe(0);
     httpMock.verify();
   });
 

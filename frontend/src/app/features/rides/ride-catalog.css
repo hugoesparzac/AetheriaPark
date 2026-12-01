@@ -147,3 +147,22 @@ tbody tr:last-child td {
   background: #f1f5f9;
   color: #64748b;
 }
+
+.actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.actions button {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.4rem;
+  background: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.actions button:hover {
+  background: #f1f5f9;
+}
