@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { EmployeeDirectory } from './employee-directory';
 
 describe('EmployeeDirectory', () => {
@@ -388,6 +389,52 @@ describe('EmployeeDirectory', () => {
     const row = fixture.nativeElement.querySelector('[data-testid="employee-row"]') as HTMLElement;
     expect(row.textContent).toContain('Administrador');
     expect(row.textContent).toContain('Sin asignaciones');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_removesEmployeeAfterConfirmation', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'RideOperator',
+        assignedRides: [],
+      },
+    ]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-employee"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/employees/employee-1' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    httpMock.expectOne('/api/employees').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar al empleado "Grace Hopper"?');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="employee-row"]');
+    expect(rows.length).toBe(0);
     httpMock.verify();
   });
 });

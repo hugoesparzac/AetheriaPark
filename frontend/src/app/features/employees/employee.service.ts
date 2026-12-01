@@ -43,4 +43,8 @@ export class EmployeeService {
   update(id: string, input: EmployeeInput): Observable<Employee> {
     return this.http.put<Employee>(`/api/employees/${id}`, input);
   }
+
+  remove(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/employees/${id}`);
+  }
 }

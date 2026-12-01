@@ -92,6 +92,24 @@ export class EmployeeDirectory {
     this.resetForm();
   }
 
+  protected deleteEmployee(employee: Employee): void {
+    if (!window.confirm(`¿Eliminar al empleado "${employee.firstName} ${employee.lastName}"?`)) {
+      return;
+    }
+
+    this.errorMessage.set(null);
+    this.employeeService.remove(employee.id).subscribe({
+      next: () => {
+        if (this.editingId() === employee.id) {
+          this.cancelEdit();
+        }
+
+        this.loadEmployees();
+      },
+      error: (error: unknown) => this.errorMessage.set(deleteErrorMessage(error)),
+    });
+  }
+
   protected submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -173,6 +191,15 @@ function trimmedEmail(control: AbstractControl): ValidationErrors | null {
   }
 
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : { email: true };
+}
+
+function deleteErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse && error.status === 409) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    return detail ?? 'No se puede eliminar este empleado.';
+  }
+
+  return 'No se pudo eliminar el empleado. Intenta nuevamente.';
 }
 
 function employeeErrorMessage(error: unknown): string {
