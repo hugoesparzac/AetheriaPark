@@ -25,11 +25,43 @@ public sealed class RideServiceTests
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
+    [Theory]
+    [InlineData("montaña rusa")]
+    [InlineData("  MONTAÑA RUSA  ")]
+    public async Task CreateAsync_RejectsDuplicateNameIgnoringCaseAndSurroundingWhitespace(
+        string duplicateName)
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        repository.ExistingNames.Add("Montaña Rusa");
+        RideService service = new(repository);
+        RideRequest request = new(duplicateName, null, 150m);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
 
+        public List<string> ExistingNames { get; } = [];
+
         public int SaveChangesCount { get; private set; }
+
+        public Task<bool> ExistsByNameAsync(
+            string name,
+            Guid? excludeRideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(ExistingNames.Any(existing =>
+                string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)));
 
         public Task AddAsync(Ride ride, CancellationToken cancellationToken)
         {
