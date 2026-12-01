@@ -88,6 +88,44 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_skipsDelete_whenConfirmationIsCancelled', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-ride"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar la atracción "Montaña Rusa"?');
+    httpMock.expectNone({ method: 'DELETE', url: '/api/rides/ride-1' });
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="ride-row"]');
+    expect(rows.length).toBe(1);
+    httpMock.verify();
+  });
+
   it('rideCatalog_deletesRide_afterConfirmation', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -160,9 +198,7 @@ describe('RideCatalog', () => {
     setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa Extrema');
     setInputValue(fixture.nativeElement, '#ride-description', 'Renovada');
     setInputValue(fixture.nativeElement, '#ride-price', '199.99');
-    const activeCheckbox = fixture.nativeElement.querySelector(
-      '#ride-active'
-    ) as HTMLInputElement;
+    const activeCheckbox = fixture.nativeElement.querySelector('#ride-active') as HTMLInputElement;
     activeCheckbox.click();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
     form.dispatchEvent(new Event('submit'));
@@ -181,17 +217,15 @@ describe('RideCatalog', () => {
       ticketPrice: 199.99,
       isActive: false,
     });
-    httpMock
-      .expectOne('/api/rides')
-      .flush([
-        {
-          id: 'ride-1',
-          name: 'Montaña Rusa Extrema',
-          description: 'Renovada',
-          ticketPrice: 199.99,
-          isActive: false,
-        },
-      ]);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa Extrema',
+        description: 'Renovada',
+        ticketPrice: 199.99,
+        isActive: false,
+      },
+    ]);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -280,17 +314,15 @@ describe('RideCatalog', () => {
       ticketPrice: 150,
       isActive: true,
     });
-    httpMock
-      .expectOne('/api/rides')
-      .flush([
-        {
-          id: 'ride-1',
-          name: 'Montaña Rusa',
-          description: 'Clásica',
-          ticketPrice: 150,
-          isActive: true,
-        },
-      ]);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
     await fixture.whenStable();
     fixture.detectChanges();
 
