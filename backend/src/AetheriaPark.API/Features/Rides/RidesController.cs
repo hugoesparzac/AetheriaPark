@@ -21,6 +21,29 @@ public sealed class RidesController(
         return Ok(rides);
     }
 
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RideResponse>> GetRide(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            RideResponse ride = await rideService.GetByIdAsync(id, cancellationToken);
+            return Ok(ride);
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     [HttpPost]
     [ProducesResponseType<RideResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

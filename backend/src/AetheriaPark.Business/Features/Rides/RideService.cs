@@ -39,6 +39,16 @@ public sealed class RideService(IRideRepository rideRepository)
         return ToResponse(ride);
     }
 
+    public async Task<RideResponse> GetByIdAsync(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            ?? throw new RideNotFoundException("La atracción no existe.");
+
+        return ToResponse(ride);
+    }
+
     public async Task<RideResponse> UpdateAsync(
         Guid rideId,
         RideRequest request,

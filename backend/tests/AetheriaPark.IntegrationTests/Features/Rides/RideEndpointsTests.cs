@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace AetheriaPark.IntegrationTests.Features.Rides;
@@ -61,6 +62,47 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         RideResponse listed = Assert.Single(rides);
         Assert.Equal(created.Id, listed.Id);
         Assert.Equal("Montaña Rusa", listed.Name);
+    }
+
+    [Fact]
+    public async Task GetRideById_ReturnsEntry_AndNotFoundForUnknownId()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = false,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage foundResponse = await client.GetAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        HttpResponseMessage missingResponse = await client.GetAsync(
+            new Uri($"/api/rides/{Guid.CreateVersion7()}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, foundResponse.StatusCode);
+        RideResponse? found = await foundResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(found);
+        Assert.Equal(created.Id, found.Id);
+        Assert.Equal("Montaña Rusa", found.Name);
+        Assert.Equal("Clásica", found.Description);
+        Assert.Equal(150m, found.TicketPrice);
+        Assert.False(found.IsActive);
+
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+        ProblemDetails? problem = await missingResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("La atracción no existe.", problem.Detail);
     }
 
     private static async Task AuthenticateAsAdminAsync(HttpClient client)
