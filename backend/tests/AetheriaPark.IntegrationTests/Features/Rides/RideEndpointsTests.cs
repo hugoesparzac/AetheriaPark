@@ -153,6 +153,56 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Montaña Rusa", listed.Name);
     }
 
+    [Fact]
+    public async Task PutRide_UpdatesDetailsAndStatus_AndCatalogReflectsChange()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{created.Id}",
+            new
+            {
+                Name = "Montaña Rusa Extrema",
+                Description = "Renovada",
+                TicketPrice = 199.99m,
+                IsActive = false,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        RideResponse? updated = await updateResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal(created.Id, updated.Id);
+        Assert.Equal("Montaña Rusa Extrema", updated.Name);
+        Assert.Equal("Renovada", updated.Description);
+        Assert.Equal(199.99m, updated.TicketPrice);
+        Assert.False(updated.IsActive);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse listed = Assert.Single(rides);
+        Assert.Equal(updated.Id, listed.Id);
+        Assert.Equal("Montaña Rusa Extrema", listed.Name);
+        Assert.False(listed.IsActive);
+    }
+
     public static IEnumerable<object[]> InvalidRides()
     {
         yield return

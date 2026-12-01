@@ -89,6 +89,60 @@ public sealed class RidesController(
         }
     }
 
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RideResponse>> UpdateRide(
+        Guid id,
+        [FromBody] RideRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await rideRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            RideResponse response = await rideService.UpdateAsync(id, request, cancellationToken);
+            return Ok(response);
+        }
+        catch (RideNameConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Nombre duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)
         {
