@@ -301,6 +301,33 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("La atracción no existe.", problem.Detail);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Database_RejectsNonPositiveTicketPrice(decimal price)
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Precio inválido",
+            TicketPrice = price,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(ride);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        Assert.Contains(
+            "ck_rides_ticket_price_positive",
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
     public static IEnumerable<object[]> InvalidRides()
     {
         yield return
