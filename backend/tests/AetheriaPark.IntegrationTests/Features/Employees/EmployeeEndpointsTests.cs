@@ -566,6 +566,71 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.NotNull(assignment.DeletedAt);
     }
 
+    [Fact]
+    public async Task EmployeeMutations_AttributeAuditFields_ToAuthenticatedAdmin()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse firstRide = await CreateRideAsync(client, "Carrusel", 80m);
+        RideResponse secondRide = await CreateRideAsync(client, "Montaña Rusa", 150m);
+        Guid adminUserId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            adminUserId = await db.Users
+                .Where(user => user.Username == "admin")
+                .Select(user => user.Id)
+                .SingleAsync();
+        }
+
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-800",
+            email: "grace.audit@example.com",
+            role: "RideOperator",
+            rideIds: [firstRide.Id]);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{created.Id}",
+            new
+            {
+                FirstName = "Grace Audit",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-800",
+                Email = "grace.audit@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = new[] { secondRide.Id },
+            });
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/employees/{created.Id}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        await using AetheriaParkDbContext assertDb = new(_options);
+        Employee removedEmployee = await assertDb.Employees
+            .IgnoreQueryFilters()
+            .SingleAsync(employee => employee.Id == created.Id);
+        Assert.Equal(adminUserId, removedEmployee.CreatedBy);
+        Assert.Equal(adminUserId, removedEmployee.UpdatedBy);
+        Assert.NotNull(removedEmployee.DeletedAt);
+
+        List<EmployeeRide> assignments = await assertDb.EmployeeRides
+            .IgnoreQueryFilters()
+            .Where(assignment => assignment.EmployeeId == created.Id)
+            .ToListAsync();
+        Assert.Equal(2, assignments.Count);
+        foreach (EmployeeRide assignment in assignments)
+        {
+            Assert.Equal(adminUserId, assignment.CreatedBy);
+            Assert.Equal(adminUserId, assignment.UpdatedBy);
+            Assert.NotNull(assignment.DeletedAt);
+        }
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
