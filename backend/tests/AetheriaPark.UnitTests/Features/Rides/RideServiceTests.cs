@@ -14,14 +14,15 @@ public sealed class RideServiceTests
         RideRequest request = new("  Montaña Rusa  ", "   ", 150m);
 
         // Act
-        Ride created = await service.CreateAsync(request, CancellationToken.None);
+        RideResponse created = await service.CreateAsync(request, CancellationToken.None);
 
         // Assert
         Ride persisted = Assert.Single(repository.Added);
         Assert.Equal("Montaña Rusa", persisted.Name);
         Assert.Null(persisted.Description);
         Assert.Equal(150m, persisted.TicketPrice);
-        Assert.Same(persisted, created);
+        Assert.Equal(persisted.Id, created.Id);
+        Assert.Equal(150m, created.TicketPrice);
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
@@ -66,10 +67,13 @@ public sealed class RideServiceTests
         RideRequest request = new("  MONTAÑA RUSA  ", null, 150m, false);
 
         // Act
-        Ride updated = await service.UpdateAsync(existing.Id, request, CancellationToken.None);
+        RideResponse updated = await service.UpdateAsync(
+            existing.Id,
+            request,
+            CancellationToken.None);
 
         // Assert
-        Assert.Same(existing, updated);
+        Assert.Equal(existing.Id, updated.Id);
         Assert.Equal("MONTAÑA RUSA", updated.Name);
         Assert.Null(updated.Description);
         Assert.Equal(150m, updated.TicketPrice);
@@ -162,6 +166,9 @@ public sealed class RideServiceTests
 
         public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
             Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
+
+        public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.ToList());
 
         public Task<bool> ExistsByNameAsync(
             string name,

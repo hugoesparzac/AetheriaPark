@@ -4,6 +4,8 @@ public interface IRideRepository
 {
     Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken);
 
+    Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken);
+
     Task<bool> ExistsByNameAsync(
         string name,
         Guid? excludeRideId,

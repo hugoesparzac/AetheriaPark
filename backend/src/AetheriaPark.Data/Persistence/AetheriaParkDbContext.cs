@@ -1,4 +1,5 @@
 using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +9,8 @@ public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext
     : DbContext(options)
 {
     public DbSet<Employee> Employees => Set<Employee>();
+
+    public DbSet<Ride> Rides => Set<Ride>();
 
     public DbSet<User> Users => Set<User>();
 

@@ -36,7 +36,7 @@ Stores the amusement park rides managed in the catalog by `Admin` staff and oper
 |`id`|`uuid`|No|`PK`|Unique ride identifier.|
 |`name`|`varchar(100)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Display name of the ride.|
 |`description`|`varchar(500)`|Yes|—|Optional operational or visitor description.|
-|`ticket_price`|`numeric(10,2)`|No|`CHECK (ticket_price >= 0)`|Current ticket price for the ride.|
+|`ticket_price`|`numeric(10,2)`|No|`CHECK (ticket_price > 0)`|Current ticket price for the ride (strictly positive).|
 |`is_active`|`boolean`|No|`DEFAULT true`|Indicates whether the ride is currently open for ticket sales.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 

@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,7 @@ public static class DataServiceCollectionExtensions
                 .UseNpgsql(connectionString)
                 .AddInterceptors(serviceProvider.GetRequiredService<AuditSaveChangesInterceptor>());
         });
+        _ = services.AddScoped<IRideRepository, RideRepository>();
         _ = services.AddScoped<IUserRepository, UserRepository>();
 
         return services;

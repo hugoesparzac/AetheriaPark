@@ -4,7 +4,15 @@ namespace AetheriaPark.Business.Features.Rides;
 
 public sealed class RideService(IRideRepository rideRepository)
 {
-    public async Task<Ride> CreateAsync(RideRequest request, CancellationToken cancellationToken)
+    public async Task<List<RideResponse>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        List<Ride> rides = await rideRepository.GetAllAsync(cancellationToken);
+        return rides.Select(ToResponse).ToList();
+    }
+
+    public async Task<RideResponse> CreateAsync(
+        RideRequest request,
+        CancellationToken cancellationToken)
     {
         string name = request.Name.Trim();
         bool nameExists = await rideRepository.ExistsByNameAsync(
@@ -20,9 +28,7 @@ public sealed class RideService(IRideRepository rideRepository)
         {
             Id = Guid.CreateVersion7(),
             Name = name,
-            Description = string.IsNullOrWhiteSpace(request.Description)
-                ? null
-                : request.Description.Trim(),
+            Description = NormalizeDescription(request.Description),
             TicketPrice = request.TicketPrice,
             IsActive = request.IsActive,
         };
@@ -30,10 +36,10 @@ public sealed class RideService(IRideRepository rideRepository)
         await rideRepository.AddAsync(ride, cancellationToken);
         await rideRepository.SaveChangesAsync(cancellationToken);
 
-        return ride;
+        return ToResponse(ride);
     }
 
-    public async Task<Ride> UpdateAsync(
+    public async Task<RideResponse> UpdateAsync(
         Guid rideId,
         RideRequest request,
         CancellationToken cancellationToken)
@@ -51,15 +57,13 @@ public sealed class RideService(IRideRepository rideRepository)
         }
 
         ride.Name = name;
-        ride.Description = string.IsNullOrWhiteSpace(request.Description)
-            ? null
-            : request.Description.Trim();
+        ride.Description = NormalizeDescription(request.Description);
         ride.TicketPrice = request.TicketPrice;
         ride.IsActive = request.IsActive;
 
         await rideRepository.SaveChangesAsync(cancellationToken);
 
-        return ride;
+        return ToResponse(ride);
     }
 
     public async Task DeleteAsync(Guid rideId, CancellationToken cancellationToken)
@@ -70,4 +74,10 @@ public sealed class RideService(IRideRepository rideRepository)
         rideRepository.Remove(ride);
         await rideRepository.SaveChangesAsync(cancellationToken);
     }
+
+    private static string? NormalizeDescription(string? description) =>
+        string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+
+    private static RideResponse ToResponse(Ride ride) =>
+        new(ride.Id, ride.Name, ride.Description, ride.TicketPrice, ride.IsActive);
 }
