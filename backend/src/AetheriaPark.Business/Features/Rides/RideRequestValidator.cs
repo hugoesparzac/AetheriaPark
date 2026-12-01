@@ -8,6 +8,8 @@ public sealed class RideRequestValidator : AbstractValidator<RideRequest>
     {
         _ = RuleFor(request => request.Name)
             .Must(name => !string.IsNullOrWhiteSpace(name))
-            .WithMessage("El nombre de la atracción es obligatorio.");
+            .WithMessage("El nombre de la atracción es obligatorio.")
+            .MaximumLength(100)
+            .WithMessage("El nombre de la atracción es demasiado largo.");
     }
 }

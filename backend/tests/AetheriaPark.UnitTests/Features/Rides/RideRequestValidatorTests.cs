@@ -23,4 +23,18 @@ public sealed class RideRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.Name)
             .WithErrorMessage("El nombre de la atracción es obligatorio.");
     }
+
+    [Fact]
+    public void Validate_NameAboveMaxLength_ReturnsSpanishLengthError()
+    {
+        // Arrange
+        RideRequest request = new(new string('a', 101), null, 100m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.Name)
+            .WithErrorMessage("El nombre de la atracción es demasiado largo.");
+    }
 }
