@@ -143,6 +143,29 @@ public sealed class RidesController(
         }
     }
 
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteRide(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await rideService.DeleteAsync(id, cancellationToken);
+            return NoContent();
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)
         {

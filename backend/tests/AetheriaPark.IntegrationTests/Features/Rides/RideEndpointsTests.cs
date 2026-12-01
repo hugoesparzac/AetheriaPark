@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -229,6 +230,54 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(problem);
         Assert.Equal("Atracción no encontrada", problem.Title);
         Assert.Equal("La atracción no existe.", problem.Detail);
+    }
+
+    [Fact]
+    public async Task DeleteRide_RemovesRideFromCatalog_AndFreesNameForReuse()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+        HttpResponseMessage recreateResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "montaña rusa",
+                Description = "Nueva",
+                TicketPrice = 180m,
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        Assert.Empty(rides);
+        Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Ride softDeleted = await db.Rides
+            .IgnoreQueryFilters()
+            .SingleAsync(ride => ride.Id == created.Id);
+        Assert.NotNull(softDeleted.DeletedAt);
     }
 
     public static IEnumerable<object[]> InvalidRides()
