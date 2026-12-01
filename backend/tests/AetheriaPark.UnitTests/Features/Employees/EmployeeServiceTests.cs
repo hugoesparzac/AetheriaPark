@@ -260,6 +260,66 @@ public sealed class EmployeeServiceTests
         Assert.Equal(1, employeeRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_ClearsAssignedRidesWhenRoleBecomesAdmin()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        FakeRideRepository rideRepository = new();
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-006",
+            Email = "grace.operator@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        employeeRepository.Employees.Add(employee);
+        Ride firstRide = CreateRide("Montaña Rusa");
+        Ride secondRide = CreateRide("Carrusel");
+        rideRepository.Rides.AddRange([firstRide, secondRide]);
+        EmployeeRide firstAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = firstRide.Id,
+        };
+        EmployeeRide secondAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = secondRide.Id,
+        };
+        employeeRepository.Assignments.AddRange([firstAssignment, secondAssignment]);
+        EmployeeService service = new(employeeRepository, rideRepository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-006",
+            Email: "grace.operator@example.com",
+            Phone: null,
+            Role: "Admin",
+            RideIds: []);
+
+        // Act
+        EmployeeResponse updated = await service.UpdateAsync(
+            employee.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(2, employeeRepository.RemovedAssignments.Count);
+        Assert.Contains(firstAssignment, employeeRepository.RemovedAssignments);
+        Assert.Contains(secondAssignment, employeeRepository.RemovedAssignments);
+        Assert.Empty(employeeRepository.AddedAssignments);
+        Assert.Empty(employeeRepository.Assignments);
+        Assert.Empty(updated.AssignedRides);
+        Assert.Equal("Admin", updated.Role);
+        Assert.Equal(1, employeeRepository.SaveChangesCount);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
 
