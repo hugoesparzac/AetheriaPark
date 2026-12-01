@@ -86,6 +86,69 @@ describe('RideCatalog', () => {
     httpMock.expectNone({ method: 'POST', url: '/api/rides' });
     httpMock.verify();
   });
+
+  it('rideCatalog_createsRide_andRefreshesCatalog_whenFormIsValid', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    setInputValue(fixture.nativeElement, '#ride-name', '  Montaña Rusa  ');
+    setInputValue(fixture.nativeElement, '#ride-description', '  Clásica  ');
+    setInputValue(fixture.nativeElement, '#ride-price', '150');
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const createRequest = httpMock.expectOne({ method: 'POST', url: '/api/rides' });
+    const payload = createRequest.request.body as {
+      name: string;
+      description: string | null;
+      ticketPrice: number;
+      isActive: boolean;
+    };
+    createRequest.flush({
+      id: 'ride-1',
+      name: 'Montaña Rusa',
+      description: 'Clásica',
+      ticketPrice: 150,
+      isActive: true,
+    });
+    httpMock
+      .expectOne('/api/rides')
+      .flush([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(payload).toEqual({
+      name: 'Montaña Rusa',
+      description: 'Clásica',
+      ticketPrice: 150,
+      isActive: true,
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="ride-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Montaña Rusa');
+    expect(row.textContent).toContain('150.00');
+    expect(row.textContent).toContain('Activa');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

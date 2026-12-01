@@ -1,7 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Ride, RideService } from './ride.service';
+import { Ride, RideInput, RideService } from './ride.service';
 
 @Component({
   selector: 'app-ride-catalog',
@@ -22,7 +22,7 @@ export class RideCatalog {
   });
 
   constructor() {
-    this.rideService.list().subscribe((rides) => this.rides.set(rides));
+    this.loadRides();
   }
 
   protected submit(): void {
@@ -30,5 +30,22 @@ export class RideCatalog {
       this.form.markAllAsTouched();
       return;
     }
+
+    const value = this.form.getRawValue();
+    const input: RideInput = {
+      name: value.name.trim(),
+      description: value.description.trim() || null,
+      ticketPrice: value.ticketPrice,
+      isActive: value.isActive,
+    };
+
+    this.rideService.create(input).subscribe(() => {
+      this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
+      this.loadRides();
+    });
+  }
+
+  private loadRides(): void {
+    this.rideService.list().subscribe((rides) => this.rides.set(rides));
   }
 }
