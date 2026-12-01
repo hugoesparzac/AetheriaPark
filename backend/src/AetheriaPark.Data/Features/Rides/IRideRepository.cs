@@ -2,6 +2,8 @@ namespace AetheriaPark.Data.Features.Rides;
 
 public interface IRideRepository
 {
+    Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken);
+
     Task<bool> ExistsByNameAsync(
         string name,
         Guid? excludeRideId,

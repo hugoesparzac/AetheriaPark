@@ -48,20 +48,58 @@ public sealed class RideServiceTests
         Assert.Equal(0, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_AllowsKeepingItsOwnName_CaseInsensitive()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride existing = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            Description = "Clásica",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        repository.Rides.Add(existing);
+        RideService service = new(repository);
+        RideRequest request = new("  MONTAÑA RUSA  ", null, 150m, false);
+
+        // Act
+        Ride updated = await service.UpdateAsync(existing.Id, request, CancellationToken.None);
+
+        // Assert
+        Assert.Same(existing, updated);
+        Assert.Equal("MONTAÑA RUSA", updated.Name);
+        Assert.Null(updated.Description);
+        Assert.Equal(150m, updated.TicketPrice);
+        Assert.False(updated.IsActive);
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
+
+        public List<Ride> Rides { get; } = [];
 
         public List<string> ExistingNames { get; } = [];
 
         public int SaveChangesCount { get; private set; }
 
+        public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
+
         public Task<bool> ExistsByNameAsync(
             string name,
             Guid? excludeRideId,
             CancellationToken cancellationToken) =>
-            Task.FromResult(ExistingNames.Any(existing =>
-                string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)));
+            Task.FromResult(
+                ExistingNames.Any(existing =>
+                    string.Equals(existing, name, StringComparison.OrdinalIgnoreCase))
+                || Rides.Any(ride =>
+                    ride.Id != excludeRideId
+                    && string.Equals(ride.Name, name, StringComparison.OrdinalIgnoreCase)));
 
         public Task AddAsync(Ride ride, CancellationToken cancellationToken)
         {

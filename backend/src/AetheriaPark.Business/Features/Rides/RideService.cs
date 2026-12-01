@@ -32,4 +32,33 @@ public sealed class RideService(IRideRepository rideRepository)
 
         return ride;
     }
+
+    public async Task<Ride> UpdateAsync(
+        Guid rideId,
+        RideRequest request,
+        CancellationToken cancellationToken)
+    {
+        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            ?? throw new RideNotFoundException("La atracción no existe.");
+        string name = request.Name.Trim();
+        bool nameExists = await rideRepository.ExistsByNameAsync(
+            name,
+            ride.Id,
+            cancellationToken);
+        if (nameExists)
+        {
+            throw new RideNameConflictException("Ya existe una atracción con ese nombre.");
+        }
+
+        ride.Name = name;
+        ride.Description = string.IsNullOrWhiteSpace(request.Description)
+            ? null
+            : request.Description.Trim();
+        ride.TicketPrice = request.TicketPrice;
+        ride.IsActive = request.IsActive;
+
+        await rideRepository.SaveChangesAsync(cancellationToken);
+
+        return ride;
+    }
 }
