@@ -1,0 +1,37 @@
+<section class="ride-catalog">
+  <header class="catalog-header">
+    <div>
+      <p class="eyebrow">Catálogo</p>
+      <h2>Atracciones</h2>
+    </div>
+  </header>
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Nombre</th>
+        <th scope="col">Descripción</th>
+        <th scope="col">Precio</th>
+        <th scope="col">Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (ride of rides(); track ride.id) {
+        <tr data-testid="ride-row">
+          <td class="ride-name">{{ ride.name }}</td>
+          <td>{{ ride.description ?? '—' }}</td>
+          <td>${{ ride.ticketPrice | number: '1.2-2' }}</td>
+          <td>
+            <span class="status" [class.inactive]="!ride.isActive">
+              {{ ride.isActive ? 'Activa' : 'Inactiva' }}
+            </span>
+          </td>
+        </tr>
+      } @empty {
+        <tr>
+          <td colspan="4">No hay atracciones registradas.</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</section>

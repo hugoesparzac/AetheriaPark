@@ -6,6 +6,7 @@ import { rideOperatorGuard } from './core/auth/ride-operator.guard';
 import { Login } from './features/login/login';
 import { PortalPlaceholder } from './features/portal/portal-placeholder';
 import { PortalShell } from './features/portal/portal-shell';
+import { RideCatalog } from './features/rides/ride-catalog';
 
 export const routes: Routes = [
   { path: 'login', component: Login, canActivate: [guestGuard] },
@@ -35,7 +36,7 @@ export const routes: Routes = [
       },
       {
         path: 'rides',
-        component: PortalPlaceholder,
+        component: RideCatalog,
         canActivate: [adminGuard],
         data: { title: 'Atracciones' },
       },

@@ -1,0 +1,20 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { Observable } from 'rxjs';
+
+export interface Ride {
+  id: string;
+  name: string;
+  description: string | null;
+  ticketPrice: number;
+  isActive: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class RideService {
+  private readonly http = inject(HttpClient);
+
+  list(): Observable<Ride[]> {
+    return this.http.get<Ride[]>('/api/rides');
+  }
+}
