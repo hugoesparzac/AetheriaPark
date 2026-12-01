@@ -105,6 +105,103 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("La atracción no existe.", problem.Detail);
     }
 
+    public static IEnumerable<object[]> InvalidRides()
+    {
+        yield return
+        [
+            "",
+            "Clásica",
+            150m,
+            "Name",
+            "El nombre de la atracción es obligatorio.",
+        ];
+        yield return
+        [
+            new string('n', 101),
+            "",
+            150m,
+            "Name",
+            "El nombre de la atracción es demasiado largo.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            new string('d', 501),
+            150m,
+            "Description",
+            "La descripción es demasiado larga.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            0m,
+            "TicketPrice",
+            "El precio debe ser mayor que cero.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            -5m,
+            "TicketPrice",
+            "El precio debe ser mayor que cero.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            10.999m,
+            "TicketPrice",
+            "El precio debe tener como máximo dos decimales.",
+        ];
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidRides))]
+    public async Task PostRide_ReturnsSpanishValidationProblem_AndCatalogUnchanged_ForInvalidFields(
+        string name,
+        string? description,
+        decimal price,
+        string expectedField,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = name,
+                Description = description,
+                TicketPrice = price,
+                IsActive = true,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        KeyValuePair<string, string[]> fieldErrors = problem.Errors.Single(error =>
+            error.Key.Equals(expectedField, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(expectedMessage, fieldErrors.Value);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        Assert.Empty(rides);
+    }
+
     private static async Task AuthenticateAsAdminAsync(HttpClient client)
     {
         HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
