@@ -365,6 +365,41 @@ public sealed class EmployeeServiceTests
         Assert.Equal(0, employeeRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task DeleteAsync_RejectsOwnEmployeeRecord()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-008",
+            Email = "ada.admin@example.com",
+            Phone = null,
+            Role = EmployeeRole.Admin,
+        };
+        employeeRepository.Employees.Add(employee);
+        EmployeeService service = new(employeeRepository, new FakeRideRepository());
+
+        // Act
+        Func<Task> act = () => service.DeleteAsync(
+            employee.Id,
+            employee.Id,
+            CancellationToken.None);
+
+        // Assert
+        EmployeeSelfRemovalException exception =
+            await Assert.ThrowsAsync<EmployeeSelfRemovalException>(act);
+        Assert.Equal(
+            "No puedes eliminar tu propio registro de empleado.",
+            exception.Message);
+        Employee remaining = Assert.Single(employeeRepository.Employees);
+        Assert.Same(employee, remaining);
+        Assert.Equal(0, employeeRepository.SaveChangesCount);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
 
@@ -421,6 +456,8 @@ public sealed class EmployeeServiceTests
             _ = Assignments.Remove(assignment);
             RemovedAssignments.Add(assignment);
         }
+
+        public void Remove(Employee employee) => _ = Employees.Remove(employee);
 
         public Task<bool> ExistsByDocumentAsync(
             string documentNumber,

@@ -106,6 +106,23 @@ public sealed class EmployeeService(
         return ToResponse(employee, assignedRides);
     }
 
+    public async Task DeleteAsync(
+        Guid employeeId,
+        Guid? actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        Employee employee = await employeeRepository.FindByIdAsync(employeeId, cancellationToken)
+            ?? throw new EmployeeNotFoundException("El empleado no existe.");
+        if (actorEmployeeId == employee.Id)
+        {
+            throw new EmployeeSelfRemovalException(
+                "No puedes eliminar tu propio registro de empleado.");
+        }
+
+        employeeRepository.Remove(employee);
+        await employeeRepository.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<List<Ride>> ValidateRideAssignmentsAsync(
         EmployeeRole role,
         IReadOnlyList<Guid>? rideIds,
