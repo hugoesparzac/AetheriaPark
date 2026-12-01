@@ -386,6 +386,71 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.NotNull(assignment.DeletedAt);
     }
 
+    [Fact]
+    public async Task EmployeesEndpoints_ReAddPreviouslyRemovedRideAssignment()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-500",
+            email: "grace.readd@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+        HttpResponseMessage removeResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{created.Id}",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-500",
+                Email = "grace.readd@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        Assert.Equal(HttpStatusCode.OK, removeResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage readdResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{created.Id}",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-500",
+                Email = "grace.readd@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = new[] { carousel.Id },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, readdResponse.StatusCode);
+        EmployeeResponse? readded =
+            await readdResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(readded);
+        EmployeeRideResponse assigned = Assert.Single(readded.AssignedRides);
+        Assert.Equal(carousel.Id, assigned.RideId);
+        Assert.Equal("Carrusel", assigned.RideName);
+
+        await using AetheriaParkDbContext db = new(_options);
+        List<EmployeeRide> assignments = await db.EmployeeRides
+            .IgnoreQueryFilters()
+            .Where(candidate => candidate.EmployeeId == created.Id)
+            .ToListAsync();
+        Assert.Equal(2, assignments.Count);
+        _ = Assert.Single(
+            assignments,
+            assignment => assignment.DeletedAt == null);
+        _ = Assert.Single(
+            assignments,
+            assignment => assignment.DeletedAt != null);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
