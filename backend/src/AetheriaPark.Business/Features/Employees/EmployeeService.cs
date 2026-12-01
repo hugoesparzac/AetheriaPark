@@ -30,7 +30,7 @@ public sealed class EmployeeService(
         };
 
         await employeeRepository.AddAsync(employee, cancellationToken);
-        await employeeRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(employee, []);
     }
@@ -101,7 +101,7 @@ public sealed class EmployeeService(
             }
         }
 
-        await employeeRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(employee, assignedRides);
     }
@@ -121,7 +121,28 @@ public sealed class EmployeeService(
 
         employeeRepository.Remove(employee);
         await employeeRepository.RevokeLinkedUserAsync(employee.Id, cancellationToken);
-        await employeeRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await employeeRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (EmployeeIdentifierUniqueViolationException exception)
+        {
+            if (exception.Field == EmployeeUniqueField.Email)
+            {
+                throw new EmployeeEmailConflictException(
+                    "Ya existe un empleado con ese correo electrónico.",
+                    exception);
+            }
+
+            throw new EmployeeDocumentConflictException(
+                "Ya existe un empleado con ese número de documento.",
+                exception);
+        }
     }
 
     private async Task<List<Ride>> ValidateRideAssignmentsAsync(

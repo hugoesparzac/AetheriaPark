@@ -438,6 +438,52 @@ public sealed class EmployeeServiceTests
         Assert.Equal(1, employeeRepository.SaveChangesCount);
     }
 
+    [Theory]
+    [InlineData(EmployeeUniqueField.DocumentNumber)]
+    [InlineData(EmployeeUniqueField.Email)]
+    public async Task EmployeeService_TranslatesUniqueViolationToIdentifierConflict(
+        EmployeeUniqueField field)
+    {
+        // Arrange
+        FakeEmployeeRepository repository = new() { ThrowUniqueViolationOnSave = field };
+        EmployeeService service = CreateService(repository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-010",
+            Email: "grace.unique@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: []);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        if (field == EmployeeUniqueField.Email)
+        {
+            EmployeeEmailConflictException exception =
+                await Assert.ThrowsAsync<EmployeeEmailConflictException>(act);
+            Assert.Equal(
+                "Ya existe un empleado con ese correo electrónico.",
+                exception.Message);
+            _ = Assert.IsType<EmployeeIdentifierUniqueViolationException>(
+                exception.InnerException);
+        }
+        else
+        {
+            EmployeeDocumentConflictException exception =
+                await Assert.ThrowsAsync<EmployeeDocumentConflictException>(act);
+            Assert.Equal(
+                "Ya existe un empleado con ese número de documento.",
+                exception.Message);
+            _ = Assert.IsType<EmployeeIdentifierUniqueViolationException>(
+                exception.InnerException);
+        }
+
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
 
@@ -465,6 +511,8 @@ public sealed class EmployeeServiceTests
         public List<User> LinkedUsers { get; } = [];
 
         public List<Guid> RevokedEmployeeIds { get; } = [];
+
+        public EmployeeUniqueField? ThrowUniqueViolationOnSave { get; init; }
 
         public List<string> ExistingDocumentNumbers { get; } = [];
 
@@ -535,6 +583,14 @@ public sealed class EmployeeServiceTests
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
             SaveChangesCount++;
+            if (ThrowUniqueViolationOnSave is EmployeeUniqueField field)
+            {
+                throw new EmployeeIdentifierUniqueViolationException(
+                    field,
+                    "Identificador duplicado.",
+                    new InvalidOperationException("Unique violation."));
+            }
+
             return Task.CompletedTask;
         }
     }
