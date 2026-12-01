@@ -3,6 +3,7 @@ import { adminGuard } from './core/auth/admin.guard';
 import { authGuard } from './core/auth/auth.guard';
 import { guestGuard } from './core/auth/guest.guard';
 import { rideOperatorGuard } from './core/auth/ride-operator.guard';
+import { EmployeeDirectory } from './features/employees/employee-directory';
 import { Login } from './features/login/login';
 import { PortalPlaceholder } from './features/portal/portal-placeholder';
 import { PortalShell } from './features/portal/portal-shell';
@@ -24,7 +25,7 @@ export const routes: Routes = [
       },
       {
         path: 'employees',
-        component: PortalPlaceholder,
+        component: EmployeeDirectory,
         canActivate: [adminGuard],
         data: { title: 'Empleados' },
       },

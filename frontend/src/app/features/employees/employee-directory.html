@@ -1,0 +1,50 @@
+<section class="employee-directory">
+  <header class="directory-header">
+    <div>
+      <p class="eyebrow">Personal</p>
+      <h2>Empleados</h2>
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  <div class="table-scroll">
+    <table>
+      <caption class="sr-only">
+        Directorio de empleados
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Nombre</th>
+          <th scope="col">Documento</th>
+          <th scope="col">Correo</th>
+          <th scope="col">Teléfono</th>
+          <th scope="col">Rol</th>
+          <th scope="col">Atracciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (employee of employees(); track employee.id) {
+          <tr data-testid="employee-row">
+            <td class="employee-name">{{ employee.firstName }} {{ employee.lastName }}</td>
+            <td>{{ employee.documentNumber }}</td>
+            <td>{{ employee.email }}</td>
+            <td>{{ employee.phone ?? '—' }}</td>
+            <td>
+              <span class="role" [class.admin]="employee.role === 'Admin'">
+                {{ roleLabel(employee.role) }}
+              </span>
+            </td>
+            <td class="rides">{{ assignedRidesLabel(employee) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6">No hay empleados registrados.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
