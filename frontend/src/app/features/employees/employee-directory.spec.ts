@@ -216,6 +216,46 @@ describe('EmployeeDirectory', () => {
     expect(row.textContent).toContain('Carrusel');
     httpMock.verify();
   });
+
+  it('employeeDirectory_validatesRequiredFieldsAndEmailInSpanish', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const emptySubmitText = fixture.nativeElement.textContent as string;
+
+    setInputValue(fixture.nativeElement, '#employee-first-name', 'Grace');
+    setInputValue(fixture.nativeElement, '#employee-last-name', 'Hopper');
+    setInputValue(fixture.nativeElement, '#employee-document', 'EMP-001');
+    setInputValue(fixture.nativeElement, '#employee-email', 'correo-invalido');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const invalidEmailText = fixture.nativeElement.textContent as string;
+
+    // Assert
+    expect(emptySubmitText).toContain('Ingresa el nombre del empleado.');
+    expect(emptySubmitText).toContain('Ingresa el apellido del empleado.');
+    expect(emptySubmitText).toContain('Ingresa el número de documento.');
+    expect(emptySubmitText).toContain('Ingresa el correo electrónico.');
+    expect(invalidEmailText).toContain('Ingresa un correo electrónico válido.');
+    httpMock.expectNone({ method: 'POST', url: '/api/employees' });
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

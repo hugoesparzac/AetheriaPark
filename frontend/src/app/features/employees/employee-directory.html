@@ -15,27 +15,118 @@
 
     <div class="field">
       <label for="employee-first-name">Nombre</label>
-      <input id="employee-first-name" type="text" formControlName="firstName" />
+      <input
+        id="employee-first-name"
+        type="text"
+        formControlName="firstName"
+        [attr.aria-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid"
+        [attr.aria-describedby]="
+          form.controls.firstName.touched && form.controls.firstName.invalid
+            ? 'employee-first-name-error'
+            : null
+        "
+      />
+      @if (form.controls.firstName.touched && form.controls.firstName.invalid) {
+        <p id="employee-first-name-error" class="field-error">
+          @if (form.controls.firstName.hasError('blank')) {
+            Ingresa el nombre del empleado.
+          } @else {
+            El nombre no debe superar 100 caracteres.
+          }
+        </p>
+      }
     </div>
 
     <div class="field">
       <label for="employee-last-name">Apellido</label>
-      <input id="employee-last-name" type="text" formControlName="lastName" />
+      <input
+        id="employee-last-name"
+        type="text"
+        formControlName="lastName"
+        [attr.aria-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid"
+        [attr.aria-describedby]="
+          form.controls.lastName.touched && form.controls.lastName.invalid
+            ? 'employee-last-name-error'
+            : null
+        "
+      />
+      @if (form.controls.lastName.touched && form.controls.lastName.invalid) {
+        <p id="employee-last-name-error" class="field-error">
+          @if (form.controls.lastName.hasError('blank')) {
+            Ingresa el apellido del empleado.
+          } @else {
+            El apellido no debe superar 100 caracteres.
+          }
+        </p>
+      }
     </div>
 
     <div class="field">
       <label for="employee-document">Documento</label>
-      <input id="employee-document" type="text" formControlName="documentNumber" />
+      <input
+        id="employee-document"
+        type="text"
+        formControlName="documentNumber"
+        [attr.aria-invalid]="
+          form.controls.documentNumber.touched && form.controls.documentNumber.invalid
+        "
+        [attr.aria-describedby]="
+          form.controls.documentNumber.touched && form.controls.documentNumber.invalid
+            ? 'employee-document-error'
+            : null
+        "
+      />
+      @if (form.controls.documentNumber.touched && form.controls.documentNumber.invalid) {
+        <p id="employee-document-error" class="field-error">
+          @if (form.controls.documentNumber.hasError('blank')) {
+            Ingresa el número de documento.
+          } @else {
+            El documento no debe superar 30 caracteres.
+          }
+        </p>
+      }
     </div>
 
     <div class="field">
       <label for="employee-email">Correo electrónico</label>
-      <input id="employee-email" type="email" formControlName="email" />
+      <input
+        id="employee-email"
+        type="email"
+        formControlName="email"
+        [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid"
+        [attr.aria-describedby]="
+          form.controls.email.touched && form.controls.email.invalid ? 'employee-email-error' : null
+        "
+      />
+      @if (form.controls.email.touched && form.controls.email.invalid) {
+        <p id="employee-email-error" class="field-error">
+          @if (form.controls.email.hasError('blank')) {
+            Ingresa el correo electrónico.
+          } @else if (form.controls.email.hasError('email')) {
+            Ingresa un correo electrónico válido.
+          } @else {
+            El correo no debe superar 255 caracteres.
+          }
+        </p>
+      }
     </div>
 
     <div class="field">
       <label for="employee-phone">Teléfono</label>
-      <input id="employee-phone" type="tel" formControlName="phone" />
+      <input
+        id="employee-phone"
+        type="tel"
+        formControlName="phone"
+        [attr.aria-invalid]="form.controls.phone.touched && form.controls.phone.invalid"
+        [attr.aria-describedby]="
+          form.controls.phone.touched && form.controls.phone.invalid ? 'employee-phone-error' : null
+        "
+      />
+      @if (form.controls.phone.touched && form.controls.phone.invalid) {
+        <p id="employee-phone-error" class="field-error">
+          El teléfono no debe superar 30 caracteres.
+        </p>
+      }
     </div>
 
     <div class="field">

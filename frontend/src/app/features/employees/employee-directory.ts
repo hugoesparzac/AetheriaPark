@@ -1,6 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
-import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import {
+  NonNullableFormBuilder,
+  ReactiveFormsModule,
+  AbstractControl,
+  ValidationErrors,
+} from '@angular/forms';
 import { Ride, RideService } from '../rides/ride.service';
 import { Employee, EmployeeInput, EmployeeService } from './employee.service';
 
@@ -20,11 +25,11 @@ export class EmployeeDirectory {
   protected readonly selectedRideIds = signal<string[]>([]);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
-    firstName: [''],
-    lastName: [''],
-    documentNumber: [''],
-    email: [''],
-    phone: [''],
+    firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    documentNumber: ['', [trimmedRequired, trimmedMaxLength(30)]],
+    email: ['', [trimmedRequired, trimmedEmail, trimmedMaxLength(255)]],
+    phone: ['', [trimmedMaxLength(30)]],
     role: this.formBuilder.control<'Admin' | 'RideOperator'>('RideOperator'),
   });
 
@@ -61,6 +66,11 @@ export class EmployeeDirectory {
   }
 
   protected submit(): void {
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+
     const value = this.form.getRawValue();
     const input: EmployeeInput = {
       firstName: value.firstName.trim(),
@@ -109,6 +119,27 @@ export class EmployeeDirectory {
         this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
     });
   }
+}
+
+function trimmedRequired(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value as string | null) ?? '';
+  return value.trim().length > 0 ? null : { blank: true };
+}
+
+function trimmedMaxLength(maxLength: number) {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = (control.value as string | null) ?? '';
+    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
+  };
+}
+
+function trimmedEmail(control: AbstractControl): ValidationErrors | null {
+  const value = ((control.value as string | null) ?? '').trim();
+  if (value.length === 0) {
+    return null;
+  }
+
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : { email: true };
 }
 
 function employeeErrorMessage(error: unknown): string {
