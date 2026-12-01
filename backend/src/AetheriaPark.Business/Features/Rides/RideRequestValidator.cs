@@ -18,6 +18,8 @@ public sealed class RideRequestValidator : AbstractValidator<RideRequest>
 
         _ = RuleFor(request => request.TicketPrice)
             .GreaterThan(0m)
-            .WithMessage("El precio debe ser mayor que cero.");
+            .WithMessage("El precio debe ser mayor que cero.")
+            .PrecisionScale(10, 2, true)
+            .WithMessage("El precio debe tener como máximo dos decimales.");
     }
 }
