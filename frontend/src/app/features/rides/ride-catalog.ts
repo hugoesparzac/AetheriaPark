@@ -15,6 +15,7 @@ export class RideCatalog {
   private readonly formBuilder = inject(NonNullableFormBuilder);
 
   protected readonly rides = signal<Ride[]>([]);
+  protected readonly editingId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -25,6 +26,23 @@ export class RideCatalog {
 
   constructor() {
     this.loadRides();
+  }
+
+  protected editRide(ride: Ride): void {
+    this.editingId.set(ride.id);
+    this.errorMessage.set(null);
+    this.form.setValue({
+      name: ride.name,
+      description: ride.description ?? '',
+      ticketPrice: ride.ticketPrice,
+      isActive: ride.isActive,
+    });
+  }
+
+  protected cancelEdit(): void {
+    this.editingId.set(null);
+    this.errorMessage.set(null);
+    this.resetForm();
   }
 
   protected submit(): void {
@@ -40,15 +58,25 @@ export class RideCatalog {
       ticketPrice: value.ticketPrice,
       isActive: value.isActive,
     };
+    const editingId = this.editingId();
 
     this.errorMessage.set(null);
-    this.rideService.create(input).subscribe({
+    const request =
+      editingId === null
+        ? this.rideService.create(input)
+        : this.rideService.update(editingId, input);
+    request.subscribe({
       next: () => {
-        this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
+        this.editingId.set(null);
+        this.resetForm();
         this.loadRides();
       },
       error: (error: unknown) => this.errorMessage.set(rideErrorMessage(error)),
     });
+  }
+
+  private resetForm(): void {
+    this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
   }
 
   private loadRides(): void {

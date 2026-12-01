@@ -61,6 +61,15 @@
   background: #374151;
 }
 
+.ride-form button.secondary {
+  background: #e2e8f0;
+  color: #1f2937;
+}
+
+.ride-form button.secondary:hover {
+  background: #cbd5e1;
+}
+
 .field {
   display: grid;
   gap: 0.25rem;

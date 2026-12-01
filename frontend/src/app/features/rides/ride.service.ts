@@ -28,4 +28,8 @@ export class RideService {
   create(input: RideInput): Observable<Ride> {
     return this.http.post<Ride>('/api/rides', input);
   }
+
+  update(id: string, input: RideInput): Observable<Ride> {
+    return this.http.put<Ride>(`/api/rides/${id}`, input);
+  }
 }

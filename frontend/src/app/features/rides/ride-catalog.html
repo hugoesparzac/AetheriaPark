@@ -46,7 +46,13 @@
       <p class="form-error" role="alert">{{ errorMessage() }}</p>
     }
 
-    <button type="submit">Guardar atracción</button>
+    @if (editingId()) {
+      <button type="button" class="secondary" (click)="cancelEdit()">Cancelar</button>
+    }
+
+    <button type="submit">
+      {{ editingId() ? 'Guardar cambios' : 'Guardar atracción' }}
+    </button>
   </form>
 
   <table>
@@ -56,6 +62,7 @@
         <th scope="col">Descripción</th>
         <th scope="col">Precio</th>
         <th scope="col">Estado</th>
+        <th scope="col">Acciones</th>
       </tr>
     </thead>
     <tbody>
@@ -69,10 +76,15 @@
               {{ ride.isActive ? 'Activa' : 'Inactiva' }}
             </span>
           </td>
+          <td class="actions">
+            <button type="button" data-testid="edit-ride" (click)="editRide(ride)">
+              Editar
+            </button>
+          </td>
         </tr>
       } @empty {
         <tr>
-          <td colspan="4">No hay atracciones registradas.</td>
+          <td colspan="5">No hay atracciones registradas.</td>
         </tr>
       }
     </tbody>

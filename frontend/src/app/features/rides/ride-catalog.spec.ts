@@ -87,6 +87,85 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_updatesRide_whenEditingExistingEntry', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-ride"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    editButton.click();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa Extrema');
+    setInputValue(fixture.nativeElement, '#ride-description', 'Renovada');
+    setInputValue(fixture.nativeElement, '#ride-price', '199.99');
+    const activeCheckbox = fixture.nativeElement.querySelector(
+      '#ride-active'
+    ) as HTMLInputElement;
+    activeCheckbox.click();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const updateRequest = httpMock.expectOne({ method: 'PUT', url: '/api/rides/ride-1' });
+    const payload = updateRequest.request.body as {
+      name: string;
+      description: string | null;
+      ticketPrice: number;
+      isActive: boolean;
+    };
+    updateRequest.flush({
+      id: 'ride-1',
+      name: 'Montaña Rusa Extrema',
+      description: 'Renovada',
+      ticketPrice: 199.99,
+      isActive: false,
+    });
+    httpMock
+      .expectOne('/api/rides')
+      .flush([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa Extrema',
+          description: 'Renovada',
+          ticketPrice: 199.99,
+          isActive: false,
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(payload).toEqual({
+      name: 'Montaña Rusa Extrema',
+      description: 'Renovada',
+      ticketPrice: 199.99,
+      isActive: false,
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="ride-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Montaña Rusa Extrema');
+    expect(row.textContent).toContain('199.99');
+    expect(row.textContent).toContain('Inactiva');
+    httpMock.verify();
+  });
+
   it('rideCatalog_showsSpanishConflictMessage_whenNameIsTaken', async () => {
     // Arrange
     TestBed.configureTestingModule({
