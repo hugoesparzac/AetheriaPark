@@ -116,11 +116,7 @@ public sealed class EmployeesController(
             return BadRequest(CreateValidationProblem());
         }
 
-        Guid? actorEmployeeId = Guid.TryParse(
-            User.FindFirst("sub")?.Value,
-            out Guid parsedEmployeeId)
-            ? parsedEmployeeId
-            : null;
+        Guid? actorEmployeeId = GetActorEmployeeId();
         try
         {
             EmployeeResponse response = await employeeService.UpdateAsync(
@@ -176,6 +172,47 @@ public sealed class EmployeesController(
             });
         }
     }
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteEmployee(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await employeeService.DeleteAsync(
+                id,
+                GetActorEmployeeId(),
+                cancellationToken);
+            return NoContent();
+        }
+        catch (EmployeeSelfRemovalException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Operación no permitida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (EmployeeNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Empleado no encontrado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
+    private Guid? GetActorEmployeeId() =>
+        Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
+            ? employeeId
+            : null;
 
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)

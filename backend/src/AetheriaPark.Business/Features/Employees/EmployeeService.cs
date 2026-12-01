@@ -143,6 +143,15 @@ public sealed class EmployeeService(
                 "No puedes eliminar tu propio registro de empleado.");
         }
 
+        List<EmployeeRide> activeAssignments =
+            await employeeRepository.GetActiveRideAssignmentsAsync(
+                employee.Id,
+                cancellationToken);
+        foreach (EmployeeRide assignment in activeAssignments)
+        {
+            employeeRepository.RemoveRideAssignment(assignment);
+        }
+
         employeeRepository.Remove(employee);
         await employeeRepository.RevokeLinkedUserAsync(employee.Id, cancellationToken);
         await SaveChangesAsync(cancellationToken);

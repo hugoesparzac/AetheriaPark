@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -490,6 +491,78 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
                 .Where(candidate => candidate.EmployeeId == created.Id
                     && candidate.RideId == carousel.Id)
                 .ToListAsync());
+        Assert.NotNull(assignment.DeletedAt);
+    }
+
+    [Fact]
+    public async Task EmployeeRemoval_RevokesLinkedUser_AndAllowsDocumentAndEmailReuse()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-700",
+            email: "grace.remove@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+        var userId = Guid.CreateVersion7();
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            User user = new()
+            {
+                Id = userId,
+                EmployeeId = created.Id,
+                Username = "grace.remove",
+                PasswordHash = "hash",
+                IsActive = true,
+            };
+            _ = db.Users.Add(user);
+            _ = await db.SaveChangesAsync();
+        }
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/employees/{created.Id}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+        HttpResponseMessage recreateResponse = await client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-700",
+                Email = "grace.remove@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        Assert.DoesNotContain(employees, employee => employee.Id == created.Id);
+        Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
+
+        await using AetheriaParkDbContext assertDb = new(_options);
+        Employee removedEmployee = await assertDb.Employees
+            .IgnoreQueryFilters()
+            .SingleAsync(employee => employee.Id == created.Id);
+        Assert.NotNull(removedEmployee.DeletedAt);
+        User removedUser = await assertDb.Users
+            .IgnoreQueryFilters()
+            .SingleAsync(user => user.Id == userId);
+        Assert.NotNull(removedUser.DeletedAt);
+        EmployeeRide assignment = await assertDb.EmployeeRides
+            .IgnoreQueryFilters()
+            .SingleAsync(candidate => candidate.EmployeeId == created.Id
+                && candidate.RideId == carousel.Id);
         Assert.NotNull(assignment.DeletedAt);
     }
 
