@@ -689,6 +689,75 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(0, await db.EmployeeRides.CountAsync());
     }
 
+    [Fact]
+    public async Task EmployeesEndpoints_RejectSelfRemovalAndSelfDemotion()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        Guid adminEmployeeId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            adminEmployeeId = await db.Users
+                .Where(user => user.Username == "admin")
+                .Select(user => user.EmployeeId)
+                .SingleAsync();
+        }
+
+        // Act
+        HttpResponseMessage demotionResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{adminEmployeeId}",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "ADMIN-001",
+                Email = "admin@aetheria.park",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        HttpResponseMessage removalResponse = await client.DeleteAsync(
+            new Uri($"/api/employees/{adminEmployeeId}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, demotionResponse.StatusCode);
+        ProblemDetails? demotionProblem =
+            await demotionResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(demotionProblem);
+        Assert.Equal("Cambio de rol no permitido", demotionProblem.Title);
+        Assert.Equal(
+            "No puedes cambiar tu propio rol de administrador a operador de atracciones.",
+            demotionProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, removalResponse.StatusCode);
+        ProblemDetails? removalProblem =
+            await removalResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(removalProblem);
+        Assert.Equal("Operación no permitida", removalProblem.Title);
+        Assert.Equal(
+            "No puedes eliminar tu propio registro de empleado.",
+            removalProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        EmployeeResponse admin = Assert.Single(
+            employees,
+            employee => employee.Id == adminEmployeeId);
+        Assert.Equal("Admin", admin.Role);
+
+        await using AetheriaParkDbContext assertDb = new(_options);
+        Employee persistedAdmin = await assertDb.Employees
+            .SingleAsync(employee => employee.Id == adminEmployeeId);
+        Assert.Null(persistedAdmin.DeletedAt);
+        Assert.Equal(EmployeeRole.Admin, persistedAdmin.Role);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,
