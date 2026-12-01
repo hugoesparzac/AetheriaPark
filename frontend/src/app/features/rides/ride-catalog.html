@@ -98,54 +98,56 @@
     </button>
   </form>
 
-  <table>
-    <caption class="sr-only">
-      Catálogo de atracciones
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col">Nombre</th>
-        <th scope="col">Descripción</th>
-        <th scope="col">Precio</th>
-        <th scope="col">Estado</th>
-        <th scope="col">Acciones</th>
-      </tr>
-    </thead>
-    <tbody>
-      @for (ride of rides(); track ride.id) {
-        <tr data-testid="ride-row">
-          <td class="ride-name">{{ ride.name }}</td>
-          <td>{{ ride.description ?? '—' }}</td>
-          <td>${{ ride.ticketPrice | number: '1.2-2' }}</td>
-          <td>
-            <span class="status" [class.inactive]="!ride.isActive">
-              {{ ride.isActive ? 'Activa' : 'Inactiva' }}
-            </span>
-          </td>
-          <td class="actions">
-            <button
-              type="button"
-              data-testid="edit-ride"
-              [attr.aria-label]="'Editar ' + ride.name"
-              (click)="editRide(ride)"
-            >
-              Editar
-            </button>
-            <button
-              type="button"
-              data-testid="delete-ride"
-              [attr.aria-label]="'Eliminar ' + ride.name"
-              (click)="deleteRide(ride)"
-            >
-              Eliminar
-            </button>
-          </td>
-        </tr>
-      } @empty {
+  <div class="table-scroll">
+    <table>
+      <caption class="sr-only">
+        Catálogo de atracciones
+      </caption>
+      <thead>
         <tr>
-          <td colspan="5">No hay atracciones registradas.</td>
+          <th scope="col">Nombre</th>
+          <th scope="col">Descripción</th>
+          <th scope="col">Precio</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Acciones</th>
         </tr>
-      }
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        @for (ride of rides(); track ride.id) {
+          <tr data-testid="ride-row">
+            <td class="ride-name">{{ ride.name }}</td>
+            <td>{{ ride.description ?? '—' }}</td>
+            <td>${{ ride.ticketPrice | number: '1.2-2' }}</td>
+            <td>
+              <span class="status" [class.inactive]="!ride.isActive">
+                {{ ride.isActive ? 'Activa' : 'Inactiva' }}
+              </span>
+            </td>
+            <td class="actions">
+              <button
+                type="button"
+                data-testid="edit-ride"
+                [attr.aria-label]="'Editar ' + ride.name"
+                (click)="editRide(ride)"
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                data-testid="delete-ride"
+                [attr.aria-label]="'Eliminar ' + ride.name"
+                (click)="deleteRide(ride)"
+              >
+                Eliminar
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5">No hay atracciones registradas.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 </section>

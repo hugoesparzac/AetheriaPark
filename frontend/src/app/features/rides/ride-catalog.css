@@ -101,8 +101,13 @@
   font-size: 0.8rem;
 }
 
+.table-scroll {
+  overflow-x: auto;
+}
+
 table {
   width: 100%;
+  min-width: 36rem;
   border-collapse: collapse;
   background: #fff;
   border-radius: 0.75rem;
