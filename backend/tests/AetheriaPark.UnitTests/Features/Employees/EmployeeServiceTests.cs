@@ -234,6 +234,7 @@ public sealed class EmployeeServiceTests
         // Act
         EmployeeResponse updated = await service.UpdateAsync(
             employee.Id,
+            null,
             request,
             CancellationToken.None);
 
@@ -306,6 +307,7 @@ public sealed class EmployeeServiceTests
         // Act
         EmployeeResponse updated = await service.UpdateAsync(
             employee.Id,
+            null,
             request,
             CancellationToken.None);
 
@@ -318,6 +320,49 @@ public sealed class EmployeeServiceTests
         Assert.Empty(updated.AssignedRides);
         Assert.Equal("Admin", updated.Role);
         Assert.Equal(1, employeeRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RejectsSelfDemotionFromAdminToRideOperator()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-007",
+            Email = "ada.admin@example.com",
+            Phone = null,
+            Role = EmployeeRole.Admin,
+        };
+        employeeRepository.Employees.Add(employee);
+        EmployeeService service = new(employeeRepository, new FakeRideRepository());
+        EmployeeRequest request = new(
+            FirstName: "Ada",
+            LastName: "Lovelace",
+            DocumentNumber: "DOC-007",
+            Email: "ada.admin@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: []);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            employee.Id,
+            employee.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        EmployeeSelfDemotionException exception =
+            await Assert.ThrowsAsync<EmployeeSelfDemotionException>(act);
+        Assert.Equal(
+            "No puedes cambiar tu propio rol de administrador a operador de atracciones.",
+            exception.Message);
+        Assert.Equal(EmployeeRole.Admin, employee.Role);
+        Assert.Equal(0, employeeRepository.SaveChangesCount);
     }
 
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>

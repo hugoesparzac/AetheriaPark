@@ -37,6 +37,7 @@ public sealed class EmployeeService(
 
     public async Task<EmployeeResponse> UpdateAsync(
         Guid employeeId,
+        Guid? actorEmployeeId,
         EmployeeRequest request,
         CancellationToken cancellationToken)
     {
@@ -45,6 +46,14 @@ public sealed class EmployeeService(
         string documentNumber = request.DocumentNumber.Trim();
         string email = NormalizeEmail(request.Email);
         EmployeeRole role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false);
+        if (actorEmployeeId == employee.Id
+            && employee.Role == EmployeeRole.Admin
+            && role == EmployeeRole.RideOperator)
+        {
+            throw new EmployeeSelfDemotionException(
+                "No puedes cambiar tu propio rol de administrador a operador de atracciones.");
+        }
+
         List<Ride> assignedRides = await ValidateRideAssignmentsAsync(
             role,
             request.RideIds,
