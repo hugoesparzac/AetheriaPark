@@ -25,6 +25,7 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
         Guid employeeId,
         CancellationToken cancellationToken) =>
         dbContext.EmployeeRides
+            .Include(assignment => assignment.Ride)
             .Where(assignment => assignment.EmployeeId == employeeId)
             .ToListAsync(cancellationToken);
 

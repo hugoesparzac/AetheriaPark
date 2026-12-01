@@ -59,6 +59,21 @@ public sealed class EmployeeService(
             .ToList();
     }
 
+    public async Task<EmployeeResponse> GetByIdAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken)
+    {
+        Employee employee = await employeeRepository.FindByIdAsync(employeeId, cancellationToken)
+            ?? throw new EmployeeNotFoundException("El empleado no existe.");
+        List<EmployeeRide> assignments =
+            await employeeRepository.GetActiveRideAssignmentsAsync(
+                employeeId,
+                cancellationToken);
+        return ToResponse(
+            employee,
+            assignments.Select(assignment => assignment.Ride).ToArray());
+    }
+
     public async Task<EmployeeResponse> UpdateAsync(
         Guid employeeId,
         Guid? actorEmployeeId,

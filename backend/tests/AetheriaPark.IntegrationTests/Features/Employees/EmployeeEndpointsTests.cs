@@ -758,6 +758,48 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(EmployeeRole.Admin, persistedAdmin.Role);
     }
 
+    [Fact]
+    public async Task EmployeesEndpoints_GetById_ReturnsEmployeeAndNotFound()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-950",
+            email: "grace.byid@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+
+        // Act
+        HttpResponseMessage foundResponse = await client.GetAsync(
+            new Uri($"/api/employees/{created.Id}", UriKind.Relative));
+        HttpResponseMessage missingResponse = await client.GetAsync(
+            new Uri($"/api/employees/{Guid.CreateVersion7()}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, foundResponse.StatusCode);
+        EmployeeResponse? found =
+            await foundResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(found);
+        Assert.Equal(created.Id, found.Id);
+        Assert.Equal("EMP-950", found.DocumentNumber);
+        Assert.Equal("grace.byid@example.com", found.Email);
+        Assert.Equal("RideOperator", found.Role);
+        EmployeeRideResponse assigned = Assert.Single(found.AssignedRides);
+        Assert.Equal(carousel.Id, assigned.RideId);
+        Assert.Equal("Carrusel", assigned.RideName);
+
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+        ProblemDetails? problem =
+            await missingResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Empleado no encontrado", problem.Title);
+        Assert.Equal("El empleado no existe.", problem.Detail);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,

@@ -22,6 +22,31 @@ public sealed class EmployeesController(
         return Ok(employees);
     }
 
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType<EmployeeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EmployeeResponse>> GetEmployee(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            EmployeeResponse employee = await employeeService.GetByIdAsync(
+                id,
+                cancellationToken);
+            return Ok(employee);
+        }
+        catch (EmployeeNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Empleado no encontrado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     [HttpPost]
     [ProducesResponseType<EmployeeResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
