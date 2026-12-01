@@ -9,17 +9,19 @@ public sealed class RideRequestValidator : AbstractValidator<RideRequest>
         _ = RuleFor(request => request.Name)
             .Must(name => !string.IsNullOrWhiteSpace(name))
             .WithMessage("El nombre de la atracción es obligatorio.")
-            .MaximumLength(100)
+            .Must(name => name is null || name.Trim().Length <= 100)
             .WithMessage("El nombre de la atracción es demasiado largo.");
 
         _ = RuleFor(request => request.Description)
-            .MaximumLength(500)
+            .Must(description => description is null || description.Trim().Length <= 500)
             .WithMessage("La descripción es demasiado larga.");
 
         _ = RuleFor(request => request.TicketPrice)
             .GreaterThan(0m)
             .WithMessage("El precio debe ser mayor que cero.")
-            .PrecisionScale(10, 2, true)
+            .LessThanOrEqualTo(99_999_999.99m)
+            .WithMessage("El precio es demasiado alto.")
+            .Must(price => decimal.Round(price, 2) == price)
             .WithMessage("El precio debe tener como máximo dos decimales.");
     }
 }

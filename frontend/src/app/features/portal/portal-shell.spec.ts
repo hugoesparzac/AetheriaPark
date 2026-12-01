@@ -42,6 +42,32 @@ describe('PortalShell', () => {
     ]);
   });
 
+  it('portalShell_omitsRideCatalogLink_forRideOperator', () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [PortalShell],
+      providers: [provideHttpClient(), provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(PortalShell);
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const element = fixture.nativeElement as HTMLElement;
+    const navigationLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
+      link.textContent?.trim()
+    );
+    expect(navigationLabels).toEqual(['Resumen', 'Compradores', 'Ventas', 'Check-in']);
+  });
+
   it('portalShell_signOut_clearsSessionAndRedirectsToLogin', async () => {
     // Arrange
     localStorage.clear();

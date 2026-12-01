@@ -10,6 +10,7 @@ This document records the functional, security, data modeling, and reporting ass
 - **Currency:** All monetary values (`ticket_price`, `unit_price`, `total_amount`) use a single park currency stored as `NUMERIC(10, 2)`.
 - **Ride Catalog & Many-to-Many Operator Assignments:**
     - `Admin` employees create, view, edit, and remove/deactivate park rides (`rides`) and manage staff ride assignments (`employee_rides`).
+    - Ride names are stored trimmed and are unique ignoring case among active (non-deleted) rides, enforced by business validation and a partial unique index on `LOWER(name)`.
     - Each `Ride` can have one or more `RideOperator` employees assigned to it, and each `RideOperator` can be assigned to one or more rides (or temporarily zero rides before initial assignment). `Admin` employees cannot be assigned to rides.
     - A `RideOperator` can view and edit **only** the rides assigned to them, configure their schedules/capacities, sell tickets for them, and validate visitor check-in on them.
 - **Operating Schedules, Fixed-Duration Slots & Capacity:** A ride can have one or more operating time blocks (e.g., `10:00–14:00` and `17:00–20:00`):

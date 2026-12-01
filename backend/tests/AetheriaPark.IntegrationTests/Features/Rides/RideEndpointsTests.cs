@@ -8,6 +8,7 @@ using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -387,6 +388,8 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     [Theory]
     [InlineData("GET", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("GET_ID", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET_ID", "RideOperator", HttpStatusCode.Forbidden)]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
     [InlineData("POST", "RideOperator", HttpStatusCode.Forbidden)]
     [InlineData("PUT", null, HttpStatusCode.Unauthorized)]
@@ -401,11 +404,15 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
-        string path = method is "GET" or "POST"
-            ? "/api/rides"
-            : $"/api/rides/{Guid.CreateVersion7()}";
+        string path = method switch
+        {
+            "GET" or "POST" => "/api/rides",
+            "GET_ID" or "PUT" or "DELETE" => $"/api/rides/{Guid.CreateVersion7()}",
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+        };
+        HttpMethod httpMethod = method == "GET_ID" ? HttpMethod.Get : new HttpMethod(method);
         using HttpRequestMessage request = new(
-            new HttpMethod(method),
+            httpMethod,
             new Uri(path, UriKind.Relative));
         if (method is "POST" or "PUT")
         {
@@ -432,6 +439,163 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(expectedStatus, response.StatusCode);
         await using AetheriaParkDbContext db = new(_options);
         Assert.Equal(0, await db.Rides.CountAsync());
+    }
+
+    [Fact]
+    public async Task PutRide_ReturnsConflict_WhenNameBelongsToAnotherRide()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        HttpResponseMessage secondResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Carrusel",
+                Description = "Familiar",
+                TicketPrice = 80m,
+                IsActive = true,
+            });
+        RideResponse? second = await secondResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(second);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{second.Id}",
+            new
+            {
+                Name = "  montaña rusa  ",
+                Description = "Familiar",
+                TicketPrice = 80m,
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, updateResponse.StatusCode);
+        ProblemDetails? problem = await updateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Nombre duplicado", problem.Title);
+        Assert.Equal("Ya existe una atracción con ese nombre.", problem.Detail);
+    }
+
+    [Fact]
+    public async Task Database_RejectsCaseInsensitiveDuplicateActiveRideName()
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Ride first = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(first);
+        _ = await db.SaveChangesAsync();
+        Ride second = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "MONTAÑA RUSA",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(second);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        Assert.Contains(
+            "ux_rides_name_active",
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RideRepository_TranslatesUniqueViolation_ToNameConflict()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using IServiceScope firstScope = factory.Services.CreateScope();
+        IRideRepository firstRepository =
+            firstScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride first = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await firstRepository.AddAsync(first, CancellationToken.None);
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        using IServiceScope secondScope = factory.Services.CreateScope();
+        IRideRepository secondRepository =
+            secondScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride second = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "MONTAÑA RUSA",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await secondRepository.AddAsync(second, CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<RideNameUniqueViolationException>(act);
+    }
+
+    [Fact]
+    public async Task RideRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using IServiceScope firstScope = factory.Services.CreateScope();
+        IRideRepository firstRepository =
+            firstScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride created = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await firstRepository.AddAsync(created, CancellationToken.None);
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        Ride first = await firstRepository.FindByIdAsync(created.Id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Ride was not persisted.");
+        using IServiceScope secondScope = factory.Services.CreateScope();
+        IRideRepository secondRepository =
+            secondScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride second = await secondRepository.FindByIdAsync(created.Id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Ride was not persisted.");
+        first.Name = "Carrusel actualizado";
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        second.Name = "Carrusel tardío";
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        RideUpdateConflictException exception =
+            await Assert.ThrowsAsync<RideUpdateConflictException>(act);
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
     }
 
     public static IEnumerable<object[]> InvalidRides()

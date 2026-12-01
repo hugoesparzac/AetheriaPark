@@ -24,7 +24,7 @@ Table rides {
   deleted_at timestamptz
 
   indexes {
-    (name) [unique, name: 'ux_rides_name_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
+    (name) [name: 'ux_rides_name_active', note: 'Expression unique index on LOWER(name), partial: WHERE deleted_at IS NULL']
   }
 
   Note: 'Amusement park rides managed in the catalog by Admins and operated by assigned RideOperators.'

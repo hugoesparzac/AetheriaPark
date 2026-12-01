@@ -171,11 +171,6 @@ namespace AetheriaPark.Data.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
-                        .IsUnique()
-                        .HasDatabaseName("ux_rides_name_active")
-                        .HasFilter("deleted_at IS NULL");
-
                     b.ToTable("rides", null, t =>
                         {
                             t.HasCheckConstraint("ck_rides_ticket_price_positive", "ticket_price > 0");

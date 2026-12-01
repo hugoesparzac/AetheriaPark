@@ -1,7 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  NonNullableFormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
 import { Ride, RideInput, RideService } from './ride.service';
 
 @Component({
@@ -18,9 +24,12 @@ export class RideCatalog {
   protected readonly editingId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
-    name: ['', [Validators.required, Validators.maxLength(100)]],
-    description: ['', [Validators.maxLength(500)]],
-    ticketPrice: [0, [Validators.required, Validators.min(0.01)]],
+    name: ['', [Validators.required, trimmedRequired, trimmedMaxLength(100)]],
+    description: ['', [trimmedMaxLength(500)]],
+    ticketPrice: [
+      0,
+      [Validators.required, Validators.min(0.01), Validators.max(99999999.99), maxTwoDecimals],
+    ],
     isActive: [true],
   });
 
@@ -98,14 +107,46 @@ export class RideCatalog {
   }
 
   private loadRides(): void {
-    this.rideService.list().subscribe((rides) => this.rides.set(rides));
+    this.rideService.list().subscribe({
+      next: (rides) => this.rides.set(rides),
+      error: () =>
+        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
+    });
   }
 }
 
+function trimmedRequired(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value as string | null) ?? '';
+  return value.trim().length > 0 ? null : { blank: true };
+}
+
+function trimmedMaxLength(maxLength: number) {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = (control.value as string | null) ?? '';
+    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
+  };
+}
+
+function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {
+  const value = control.value as number;
+  return Number.isFinite(value) && Number(value.toFixed(2)) === value ? null : { decimals: true };
+}
+
 function rideErrorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse && error.status === 409) {
-    const detail = (error.error as { detail?: string } | null)?.detail;
-    return detail ?? 'Ya existe una atracción con ese nombre.';
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 409) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'Ya existe una atracción con ese nombre.';
+    }
+
+    if (error.status === 400) {
+      const problem = error.error as {
+        detail?: string;
+        errors?: Record<string, string[]>;
+      } | null;
+      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+      return firstError ?? problem?.detail ?? 'Revisa los datos del formulario.';
+    }
   }
 
   return 'No se pudo guardar la atracción. Intenta nuevamente.';

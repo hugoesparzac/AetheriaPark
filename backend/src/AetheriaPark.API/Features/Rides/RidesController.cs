@@ -132,6 +132,15 @@ public sealed class RidesController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (RideConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
         catch (RideNotFoundException exception)
         {
             return NotFound(new ProblemDetails
@@ -146,6 +155,7 @@ public sealed class RidesController(
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteRide(
         Guid id,
         CancellationToken cancellationToken)
@@ -154,6 +164,15 @@ public sealed class RidesController(
         {
             await rideService.DeleteAsync(id, cancellationToken);
             return NoContent();
+        }
+        catch (RideConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
         }
         catch (RideNotFoundException exception)
         {

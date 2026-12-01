@@ -79,12 +79,90 @@ describe('RideCatalog', () => {
     fixture.detectChanges();
     const longSubmitText = fixture.nativeElement.textContent as string;
 
+    setInputValue(fixture.nativeElement, '#ride-name', '   ');
+    setInputValue(fixture.nativeElement, '#ride-description', '');
+    setInputValue(fixture.nativeElement, '#ride-price', '10');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const whitespaceSubmitText = fixture.nativeElement.textContent as string;
+
+    setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa');
+    setInputValue(fixture.nativeElement, '#ride-price', '12.345');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const decimalsSubmitText = fixture.nativeElement.textContent as string;
+
     // Assert
     expect(emptySubmitText).toContain('Ingresa el nombre de la atracción.');
     expect(emptySubmitText).toContain('Ingresa un precio mayor que cero.');
     expect(longSubmitText).toContain('El nombre no debe superar 100 caracteres.');
     expect(longSubmitText).toContain('La descripción no debe superar 500 caracteres.');
+    expect(whitespaceSubmitText).toContain('Ingresa el nombre de la atracción.');
+    expect(decimalsSubmitText).toContain('El precio debe tener como máximo dos decimales.');
     httpMock.expectNone({ method: 'POST', url: '/api/rides' });
+    httpMock.verify();
+  });
+
+  it('rideCatalog_showsSpanishValidationMessage_whenBackendRejectsWith400', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa');
+    setInputValue(fixture.nativeElement, '#ride-price', '150');
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/rides' }).flush(
+      {
+        title: 'Datos inválidos',
+        errors: { TicketPrice: ['El precio debe tener como máximo dos decimales.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('El precio debe tener como máximo dos decimales.');
+    httpMock.expectNone({ method: 'POST', url: '/api/rides' });
+    httpMock.verify();
+  });
+
+  it('rideCatalog_showsSpanishLoadError_whenCatalogRequestFails', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock
+      .expectOne('/api/rides')
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(
+      'No se pudieron cargar las atracciones. Intenta nuevamente.'
+    );
     httpMock.verify();
   });
 

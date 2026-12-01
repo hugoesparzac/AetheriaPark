@@ -1,5 +1,6 @@
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AetheriaPark.Data.Features.Rides;
 
@@ -34,8 +35,30 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
 
     public void Remove(Ride ride) => _ = dbContext.Rides.Remove(ride);
 
-    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
-        dbContext.SaveChangesAsync(cancellationToken);
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _ = await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new RideUpdateConflictException(
+                "The ride was modified by another user.",
+                exception);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "ux_rides_name_active",
+            })
+        {
+            throw new RideNameUniqueViolationException(
+                "A ride with the same name already exists.",
+                exception);
+        }
+    }
 
     private static string EscapeLikePattern(string value) =>
         value

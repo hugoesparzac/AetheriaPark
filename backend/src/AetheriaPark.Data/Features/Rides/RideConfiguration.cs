@@ -30,10 +30,5 @@ public sealed class RideConfiguration : IEntityTypeConfiguration<Ride>
             .HasColumnName("is_active")
             .HasDefaultValue(true)
             .IsRequired();
-
-        _ = builder.HasIndex(ride => ride.Name)
-            .IsUnique()
-            .HasFilter("deleted_at IS NULL")
-            .HasDatabaseName("ux_rides_name_active");
     }
 }

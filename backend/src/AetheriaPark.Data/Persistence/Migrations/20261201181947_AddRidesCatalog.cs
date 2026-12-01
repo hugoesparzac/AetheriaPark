@@ -33,12 +33,9 @@ namespace AetheriaPark.Data.Persistence.Migrations
                     table.CheckConstraint("ck_rides_ticket_price_positive", "ticket_price > 0");
                 });
 
-            migrationBuilder.CreateIndex(
-                name: "ux_rides_name_active",
-                table: "rides",
-                column: "name",
-                unique: true,
-                filter: "deleted_at IS NULL");
+            migrationBuilder.Sql(
+                "CREATE UNIQUE INDEX ux_rides_name_active "
+                + "ON rides (lower(name)) WHERE deleted_at IS NULL");
         }
 
         /// <inheritdoc />

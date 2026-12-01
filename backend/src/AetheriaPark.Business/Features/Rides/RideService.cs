@@ -34,7 +34,7 @@ public sealed class RideService(IRideRepository rideRepository)
         };
 
         await rideRepository.AddAsync(ride, cancellationToken);
-        await rideRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(ride);
     }
@@ -71,7 +71,7 @@ public sealed class RideService(IRideRepository rideRepository)
         ride.TicketPrice = request.TicketPrice;
         ride.IsActive = request.IsActive;
 
-        await rideRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(ride);
     }
@@ -82,7 +82,27 @@ public sealed class RideService(IRideRepository rideRepository)
             ?? throw new RideNotFoundException("La atracción no existe.");
 
         rideRepository.Remove(ride);
-        await rideRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await rideRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (RideNameUniqueViolationException exception)
+        {
+            throw new RideNameConflictException(
+                "Ya existe una atracción con ese nombre.",
+                exception);
+        }
+        catch (RideUpdateConflictException exception)
+        {
+            throw new RideConcurrencyConflictException(
+                "La atracción fue modificada por otro usuario. Recarga e intenta nuevamente.",
+                exception);
+        }
     }
 
     private static string? NormalizeDescription(string? description) =>

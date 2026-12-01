@@ -9,29 +9,72 @@
   <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <div class="field">
       <label for="ride-name">Nombre</label>
-      <input id="ride-name" type="text" formControlName="name" />
+      <input
+        id="ride-name"
+        type="text"
+        formControlName="name"
+        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+        [attr.aria-describedby]="
+          form.controls.name.touched && form.controls.name.invalid ? 'ride-name-error' : null
+        "
+      />
       @if (form.controls.name.touched && form.controls.name.invalid) {
-        @if (form.controls.name.hasError('required')) {
-          <p class="field-error">Ingresa el nombre de la atracción.</p>
+        @if (form.controls.name.hasError('required') || form.controls.name.hasError('blank')) {
+          <p id="ride-name-error" class="field-error">Ingresa el nombre de la atracción.</p>
         } @else {
-          <p class="field-error">El nombre no debe superar 100 caracteres.</p>
+          <p id="ride-name-error" class="field-error">El nombre no debe superar 100 caracteres.</p>
         }
       }
     </div>
 
     <div class="field">
       <label for="ride-description">Descripción</label>
-      <textarea id="ride-description" formControlName="description" rows="2"></textarea>
+      <textarea
+        id="ride-description"
+        formControlName="description"
+        rows="2"
+        [attr.aria-invalid]="form.controls.description.touched && form.controls.description.invalid"
+        [attr.aria-describedby]="
+          form.controls.description.touched && form.controls.description.invalid
+            ? 'ride-description-error'
+            : null
+        "
+      ></textarea>
       @if (form.controls.description.touched && form.controls.description.invalid) {
-        <p class="field-error">La descripción no debe superar 500 caracteres.</p>
+        <p id="ride-description-error" class="field-error">
+          La descripción no debe superar 500 caracteres.
+        </p>
       }
     </div>
 
     <div class="field">
       <label for="ride-price">Precio</label>
-      <input id="ride-price" type="number" formControlName="ticketPrice" min="0.01" step="0.01" />
+      <input
+        id="ride-price"
+        type="number"
+        formControlName="ticketPrice"
+        min="0.01"
+        step="0.01"
+        [attr.aria-invalid]="form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid"
+        [attr.aria-describedby]="
+          form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid
+            ? 'ride-price-error'
+            : null
+        "
+      />
       @if (form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid) {
-        <p class="field-error">Ingresa un precio mayor que cero.</p>
+        @if (
+          form.controls.ticketPrice.hasError('min') ||
+          form.controls.ticketPrice.hasError('required')
+        ) {
+          <p id="ride-price-error" class="field-error">Ingresa un precio mayor que cero.</p>
+        } @else if (form.controls.ticketPrice.hasError('max')) {
+          <p id="ride-price-error" class="field-error">El precio es demasiado alto.</p>
+        } @else {
+          <p id="ride-price-error" class="field-error">
+            El precio debe tener como máximo dos decimales.
+          </p>
+        }
       }
     </div>
 
@@ -56,6 +99,9 @@
   </form>
 
   <table>
+    <caption class="sr-only">
+      Catálogo de atracciones
+    </caption>
     <thead>
       <tr>
         <th scope="col">Nombre</th>
@@ -77,8 +123,20 @@
             </span>
           </td>
           <td class="actions">
-            <button type="button" data-testid="edit-ride" (click)="editRide(ride)">Editar</button>
-            <button type="button" data-testid="delete-ride" (click)="deleteRide(ride)">
+            <button
+              type="button"
+              data-testid="edit-ride"
+              [attr.aria-label]="'Editar ' + ride.name"
+              (click)="editRide(ride)"
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              data-testid="delete-ride"
+              [attr.aria-label]="'Eliminar ' + ride.name"
+              (click)="deleteRide(ride)"
+            >
               Eliminar
             </button>
           </td>

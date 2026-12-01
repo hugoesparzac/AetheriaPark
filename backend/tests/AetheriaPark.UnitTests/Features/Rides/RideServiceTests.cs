@@ -154,6 +154,52 @@ public sealed class RideServiceTests
         Assert.Equal(0, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task CreateAsync_TranslatesUniqueViolation_ToNameConflict()
+    {
+        // Arrange
+        FakeRideRepository repository = new() { ThrowUniqueViolationOnSave = true };
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa", null, 150m);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.IsType<RideNameUniqueViolationException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_TranslatesConcurrencyConflict_ToConcurrencyConflict()
+    {
+        // Arrange
+        FakeRideRepository repository = new() { ThrowConcurrencyConflictOnSave = true };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa Extrema", null, 150m);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+
+        // Assert
+        RideConcurrencyConflictException exception =
+            await Assert.ThrowsAsync<RideConcurrencyConflictException>(act);
+        Assert.Equal(
+            "La atracción fue modificada por otro usuario. Recarga e intenta nuevamente.",
+            exception.Message);
+        Assert.IsType<RideUpdateConflictException>(exception.InnerException);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
@@ -161,6 +207,10 @@ public sealed class RideServiceTests
         public List<Ride> Rides { get; } = [];
 
         public List<string> ExistingNames { get; } = [];
+
+        public bool ThrowUniqueViolationOnSave { get; init; }
+
+        public bool ThrowConcurrencyConflictOnSave { get; init; }
 
         public int SaveChangesCount { get; private set; }
 
@@ -192,6 +242,16 @@ public sealed class RideServiceTests
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
             SaveChangesCount++;
+            if (ThrowUniqueViolationOnSave)
+            {
+                throw new RideNameUniqueViolationException("Nombre duplicado.");
+            }
+
+            if (ThrowConcurrencyConflictOnSave)
+            {
+                throw new RideUpdateConflictException("Conflicto de actualización.");
+            }
+
             return Task.CompletedTask;
         }
     }

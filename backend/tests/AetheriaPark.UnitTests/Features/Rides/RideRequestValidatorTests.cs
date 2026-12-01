@@ -39,6 +39,19 @@ public sealed class RideRequestValidatorTests
     }
 
     [Fact]
+    public void Validate_NameWithSurroundingWhitespaceAtTrimmedMax_HasNoErrors()
+    {
+        // Arrange
+        RideRequest request = new($"  {new string('a', 100)}  ", null, 100m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
     public void Validate_DescriptionAboveMaxLength_ReturnsSpanishLengthError()
     {
         // Arrange
@@ -80,6 +93,36 @@ public sealed class RideRequestValidatorTests
         // Assert
         result.ShouldHaveValidationErrorFor(r => r.TicketPrice)
             .WithErrorMessage("El precio debe tener como máximo dos decimales.");
+    }
+
+    [Fact]
+    public void Validate_PriceAboveMaximum_ReturnsSpanishMaxPriceError()
+    {
+        // Arrange
+        RideRequest request = new("Montaña Rusa", null, 100_000_000m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.TicketPrice)
+            .WithErrorMessage("El precio es demasiado alto.");
+    }
+
+    [Fact]
+    public void Validate_DescriptionWithSurroundingWhitespaceAtTrimmedMax_HasNoErrors()
+    {
+        // Arrange
+        RideRequest request = new(
+            "Montaña Rusa",
+            $"  {new string('d', 500)}  ",
+            100m);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
     }
 
     [Fact]
