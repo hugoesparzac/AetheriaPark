@@ -7,7 +7,7 @@ This document records the functional, security, data modeling, and reporting ass
 ## 1. Domain & Scope Assumptions
 
 - **Single Park & Online Operation:** The system serves a single amusement park operating 100% online in one configured local timezone (e.g., `America/Mexico_City`) with a Spanish-only user interface. There is no multi-tenancy, multi-branch support, or offline mode.
-- **Currency:** All monetary values (`ticket_price`, `unit_price`, `total_amount`) use a single park currency stored as `NUMERIC(10, 2)`.
+- **Currency:** All monetary values (`ticket_price`, `unit_price`, `total_amount`) use a single park currency stored as `NUMERIC(10, 2)`. Ride ticket prices are strictly positive (`ticket_price > 0`); ticket and sale amounts are non-negative.
 - **Ride Catalog & Many-to-Many Operator Assignments:**
     - `Admin` employees create, view, edit, and remove/deactivate park rides (`rides`) and manage staff ride assignments (`employee_rides`).
     - Ride names are stored trimmed and are unique ignoring case among active (non-deleted) rides, enforced by business validation and a partial unique index on `LOWER(name)`.
@@ -44,10 +44,10 @@ This document records the functional, security, data modeling, and reporting ass
 
 - **Primary Keys:** All tables use `UUID` primary keys generated with **UUIDv7** (`Guid.CreateVersion7()` in .NET 10) for sequential B-tree index locality and non-enumerable IDs.
 - **Unique Ticket Codes:** `tickets.ticket_code` is generated in the backend using cryptographically secure randomness (`RandomNumberGenerator`) in a human-readable format (e.g., `AP-YYYYMMDD-XXXXXXXX`) and enforced with a database-level `UNIQUE` constraint.
-- **Pragmatic Auditing (No Shadow Audit Tables):** Every table includes `created_at`, `updated_at`, `created_by`, and `updated_by`, automatically populated by a single EF Core `SaveChangesInterceptor`. `created_by` and `updated_by` are nullable `UUID` foreign keys to `users.id` (nullable to support initial seed data and system tasks).
+- **Pragmatic Auditing (No Shadow Audit Tables):** Every table includes `created_at`, `updated_at`, `created_by`, and `updated_by`, automatically populated by a single EF Core `SaveChangesInterceptor` from the authenticated JWT `userId` claim. `created_by` and `updated_by` are nullable `UUID` application-level references to `users.id` (nullable to support initial seed data and system tasks).
 - **Soft Deletes (`deleted_at`):** Delete/cancel operations across all endpoints perform a soft delete by setting `deleted_at` (UTC timestamp) and applying EF Core global query filters (`deleted_at IS NULL`). This preserves referential integrity and ensures historical sales and financial reports remain accurate even after a ride, buyer, or employee is removed.
     - Soft-deleting a `Sale` cascades the soft delete to all its remaining active `Ticket` rows so canceled sales are excluded from revenue, ticket counts, and slot occupancy.
-    - Uniqueness rules on mutable identifiers and active links (`users.username`, `users.employee_id`, `employees.document_number`, `employees.email`, `employee_rides(employee_id, ride_id)`, `buyers.document_number`, `rides.name`) use PostgreSQL partial unique indexes (`WHERE deleted_at IS NULL`), allowing re-creation after a logical deletion while keeping `tickets.ticket_code` globally unique.
+    - Uniqueness rules on mutable identifiers and active links (`users.username`, `users.employee_id`, `employees.document_number`, `employees.email`, `employee_rides(employee_id, ride_id)`, `buyers.document_number`, `rides.name` indexed on `LOWER(name)`) use PostgreSQL partial unique indexes (`WHERE deleted_at IS NULL`), allowing re-creation after a logical deletion while keeping `tickets.ticket_code` globally unique.
 - **Optimistic Concurrency:** Handled via PostgreSQL's native system column `xmin` mapped as a concurrency token in EF Core Fluent API—no extra `row_version` column is required.
 - **Timestamps:** All `timestamptz` columns are stored in UTC. `usage_date` (`date`) and `usage_time` (`time`) represent wall-clock park date/time to match ride schedules and 24h/7-day rules cleanly without timezone shift bugs.
 

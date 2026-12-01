@@ -10,7 +10,7 @@ Database engine: **PostgreSQL 16** (configured via EF Core Fluent API in `Aether
 |---|---|
 |**Naming**|Lowercase `snake_case` for all tables, columns, foreign keys, and indexes.|
 |**Primary Keys**|`uuid` generated in application code using UUIDv7 (`Guid.CreateVersion7()`).|
-|**Auditing Columns**|Every table includes `created_at`, `updated_at`, `created_by`, `updated_by`, and `deleted_at` (managed via EF Core `SaveChangesInterceptor`).|
+|**Auditing Columns**|Every table includes `created_at`, `updated_at`, `created_by`, `updated_by`, and `deleted_at` (managed via EF Core `SaveChangesInterceptor`; actor IDs come from the JWT `userId` claim).|
 |**Soft Deletes**|`deleted_at IS NULL` indicates an active row. Partial unique indexes allow re-registering mutable unique fields after logical deletion.|
 |**Optimistic Concurrency**|Mapped to PostgreSQL's built-in `xmin` system column (not listed as a physical user column below).|
 |**Delete Behavior**|All foreign keys use `ON DELETE RESTRICT` at the database level to prevent accidental physical cascades that could corrupt sales history.|
@@ -21,8 +21,8 @@ Database engine: **PostgreSQL 16** (configured via EF Core Fluent API in `Aether
 |---|---|---|---|---|
 |`created_at`|`timestamptz`|No|`DEFAULT now()`|UTC timestamp when the record was created.|
 |`updated_at`|`timestamptz`|Yes|—|UTC timestamp of the most recent update.|
-|`created_by`|`uuid`|Yes|`FK -> users(id)`|User who created the record (`NULL` for system seeds).|
-|`updated_by`|`uuid`|Yes|`FK -> users(id)`|User who last modified or soft-deleted the record.|
+|`created_by`|`uuid`|Yes|References `users(id)` (application-level)|User who created the record (`NULL` for system seeds).|
+|`updated_by`|`uuid`|Yes|References `users(id)` (application-level)|User who last modified or soft-deleted the record.|
 |`deleted_at`|`timestamptz`|Yes|—|UTC timestamp of logical deletion (`NULL` when active).|
 
 ---

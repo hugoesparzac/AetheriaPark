@@ -1,7 +1,7 @@
 ## Description
 <!-- Briefly describe the feature, fix, or refactor implemented -->
 
-Closes #
+Closes # <!-- use Refs #<issue> while the issue stays open until release -->
 
 ## Scope
 - [ ] Backend (`backend/`)
