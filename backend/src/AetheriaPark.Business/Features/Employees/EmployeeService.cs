@@ -1,9 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Rides;
 
 namespace AetheriaPark.Business.Features.Employees;
 
-public sealed class EmployeeService(IEmployeeRepository employeeRepository)
+public sealed class EmployeeService(
+    IEmployeeRepository employeeRepository,
+    IRideRepository rideRepository)
 {
     [SuppressMessage(
         "Globalization",
@@ -20,6 +23,16 @@ public sealed class EmployeeService(IEmployeeRepository employeeRepository)
         {
             throw new EmployeeRideAssignmentException(
                 "Un administrador no puede tener atracciones asignadas.");
+        }
+
+        IReadOnlyList<Guid> rideIds = request.RideIds ?? [];
+        foreach (Guid rideId in rideIds)
+        {
+            if (await rideRepository.FindByIdAsync(rideId, cancellationToken) is null)
+            {
+                throw new EmployeeRideAssignmentException(
+                    "Una o más atracciones seleccionadas no existen o fueron eliminadas.");
+            }
         }
 
         bool documentExists = await employeeRepository.ExistsByDocumentAsync(
