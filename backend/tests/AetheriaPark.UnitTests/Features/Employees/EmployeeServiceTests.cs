@@ -187,18 +187,135 @@ public sealed class EmployeeServiceTests
         Assert.Equal(0, employeeRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_ReplacesAssignedRides()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        FakeRideRepository rideRepository = new();
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-005",
+            Email = "grace.operator@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        employeeRepository.Employees.Add(employee);
+        Ride oldRide = CreateRide("Montaña Rusa");
+        Ride retainedRide = CreateRide("Carrusel");
+        Ride newRide = CreateRide("Río Salvaje");
+        rideRepository.Rides.AddRange([oldRide, retainedRide, newRide]);
+        EmployeeRide oldAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = oldRide.Id,
+        };
+        EmployeeRide retainedAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = retainedRide.Id,
+        };
+        employeeRepository.Assignments.AddRange([oldAssignment, retainedAssignment]);
+        EmployeeService service = new(employeeRepository, rideRepository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-005",
+            Email: "grace.operator@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: [retainedRide.Id, newRide.Id]);
+
+        // Act
+        EmployeeResponse updated = await service.UpdateAsync(
+            employee.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        EmployeeRide removed = Assert.Single(employeeRepository.RemovedAssignments);
+        Assert.Same(oldAssignment, removed);
+        Assert.DoesNotContain(retainedAssignment, employeeRepository.RemovedAssignments);
+        EmployeeRide added = Assert.Single(employeeRepository.AddedAssignments);
+        Assert.Equal(employee.Id, added.EmployeeId);
+        Assert.Equal(newRide.Id, added.RideId);
+        Assert.DoesNotContain(
+            employeeRepository.Assignments,
+            assignment => assignment.RideId == oldRide.Id);
+        Assert.Contains(
+            employeeRepository.Assignments,
+            assignment => assignment.RideId == retainedRide.Id);
+        Assert.Contains(
+            employeeRepository.Assignments,
+            assignment => assignment.RideId == newRide.Id);
+        Assert.Collection(
+            updated.AssignedRides,
+            ride => Assert.Equal("Carrusel", ride.RideName),
+            ride => Assert.Equal("Río Salvaje", ride.RideName));
+        Assert.Equal(1, employeeRepository.SaveChangesCount);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
+
+    private static Ride CreateRide(string name) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            TicketPrice = 100m,
+            IsActive = true,
+        };
 
     private sealed class FakeEmployeeRepository : IEmployeeRepository
     {
         public List<Employee> Added { get; } = [];
+
+        public List<Employee> Employees { get; } = [];
+
+        public List<EmployeeRide> Assignments { get; } = [];
+
+        public List<EmployeeRide> AddedAssignments { get; } = [];
+
+        public List<EmployeeRide> RemovedAssignments { get; } = [];
 
         public List<string> ExistingDocumentNumbers { get; } = [];
 
         public List<string> ExistingEmails { get; } = [];
 
         public int SaveChangesCount { get; private set; }
+
+        public Task<Employee?> FindByIdAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Employees.SingleOrDefault(employee => employee.Id == employeeId));
+
+        public Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Assignments.Where(assignment => assignment.EmployeeId == employeeId).ToList());
+
+        public Task AddRideAssignmentAsync(
+            EmployeeRide assignment,
+            CancellationToken cancellationToken)
+        {
+            Assignments.Add(assignment);
+            AddedAssignments.Add(assignment);
+            return Task.CompletedTask;
+        }
+
+        public void RemoveRideAssignment(EmployeeRide assignment)
+        {
+            _ = Assignments.Remove(assignment);
+            RemovedAssignments.Add(assignment);
+        }
 
         public Task<bool> ExistsByDocumentAsync(
             string documentNumber,

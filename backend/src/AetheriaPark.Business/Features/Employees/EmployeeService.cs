@@ -8,52 +8,15 @@ public sealed class EmployeeService(
     IEmployeeRepository employeeRepository,
     IRideRepository rideRepository)
 {
-    [SuppressMessage(
-        "Globalization",
-        "CA1308:Normalize strings to uppercase",
-        Justification = "Email addresses are stored lowercase by project convention.")]
     public async Task<EmployeeResponse> CreateAsync(
         EmployeeRequest request,
         CancellationToken cancellationToken)
     {
         string documentNumber = request.DocumentNumber.Trim();
-        string email = request.Email.Trim().ToLowerInvariant();
+        string email = NormalizeEmail(request.Email);
         EmployeeRole role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false);
-        if (role == EmployeeRole.Admin && request.RideIds is { Count: > 0 })
-        {
-            throw new EmployeeRideAssignmentException(
-                "Un administrador no puede tener atracciones asignadas.");
-        }
-
-        IReadOnlyList<Guid> rideIds = request.RideIds ?? [];
-        foreach (Guid rideId in rideIds)
-        {
-            if (await rideRepository.FindByIdAsync(rideId, cancellationToken) is null)
-            {
-                throw new EmployeeRideAssignmentException(
-                    "Una o más atracciones seleccionadas no existen o fueron eliminadas.");
-            }
-        }
-
-        bool documentExists = await employeeRepository.ExistsByDocumentAsync(
-            documentNumber,
-            null,
-            cancellationToken);
-        if (documentExists)
-        {
-            throw new EmployeeDocumentConflictException(
-                "Ya existe un empleado con ese número de documento.");
-        }
-
-        bool emailExists = await employeeRepository.ExistsByEmailAsync(
-            email,
-            null,
-            cancellationToken);
-        if (emailExists)
-        {
-            throw new EmployeeEmailConflictException(
-                "Ya existe un empleado con ese correo electrónico.");
-        }
+        _ = await ValidateRideAssignmentsAsync(role, request.RideIds, cancellationToken);
+        await ValidateIdentifiersAsync(documentNumber, email, null, cancellationToken);
 
         Employee employee = new()
         {
@@ -69,13 +32,134 @@ public sealed class EmployeeService(
         await employeeRepository.AddAsync(employee, cancellationToken);
         await employeeRepository.SaveChangesAsync(cancellationToken);
 
-        return ToResponse(employee);
+        return ToResponse(employee, []);
     }
+
+    public async Task<EmployeeResponse> UpdateAsync(
+        Guid employeeId,
+        EmployeeRequest request,
+        CancellationToken cancellationToken)
+    {
+        Employee employee = await employeeRepository.FindByIdAsync(employeeId, cancellationToken)
+            ?? throw new EmployeeNotFoundException("El empleado no existe.");
+        string documentNumber = request.DocumentNumber.Trim();
+        string email = NormalizeEmail(request.Email);
+        EmployeeRole role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false);
+        List<Ride> assignedRides = await ValidateRideAssignmentsAsync(
+            role,
+            request.RideIds,
+            cancellationToken);
+        await ValidateIdentifiersAsync(documentNumber, email, employee.Id, cancellationToken);
+
+        employee.FirstName = request.FirstName.Trim();
+        employee.LastName = request.LastName.Trim();
+        employee.DocumentNumber = documentNumber;
+        employee.Email = email;
+        employee.Phone = NormalizePhone(request.Phone);
+        employee.Role = role;
+
+        List<EmployeeRide> activeAssignments =
+            await employeeRepository.GetActiveRideAssignmentsAsync(
+                employee.Id,
+                cancellationToken);
+        var requestedRideIds = assignedRides
+            .Select(ride => ride.Id)
+            .ToHashSet();
+        foreach (EmployeeRide assignment in activeAssignments)
+        {
+            if (!requestedRideIds.Contains(assignment.RideId))
+            {
+                employeeRepository.RemoveRideAssignment(assignment);
+            }
+        }
+
+        var activeRideIds = activeAssignments
+            .Select(assignment => assignment.RideId)
+            .ToHashSet();
+        foreach (Ride ride in assignedRides)
+        {
+            if (!activeRideIds.Contains(ride.Id))
+            {
+                EmployeeRide assignment = new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = employee.Id,
+                    RideId = ride.Id,
+                };
+                await employeeRepository.AddRideAssignmentAsync(
+                    assignment,
+                    cancellationToken);
+            }
+        }
+
+        await employeeRepository.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(employee, assignedRides);
+    }
+
+    private async Task<List<Ride>> ValidateRideAssignmentsAsync(
+        EmployeeRole role,
+        IReadOnlyList<Guid>? rideIds,
+        CancellationToken cancellationToken)
+    {
+        if (role == EmployeeRole.Admin && rideIds is { Count: > 0 })
+        {
+            throw new EmployeeRideAssignmentException(
+                "Un administrador no puede tener atracciones asignadas.");
+        }
+
+        List<Ride> rides = [];
+        foreach (Guid rideId in rideIds ?? [])
+        {
+            Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
+                ?? throw new EmployeeRideAssignmentException(
+                    "Una o más atracciones seleccionadas no existen o fueron eliminadas.");
+            rides.Add(ride);
+        }
+
+        return rides;
+    }
+
+    private async Task ValidateIdentifiersAsync(
+        string documentNumber,
+        string email,
+        Guid? excludeEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        bool documentExists = await employeeRepository.ExistsByDocumentAsync(
+            documentNumber,
+            excludeEmployeeId,
+            cancellationToken);
+        if (documentExists)
+        {
+            throw new EmployeeDocumentConflictException(
+                "Ya existe un empleado con ese número de documento.");
+        }
+
+        bool emailExists = await employeeRepository.ExistsByEmailAsync(
+            email,
+            excludeEmployeeId,
+            cancellationToken);
+        if (emailExists)
+        {
+            throw new EmployeeEmailConflictException(
+                "Ya existe un empleado con ese correo electrónico.");
+        }
+    }
+
+    [SuppressMessage(
+        "Globalization",
+        "CA1308:Normalize strings to uppercase",
+        Justification = "Email addresses are stored lowercase by project convention.")]
+    private static string NormalizeEmail(string email) =>
+        email.Trim().ToLowerInvariant();
 
     private static string? NormalizePhone(string? phone) =>
         string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
 
-    private static EmployeeResponse ToResponse(Employee employee) =>
+    private static EmployeeResponse ToResponse(
+        Employee employee,
+        IReadOnlyList<Ride> assignedRides) =>
         new(
             employee.Id,
             employee.FirstName,
@@ -84,5 +168,7 @@ public sealed class EmployeeService(
             employee.Email,
             employee.Phone,
             employee.Role.ToString(),
-            []);
+            assignedRides
+                .Select(ride => new EmployeeRideResponse(ride.Id, ride.Name))
+                .ToArray());
 }

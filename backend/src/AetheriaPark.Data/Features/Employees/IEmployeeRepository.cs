@@ -2,6 +2,12 @@ namespace AetheriaPark.Data.Features.Employees;
 
 public interface IEmployeeRepository
 {
+    Task<Employee?> FindByIdAsync(Guid employeeId, CancellationToken cancellationToken);
+
+    Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
     Task<bool> ExistsByDocumentAsync(
         string documentNumber,
         Guid? excludeEmployeeId,
@@ -13,6 +19,12 @@ public interface IEmployeeRepository
         CancellationToken cancellationToken);
 
     Task AddAsync(Employee employee, CancellationToken cancellationToken);
+
+    Task AddRideAssignmentAsync(
+        EmployeeRide assignment,
+        CancellationToken cancellationToken);
+
+    void RemoveRideAssignment(EmployeeRide assignment);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }
