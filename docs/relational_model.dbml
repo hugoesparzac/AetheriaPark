@@ -19,8 +19,8 @@ Table rides {
   is_active boolean [not null, default: true]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -40,8 +40,8 @@ Table ride_schedules {
   slot_capacity integer [not null, note: 'CHECK (slot_capacity > 0)']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -61,8 +61,8 @@ Table employees {
   role varchar(30) [not null, note: "CHECK (role IN ('Admin', 'RideOperator'))"]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -80,8 +80,8 @@ Table employee_rides {
   ride_id uuid [not null, ref: > rides.id]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -101,8 +101,8 @@ Table users {
   last_login_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -122,8 +122,8 @@ Table buyers {
   phone varchar(30)
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -141,8 +141,8 @@ Table sales {
   total_amount numeric(10,2) [not null, note: 'CHECK (total_amount >= 0)']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {
@@ -167,8 +167,8 @@ Table tickets {
   checked_in_by_employee_id uuid [ref: > employees.id, note: 'CHECK ((checked_in_at IS NULL) = (checked_in_by_employee_id IS NULL))']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz
-  created_by uuid [ref: > users.id]
-  updated_by uuid [ref: > users.id]
+  created_by uuid [note: 'Application-level reference to users.id']
+  updated_by uuid [note: 'Application-level reference to users.id']
   deleted_at timestamptz
 
   indexes {

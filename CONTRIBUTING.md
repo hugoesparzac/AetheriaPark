@@ -9,7 +9,7 @@ Thank you for contributing to **AetheriaPark**. This guide outlines the workflow
 Before making any changes, install the repository dependencies, start PostgreSQL, and attach the local Git hooks:
 
 ```bash
-git clone [https://github.com/hugoesparzac/AetheriaPark.git](https://github.com/hugoesparzac/AetheriaPark.git)
+git clone https://github.com/hugoesparzac/AetheriaPark.git
 cd AetheriaPark
 
 # Restore local .NET tools (Husky.Net) and install Git hooks
@@ -87,7 +87,8 @@ Formatting is unified at the repository root via `.editorconfig` and `.gitattrib
 
 ### Backend (`backend/`)
 * **Architecture:** 3-layer **N-Tier** (`AetheriaPark.API` -> `AetheriaPark.Business` -> `AetheriaPark.Data`) organized **by feature** under `Features/`.
-* **Layer Boundaries:** `AetheriaPark.API` must not reference `AetheriaPark.Data` directly. Register data services through `AetheriaPark.Business`.
+* **Layer Boundaries:** `AetheriaPark.API` must not reference `AetheriaPark.Data` directly. Register data services through `AetheriaPark.Business`. Controllers return Business-layer DTOs and never expose Data entities.
+* **Audit Attribution:** The audit interceptor populates `created_by`/`updated_by` from the authenticated JWT `userId` claim.
 * **Compiler & Analyzers:** `backend/Directory.Build.props` enforces `net10.0`, `Nullable`, `AnalysisLevel=latest-all`, and `TreatWarningsAsErrors=true`. Fix all warnings before pushing.
 * **Data Access & Validation:** Follow the schema specs in `docs/` (`snake_case`, UUIDv7 PKs, `SaveChangesInterceptor` for audit/soft-delete fields, `xmin` concurrency). Use EF Core Fluent API configurations per feature (avoid Data Annotations for schema mapping) and FluentValidation for input validation.
 * **Reporting Queries:** Resolve aggregate reports with direct database projections into read-only DTOs (`AsNoTracking()`) rather than loading full entities into memory.
@@ -97,6 +98,7 @@ Formatting is unified at the repository root via `.editorconfig` and `.gitattrib
 * **Architecture:** Feature-Based structure (`core/`, `shared/`, `features/`).
 * **State & Forms:** Prefer Angular **Signals** and **Reactive Forms**.
 * **Access Control:** Protect routes with role guards (`admin.guard.ts` / `ride-operator.guard.ts`) matching backend authorization (`Admin` / `RideOperator`).
+* **Portal Layout:** Desktop sidebar navigation plus sign-out button; at `≤760px` a topbar hamburger hosts role navigation and sign-out.
 * **Style & Linting:** Follow ESLint (`@angular-eslint`) and Prettier rules (`frontend/.prettierrc`).
 * **Testing:** Add or update unit tests using **Vitest**.
 
@@ -139,7 +141,7 @@ npm --prefix frontend test -- --watch=false
 
 1. Open a Pull Request targeting `develop` (or `main`) using the repository's `.github/pull_request_template.md`.
 2. Ensure the **PR title** also follows Conventional Commits (validated by `pr-title-check.yml`).
-3. Link the related issue using `Closes #<issue-number>` in the PR description.
+3. Link the related issue in the PR description using `Closes #<issue-number>` when the PR completes it, or `Refs #<issue-number>` while it remains open until release.
 4. Keep `docs/` updated whenever a schema or business-rule change is introduced.
 5. Confirm all required CI checks pass:
    * **Backend CI** (runs on changes under `backend/**`)

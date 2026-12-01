@@ -10,6 +10,7 @@ Internal web management system for a **single amusement park** (no multi-tenancy
 ### Roles & Core Business Rules
 - **`Admin`:** Full CRUD for the ride catalog (`Rides`), `Employees` (including **many-to-many** ride assignments for `RideOperator` staff), `Users` (login account provisioning and activation/deactivation), and `Buyers`; exclusive access to all **7 operational and financial reports**.
 - **`RideOperator`:** Views/edits **only their assigned rides** and configures their operating schedules, fixed-duration time slots, and per-slot capacities; searches or registers new `Buyers` (no edit/delete); sells tickets for their assigned active rides, prints/downloads QR ticket vouchers, reschedules or cancels tickets/sales under the 24h rule, and validates visitor check-in on assigned rides.
+- **Ride Catalog Integrity:** Active ride names are stored trimmed and unique ignoring case (partial unique index on `LOWER(name)`); ticket prices are strictly positive `NUMERIC(10,2)`; catalog removals are soft deletes and all mutations are attributed to the acting user.
 - **Schedules, Fixed-Duration Slots & Capacity:** Every ride defines non-overlapping operating schedules (daily or by day of week) with a fixed `slot_duration_minutes` and `slot_capacity`. Selling or rescheduling a ticket outside a valid active slot (`start_time <= usage_time < end_time`, aligned to slot duration), beyond the **7-day maximum advance window**, or when the slot capacity is full MUST be rejected authoritatively in the backend and flagged in the frontend.
 - **Rescheduling, Cancellation & Check-In Rules:**
   - Tickets can be purchased or rescheduled at most **7 calendar days** ahead of the current park date/time.
@@ -20,17 +21,19 @@ Internal web management system for a **single amusement park** (no multi-tenancy
 - **Reporting Queries (`Admin` only):** Aggregate reports (non-canceled tickets sold by **purchase date** across all rides or by ride, daily/monthly net sales revenue, active operators with all their assigned rides, top buyer by month/year, top-selling ride to date) MUST use direct database projections (`Select` into read-only report DTOs with `AsNoTracking()`), never loading full entity graphs into memory.
 
 ## Stack & Architecture
-- **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, `global.json`, and `compose.yml`.
+- **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, and `compose.yaml`, plus a backend-scoped `global.json`.
 - **Backend (`backend/AetheriaPark.slnx`):**
-  - Runtime & SDK: `.NET 10` (`net10.0`), `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
+  - Runtime & SDK: `.NET 10` (`net10.0`) pinned by `backend/global.json` (run backend commands from `backend/` to honor the pin; CI uses `working-directory: backend`), `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
   - Architecture: 3-layer **N-Tier** (`AetheriaPark.API -> AetheriaPark.Business -> AetheriaPark.Data`) organized **by feature** under `Features/` (`Auth`, `Users`, `Employees`, `Buyers`, `Rides`, `Sales`, `Tickets`, `Reports`).
   - **Strict Layer Boundary:** `AetheriaPark.API` MUST NOT reference `AetheriaPark.Data`. Register persistence in `AetheriaPark.Data/Persistence/DependencyInjection.cs` (`AddDataServices`) and invoke it from `AetheriaPark.Business/Common/DependencyInjection.cs` (`AddBusinessServices`).
-  - Persistence & Validation: PostgreSQL 16 (via `compose.yml`), **EF Core Fluent API** (`IEntityTypeConfiguration<T>` per feature; avoid Data Annotations for schema mapping), `snake_case` schema naming, UUIDv7 PKs (`Guid.CreateVersion7()`), `SaveChangesInterceptor` for audit/soft-delete fields (`deleted_at`), `xmin` optimistic concurrency, and **FluentValidation** in `AetheriaPark.Business`.
+  - **Response DTOs:** API controllers return Business-layer DTOs; never expose `AetheriaPark.Data` entities from endpoints.
+  - Persistence & Validation: PostgreSQL 16 (via `compose.yaml`), **EF Core Fluent API** (`IEntityTypeConfiguration<T>` per feature; avoid Data Annotations for schema mapping), `snake_case` schema naming, UUIDv7 PKs (`Guid.CreateVersion7()`), `SaveChangesInterceptor` for audit/soft-delete fields (`created_at`, `updated_at`, `created_by`/`updated_by` from the JWT `userId` claim, `deleted_at`), `xmin` optimistic concurrency, and **FluentValidation** in `AetheriaPark.Business`.
   - API Docs & Auth: JWT Bearer authentication + native .NET 10 OpenAPI (`Microsoft.OpenApi` v2.x; `Microsoft.OpenApi.Models` does not exist) with **Scalar** (`/scalar/v1`, `/openapi/v1.json`).
   - Testing Framework: Strictly **xUnit** (`[Fact]`, `[Theory]`). Never use MSTest or NUnit.
 - **Frontend (`frontend/`):**
   - Angular (Standalone Components, **Signals**, **Reactive Forms**), TypeScript, ESLint (`@angular-eslint`), and Prettier (`frontend/.prettierrc`).
-  - Architecture: Simplified **Feature-Based** (`core/`, `shared/`, `features/`: `login`, `rides`, `sales`, `buyers`, `employees`, `users`, `reports`) with role-based route guards (`admin.guard.ts`, `ride-operator.guard.ts`).
+  - Architecture: Simplified **Feature-Based** (`core/`, `shared/`, `features/`: `login`, `portal`, `rides`, `sales`, `buyers`, `employees`, `users`, `reports`) with role-based route guards (`admin.guard.ts`, `ride-operator.guard.ts`).
+  - Portal shell: desktop sidebar navigation plus sign-out button; at `≤760px` a topbar hamburger hosts role navigation and sign-out.
   - Testing Framework: Strictly **Vitest**. Never use Jasmine/Karma or Jest.
 
 ## Reference Documentation (Source of Truth)
@@ -53,9 +56,9 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 
 ## Testing Strategy (for `/pair`)
 - **Business Logic & Validation (`AetheriaPark.UnitTests`):** xUnit `[Fact]` / `[Theory]` testing services and validators in isolation—especially operating-hour boundary checks, overlapping schedules, unique ticket code generation, and role/domain errors.
-- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), EF Core constraints (partial unique indexes, unique ticket code, soft deletes), and the 7+ aggregate reporting queries.
-- **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, and component interactions.
-- **Manual Verification:** Visual polish, responsive layout, Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
+- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), EF Core constraints (partial unique indexes including case-insensitive ride names via `LOWER(name)`, unique ticket code, soft deletes), audit attribution, and the 7+ aggregate reporting queries.
+- **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, catalog CRUD interactions, responsive portal navigation, and component interactions.
+- **Manual Verification:** Visual polish and responsive layout (desktop/mobile in a real browser), Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
 
 ## Guardrails (Do Not)
 - Do **not** introduce Clean Architecture, Modular Monolith, Microservices, MediatR, or Redis—keep 3-layer N-Tier by-feature and use `IMemoryCache` if in-memory caching is ever needed.
@@ -89,6 +92,7 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 - **Frontend (Angular / UI):** `angular-developer`, `design-taste-frontend`, `ui-ux-pro-max`
 - **Docker:** `docker-compose-patterns`, `docker-project-foundations`, `docker-build-strategies`
 - **Testing (xUnit / Vitest):** `code-testing`, `assertion-quality`, `test-anti-patterns`, `test-smell-detection`, `test-gap-analysis`, `coverage-analysis`, `run-tests`
+- **Browser verification:** `playwright-cli` (system Chrome; use `--mobile` for responsive checks)
 
 ## Project Conventions & Expensive Decisions
 <!-- Automatically updated when running /backlog and /pair -->

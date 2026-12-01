@@ -33,6 +33,7 @@ The system is strictly for internal park staff (no public self-registration; acc
 - **`RideOperator`:** Edits their assigned rides, configures operating schedules with fixed-duration slots and capacities, searches/registers buyers, sells/reschedules/cancels tickets, issues printable QR vouchers, and validates visitor check-in on assigned rides.
 
 ### Business Rules
+- **Ride Catalog Integrity:** Admins manage a soft-deletable catalog where active ride names are trimmed and unique ignoring case, ticket prices are strictly positive, and every mutation records the acting user.
 - **Schedules, Slots & Capacity Validation:** Every ride has non-overlapping operating schedules with fixed-duration time slots and per-slot capacity limits. Ticket sales and reschedules are restricted to a maximum **7-day advance window** on active slots (`start_time <= usage_time < end_time`) with available capacity.
 - **Rescheduling, Cancellation & Check-In:** Unused tickets can be rescheduled **at most once** or canceled (individually or as a full sale) only when **more than 24 hours** remain before the scheduled slot. Checking in a ticket (via code or browser QR scan) marks it as used and locks it against reuse, rescheduling, or cancellation.
 - **Unique Tickets & QR Vouchers:** Each ticket has a globally unique identification code, belongs to a single buyer, records the date, time slot, ride, and price snapshot, and provides a printable/downloadable QR voucher.
@@ -78,6 +79,7 @@ AetheriaPark/
 ├── .husky/                          # Git hooks (pre-commit, commit-msg, pre-push)
 ├── backend/
 │   ├── Directory.Build.props
+│   ├── global.json                  # Pins the .NET 10 SDK when running from backend/
 │   ├── AetheriaPark.slnx
 │   ├── src/
 │   │   ├── AetheriaPark.API/        # Controllers (by Feature), Middlewares, OpenAPI, Program.cs
@@ -96,9 +98,9 @@ AetheriaPark/
 │   ├── eslint.config.js
 │   ├── package.json
 │   └── src/app/
-│       ├── core/                    # Auth, Guards, Interceptors, Layout
+│       ├── core/                    # Auth, Guards, Interceptors
 │       ├── shared/                  # Reusable UI components & pipes
-│       └── features/                # login, rides, sales, buyers, employees, users, reports
+│       └── features/                # login, portal, rides, sales, buyers, employees, users, reports
 ├── .editorconfig
 ├── .env.example                     # Environment template for PostgreSQL
 ├── .gitattributes
@@ -106,7 +108,6 @@ AetheriaPark/
 ├── AGENTS.md                        # Repository instructions for AI coding agents
 ├── compose.yaml                     # Local PostgreSQL container
 ├── CONTRIBUTING.md
-├── global.json                      # Pins .NET 10 SDK across the monorepo
 ├── LICENSE
 └── README.md
 ```
@@ -127,7 +128,7 @@ AetheriaPark/
 ### 1. Clone and install Git hooks
 
 ```bash
-git clone [https://github.com/hugoesparzac/AetheriaPark.git](https://github.com/hugoesparzac/AetheriaPark.git)
+git clone https://github.com/hugoesparzac/AetheriaPark.git
 cd AetheriaPark
 
 # Restore local .NET tools (Husky.Net) and attach Git hooks
