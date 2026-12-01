@@ -7,4 +7,5 @@ public sealed record EmployeeResponse(
     string DocumentNumber,
     string Email,
     string? Phone,
-    string Role);
+    string Role,
+    IReadOnlyList<EmployeeRideResponse> AssignedRides);

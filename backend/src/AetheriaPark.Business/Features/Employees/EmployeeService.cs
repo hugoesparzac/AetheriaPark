@@ -41,5 +41,6 @@ public sealed class EmployeeService(IEmployeeRepository employeeRepository)
             employee.DocumentNumber,
             employee.Email,
             employee.Phone,
-            employee.Role.ToString());
+            employee.Role.ToString(),
+            []);
 }

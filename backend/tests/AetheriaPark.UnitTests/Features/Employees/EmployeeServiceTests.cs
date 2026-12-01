@@ -41,6 +41,31 @@ public sealed class EmployeeServiceTests
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task CreateAsync_AllowsRideOperatorWithNoAssignedRides()
+    {
+        // Arrange
+        FakeEmployeeRepository repository = new();
+        EmployeeService service = new(repository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-002",
+            Email: "grace@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: []);
+
+        // Act
+        EmployeeResponse created = await service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        Employee persisted = Assert.Single(repository.Added);
+        Assert.Equal(EmployeeRole.RideOperator, persisted.Role);
+        Assert.Empty(created.AssignedRides);
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
     private sealed class FakeEmployeeRepository : IEmployeeRepository
     {
         public List<Employee> Added { get; } = [];
