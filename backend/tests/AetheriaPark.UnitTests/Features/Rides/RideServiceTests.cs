@@ -77,6 +77,41 @@ public sealed class RideServiceTests
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_RejectsNameTakenByAnotherRide()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        Ride other = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 120m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        repository.Rides.Add(other);
+        RideService service = new(repository);
+        RideRequest request = new(" montaña rusa ", null, 80m, true);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.Equal("Carrusel", ride.Name);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
