@@ -256,6 +256,140 @@ describe('EmployeeDirectory', () => {
     httpMock.expectNone({ method: 'POST', url: '/api/employees' });
     httpMock.verify();
   });
+
+  it('employeeDirectory_editsEmployeeAndClearsRidesWhenRoleIsAdmin', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'RideOperator',
+        assignedRides: [{ rideId: 'ride-1', rideName: 'Montaña Rusa' }],
+      },
+    ]);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: null,
+        ticketPrice: 150,
+        isActive: true,
+      },
+      {
+        id: 'ride-2',
+        name: 'Carrusel',
+        description: null,
+        ticketPrice: 80,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-employee"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    editButton.click();
+    fixture.detectChanges();
+    const firstNameInput = fixture.nativeElement.querySelector(
+      '#employee-first-name'
+    ) as HTMLInputElement;
+    const roleSelect = fixture.nativeElement.querySelector('#employee-role') as HTMLSelectElement;
+    const initialCheckboxes = fixture.nativeElement.querySelectorAll(
+      '[data-testid="ride-selector"] input[type="checkbox"]'
+    ) as NodeListOf<HTMLInputElement>;
+    const prefilledFirstName = firstNameInput.value;
+    const prefilledRole = roleSelect.value;
+    const prefilledRideChecked = initialCheckboxes[0].checked;
+
+    roleSelect.value = 'Admin';
+    roleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const adminSelector = fixture.nativeElement.querySelector('[data-testid="ride-selector"]');
+    roleSelect.value = 'RideOperator';
+    roleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const resetCheckboxes = fixture.nativeElement.querySelectorAll(
+      '[data-testid="ride-selector"] input[type="checkbox"]'
+    ) as NodeListOf<HTMLInputElement>;
+    const rideCheckedAfterReturn = resetCheckboxes[0].checked;
+
+    roleSelect.value = 'Admin';
+    roleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const updateRequest = httpMock.expectOne({
+      method: 'PUT',
+      url: '/api/employees/employee-1',
+    });
+    const payload = updateRequest.request.body as {
+      firstName: string;
+      lastName: string;
+      documentNumber: string;
+      email: string;
+      phone: string | null;
+      role: string;
+      rideIds: string[];
+    };
+    updateRequest.flush({
+      id: 'employee-1',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: '555-0100',
+      role: 'Admin',
+      assignedRides: [],
+    });
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'Admin',
+        assignedRides: [],
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(prefilledFirstName).toBe('Grace');
+    expect(prefilledRole).toBe('RideOperator');
+    expect(prefilledRideChecked).toBe(true);
+    expect(adminSelector).toBeNull();
+    expect(rideCheckedAfterReturn).toBe(false);
+    expect(payload).toEqual({
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: '555-0100',
+      role: 'Admin',
+      rideIds: [],
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="employee-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Administrador');
+    expect(row.textContent).toContain('Sin asignaciones');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

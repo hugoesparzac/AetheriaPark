@@ -11,7 +11,7 @@
   }
 
   <form class="employee-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <h3 class="form-title">Registrar empleado</h3>
+    <h3 class="form-title">{{ editingId() ? 'Editar empleado' : 'Registrar empleado' }}</h3>
 
     <div class="field">
       <label for="employee-first-name">Nombre</label>
@@ -157,7 +157,11 @@
       </fieldset>
     }
 
-    <button type="submit">Guardar empleado</button>
+    @if (editingId()) {
+      <button type="button" class="secondary" (click)="cancelEdit()">Cancelar</button>
+    }
+
+    <button type="submit">{{ editingId() ? 'Guardar cambios' : 'Guardar empleado' }}</button>
   </form>
 
   <div class="table-scroll">
@@ -173,6 +177,7 @@
           <th scope="col">Teléfono</th>
           <th scope="col">Rol</th>
           <th scope="col">Atracciones</th>
+          <th scope="col">Acciones</th>
         </tr>
       </thead>
       <tbody>
@@ -188,10 +193,20 @@
               </span>
             </td>
             <td class="rides">{{ assignedRidesLabel(employee) }}</td>
+            <td class="actions">
+              <button
+                type="button"
+                data-testid="edit-employee"
+                [attr.aria-label]="'Editar ' + employee.firstName + ' ' + employee.lastName"
+                (click)="editEmployee(employee)"
+              >
+                Editar
+              </button>
+            </td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="6">No hay empleados registrados.</td>
+            <td colspan="7">No hay empleados registrados.</td>
           </tr>
         }
       </tbody>

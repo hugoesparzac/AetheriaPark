@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   NonNullableFormBuilder,
   ReactiveFormsModule,
@@ -23,6 +24,7 @@ export class EmployeeDirectory {
   protected readonly employees = signal<Employee[]>([]);
   protected readonly rides = signal<Ride[]>([]);
   protected readonly selectedRideIds = signal<string[]>([]);
+  protected readonly editingId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -34,6 +36,11 @@ export class EmployeeDirectory {
   });
 
   constructor() {
+    this.form.controls.role.valueChanges.pipe(takeUntilDestroyed()).subscribe((role) => {
+      if (role === 'Admin') {
+        this.selectedRideIds.set([]);
+      }
+    });
     this.loadEmployees();
     this.loadRides();
   }
@@ -65,6 +72,26 @@ export class EmployeeDirectory {
     );
   }
 
+  protected editEmployee(employee: Employee): void {
+    this.editingId.set(employee.id);
+    this.errorMessage.set(null);
+    this.form.setValue({
+      firstName: employee.firstName,
+      lastName: employee.lastName,
+      documentNumber: employee.documentNumber,
+      email: employee.email,
+      phone: employee.phone ?? '',
+      role: employee.role,
+    });
+    this.selectedRideIds.set(employee.assignedRides.map((ride) => ride.rideId));
+  }
+
+  protected cancelEdit(): void {
+    this.editingId.set(null);
+    this.errorMessage.set(null);
+    this.resetForm();
+  }
+
   protected submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -83,8 +110,14 @@ export class EmployeeDirectory {
     };
 
     this.errorMessage.set(null);
-    this.employeeService.create(input).subscribe({
+    const editingId = this.editingId();
+    const request =
+      editingId === null
+        ? this.employeeService.create(input)
+        : this.employeeService.update(editingId, input);
+    request.subscribe({
       next: () => {
+        this.editingId.set(null);
         this.resetForm();
         this.loadEmployees();
       },
