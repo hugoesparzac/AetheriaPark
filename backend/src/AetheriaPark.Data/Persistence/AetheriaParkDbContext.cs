@@ -10,6 +10,8 @@ public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext
 {
     public DbSet<Employee> Employees => Set<Employee>();
 
+    public DbSet<EmployeeRide> EmployeeRides => Set<EmployeeRide>();
+
     public DbSet<Ride> Rides => Set<Ride>();
 
     public DbSet<User> Users => Set<User>();

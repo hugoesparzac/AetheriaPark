@@ -15,4 +15,6 @@ public sealed class Employee : AuditableEntity
     public string? Phone { get; set; }
 
     public EmployeeRole Role { get; set; }
+
+    public ICollection<EmployeeRide> RideAssignments { get; } = [];
 }

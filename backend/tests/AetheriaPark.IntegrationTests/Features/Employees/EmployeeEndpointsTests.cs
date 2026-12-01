@@ -1,0 +1,147 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using AetheriaPark.Data.Persistence;
+using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+
+namespace AetheriaPark.IntegrationTests.Features.Employees;
+
+[Collection(PostgreSqlCollection.Name)]
+public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifetime
+{
+    private readonly DbContextOptions<AetheriaParkDbContext> _options =
+        new DbContextOptionsBuilder<AetheriaParkDbContext>()
+            .UseNpgsql(fixture.ConnectionString)
+            .Options;
+
+    public async Task InitializeAsync()
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        _ = await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task EmployeesEndpoints_CreateRideOperatorWithRides_AndDirectoryListsDetails()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        RideResponse mountain = await CreateRideAsync(client, "Montaña Rusa", 150m);
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "  Grace  ",
+                LastName = "  Hopper  ",
+                DocumentNumber = "  EMP-001  ",
+                Email = "  GRACE@EXAMPLE.COM  ",
+                Phone = "  555-0100  ",
+                Role = "RideOperator",
+                RideIds = new[] { mountain.Id, carousel.Id },
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        EmployeeResponse? created =
+            await createResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(created);
+        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal("Grace", created.FirstName);
+        Assert.Equal("Hopper", created.LastName);
+        Assert.Equal("EMP-001", created.DocumentNumber);
+        Assert.Equal("grace@example.com", created.Email);
+        Assert.Equal("555-0100", created.Phone);
+        Assert.Equal("RideOperator", created.Role);
+        Assert.Equal(2, created.AssignedRides.Length);
+        Assert.Contains(
+            created.AssignedRides,
+            ride => ride.RideId == carousel.Id && ride.RideName == "Carrusel");
+        Assert.Contains(
+            created.AssignedRides,
+            ride => ride.RideId == mountain.Id && ride.RideName == "Montaña Rusa");
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        EmployeeResponse listed = Assert.Single(
+            employees,
+            employee => employee.Id == created.Id);
+        Assert.Equal("Grace", listed.FirstName);
+        Assert.Equal("Hopper", listed.LastName);
+        Assert.Equal("EMP-001", listed.DocumentNumber);
+        Assert.Equal("grace@example.com", listed.Email);
+        Assert.Equal("555-0100", listed.Phone);
+        Assert.Equal("RideOperator", listed.Role);
+        Assert.Equal(2, listed.AssignedRides.Length);
+        Assert.Contains(
+            listed.AssignedRides,
+            ride => ride.RideId == carousel.Id && ride.RideName == "Carrusel");
+        Assert.Contains(
+            listed.AssignedRides,
+            ride => ride.RideId == mountain.Id && ride.RideName == "Montaña Rusa");
+    }
+
+    private static async Task<RideResponse> CreateRideAsync(
+        HttpClient client,
+        string name,
+        decimal price)
+    {
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = name,
+                Description = (string?)null,
+                TicketPrice = price,
+                IsActive = true,
+            });
+        response.EnsureSuccessStatusCode();
+        RideResponse? ride = await response.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(ride);
+        return ride;
+    }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
+
+    private sealed record RideResponse(
+        Guid Id,
+        string Name,
+        string? Description,
+        decimal TicketPrice,
+        bool IsActive);
+
+    private sealed record EmployeeResponse(
+        Guid Id,
+        string FirstName,
+        string LastName,
+        string DocumentNumber,
+        string Email,
+        string? Phone,
+        string Role,
+        EmployeeRideResponse[] AssignedRides);
+
+    private sealed record EmployeeRideResponse(Guid RideId, string RideName);
+}

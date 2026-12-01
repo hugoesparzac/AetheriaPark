@@ -92,16 +92,6 @@ namespace AetheriaPark.Data.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DocumentNumber")
-                        .IsUnique()
-                        .HasDatabaseName("ux_employees_document_active")
-                        .HasFilter("deleted_at IS NULL");
-
-                    b.HasIndex("Email")
-                        .IsUnique()
-                        .HasDatabaseName("ux_employees_email_active")
-                        .HasFilter("deleted_at IS NULL");
-
                     b.HasIndex("Role")
                         .HasDatabaseName("ix_employees_role");
 
@@ -109,6 +99,60 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_employees_role", "role IN ('Admin', 'RideOperator')");
                         });
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Employees.EmployeeRide", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<Guid>("RideId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ride_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RideId")
+                        .HasDatabaseName("ix_employee_rides_ride_id");
+
+                    b.HasIndex("EmployeeId", "RideId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_employee_rides_employee_ride_active")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("employee_rides", (string)null);
                 });
 
             modelBuilder.Entity("AetheriaPark.Data.Features.Rides.Ride", b =>
@@ -248,6 +292,25 @@ namespace AetheriaPark.Data.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("AetheriaPark.Data.Features.Employees.EmployeeRide", b =>
+                {
+                    b.HasOne("AetheriaPark.Data.Features.Employees.Employee", "Employee")
+                        .WithMany("RideAssignments")
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AetheriaPark.Data.Features.Rides.Ride", "Ride")
+                        .WithMany()
+                        .HasForeignKey("RideId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+
+                    b.Navigation("Ride");
+                });
+
             modelBuilder.Entity("AetheriaPark.Data.Features.Users.User", b =>
                 {
                     b.HasOne("AetheriaPark.Data.Features.Employees.Employee", "Employee")
@@ -257,6 +320,11 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Employees.Employee", b =>
+                {
+                    b.Navigation("RideAssignments");
                 });
 #pragma warning restore 612, 618
         }

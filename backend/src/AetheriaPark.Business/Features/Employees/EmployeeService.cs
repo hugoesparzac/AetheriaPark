@@ -15,7 +15,10 @@ public sealed class EmployeeService(
         string documentNumber = request.DocumentNumber.Trim();
         string email = NormalizeEmail(request.Email);
         EmployeeRole role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false);
-        _ = await ValidateRideAssignmentsAsync(role, request.RideIds, cancellationToken);
+        List<Ride> assignedRides = await ValidateRideAssignmentsAsync(
+            role,
+            request.RideIds,
+            cancellationToken);
         await ValidateIdentifiersAsync(documentNumber, email, null, cancellationToken);
 
         Employee employee = new()
@@ -30,9 +33,30 @@ public sealed class EmployeeService(
         };
 
         await employeeRepository.AddAsync(employee, cancellationToken);
+        foreach (Ride ride in assignedRides)
+        {
+            EmployeeRide assignment = new()
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employee.Id,
+                RideId = ride.Id,
+            };
+            await employeeRepository.AddRideAssignmentAsync(assignment, cancellationToken);
+        }
+
         await SaveChangesAsync(cancellationToken);
 
-        return ToResponse(employee, []);
+        return ToResponse(employee, assignedRides);
+    }
+
+    public async Task<List<EmployeeResponse>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        List<Employee> employees = await employeeRepository.GetAllAsync(cancellationToken);
+        return employees
+            .Select(employee => ToResponse(
+                employee,
+                employee.RideAssignments.Select(assignment => assignment.Ride).ToArray()))
+            .ToList();
     }
 
     public async Task<EmployeeResponse> UpdateAsync(
@@ -217,6 +241,7 @@ public sealed class EmployeeService(
             employee.Phone,
             employee.Role.ToString(),
             assignedRides
+                .OrderBy(ride => ride.Name, StringComparer.Ordinal)
                 .Select(ride => new EmployeeRideResponse(ride.Id, ride.Name))
                 .ToArray());
 }

@@ -526,6 +526,9 @@ public sealed class EmployeeServiceTests
             Task.FromResult(
                 Employees.SingleOrDefault(employee => employee.Id == employeeId));
 
+        public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Employees.ToList());
+
         public Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
             Guid employeeId,
             CancellationToken cancellationToken) =>

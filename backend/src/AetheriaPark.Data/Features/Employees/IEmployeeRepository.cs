@@ -4,6 +4,8 @@ public interface IEmployeeRepository
 {
     Task<Employee?> FindByIdAsync(Guid employeeId, CancellationToken cancellationToken);
 
+    Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken);
+
     Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
         Guid employeeId,
         CancellationToken cancellationToken);

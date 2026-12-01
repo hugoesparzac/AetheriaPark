@@ -38,14 +38,6 @@ public sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
             .HasMaxLength(30)
             .IsRequired();
 
-        _ = builder.HasIndex(entity => entity.DocumentNumber)
-            .IsUnique()
-            .HasFilter("deleted_at IS NULL")
-            .HasDatabaseName("ux_employees_document_active");
-        _ = builder.HasIndex(entity => entity.Email)
-            .IsUnique()
-            .HasFilter("deleted_at IS NULL")
-            .HasDatabaseName("ux_employees_email_active");
         _ = builder.HasIndex(entity => entity.Role)
             .HasDatabaseName("ix_employees_role");
     }
