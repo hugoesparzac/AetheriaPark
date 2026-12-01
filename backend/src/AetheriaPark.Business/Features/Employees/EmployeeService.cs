@@ -13,13 +13,35 @@ public sealed class EmployeeService(IEmployeeRepository employeeRepository)
         EmployeeRequest request,
         CancellationToken cancellationToken)
     {
+        string documentNumber = request.DocumentNumber.Trim();
+        string email = request.Email.Trim().ToLowerInvariant();
+        bool documentExists = await employeeRepository.ExistsByDocumentAsync(
+            documentNumber,
+            null,
+            cancellationToken);
+        if (documentExists)
+        {
+            throw new EmployeeDocumentConflictException(
+                "Ya existe un empleado con ese número de documento.");
+        }
+
+        bool emailExists = await employeeRepository.ExistsByEmailAsync(
+            email,
+            null,
+            cancellationToken);
+        if (emailExists)
+        {
+            throw new EmployeeEmailConflictException(
+                "Ya existe un empleado con ese correo electrónico.");
+        }
+
         Employee employee = new()
         {
             Id = Guid.CreateVersion7(),
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
-            DocumentNumber = request.DocumentNumber.Trim(),
-            Email = request.Email.Trim().ToLowerInvariant(),
+            DocumentNumber = documentNumber,
+            Email = email,
             Phone = NormalizePhone(request.Phone),
             Role = Enum.Parse<EmployeeRole>(request.Role.Trim(), ignoreCase: false),
         };

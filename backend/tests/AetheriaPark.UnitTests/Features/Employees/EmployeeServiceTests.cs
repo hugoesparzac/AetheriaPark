@@ -66,11 +66,86 @@ public sealed class EmployeeServiceTests
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
+    [Theory]
+    [InlineData("document")]
+    [InlineData("email")]
+    public async Task CreateAsync_RejectsDuplicateDocumentOrEmailIgnoringCaseAndWhitespace(
+        string field)
+    {
+        // Arrange
+        FakeEmployeeRepository repository = new();
+        repository.ExistingDocumentNumbers.Add("DOC-001");
+        repository.ExistingEmails.Add("ada@example.com");
+        EmployeeService service = new(repository);
+        EmployeeRequest request = field switch
+        {
+            "document" => new EmployeeRequest(
+                FirstName: "Ada",
+                LastName: "Lovelace",
+                DocumentNumber: "  doc-001  ",
+                Email: "new@example.com",
+                Phone: null,
+                Role: "RideOperator"),
+            "email" => new EmployeeRequest(
+                FirstName: "Ada",
+                LastName: "Lovelace",
+                DocumentNumber: "DOC-999",
+                Email: "  ADA@EXAMPLE.COM  ",
+                Phone: null,
+                Role: "RideOperator"),
+            _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
+        };
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        if (field == "document")
+        {
+            EmployeeDocumentConflictException exception =
+                await Assert.ThrowsAsync<EmployeeDocumentConflictException>(act);
+            Assert.Equal(
+                "Ya existe un empleado con ese número de documento.",
+                exception.Message);
+        }
+        else
+        {
+            EmployeeEmailConflictException exception =
+                await Assert.ThrowsAsync<EmployeeEmailConflictException>(act);
+            Assert.Equal(
+                "Ya existe un empleado con ese correo electrónico.",
+                exception.Message);
+        }
+
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeEmployeeRepository : IEmployeeRepository
     {
         public List<Employee> Added { get; } = [];
 
+        public List<string> ExistingDocumentNumbers { get; } = [];
+
+        public List<string> ExistingEmails { get; } = [];
+
         public int SaveChangesCount { get; private set; }
+
+        public Task<bool> ExistsByDocumentAsync(
+            string documentNumber,
+            Guid? excludeEmployeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                ExistingDocumentNumbers.Any(existing =>
+                    string.Equals(existing, documentNumber, StringComparison.OrdinalIgnoreCase)));
+
+        public Task<bool> ExistsByEmailAsync(
+            string email,
+            Guid? excludeEmployeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                ExistingEmails.Any(existing =>
+                    string.Equals(existing, email, StringComparison.OrdinalIgnoreCase)));
 
         public Task AddAsync(Employee employee, CancellationToken cancellationToken)
         {
