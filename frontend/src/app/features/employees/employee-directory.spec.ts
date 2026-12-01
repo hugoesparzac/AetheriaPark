@@ -437,6 +437,41 @@ describe('EmployeeDirectory', () => {
     expect(rows.length).toBe(0);
     httpMock.verify();
   });
+
+  it('employeeDirectory_showsServerErrorMessage', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#employee-first-name', 'Grace');
+    setInputValue(fixture.nativeElement, '#employee-last-name', 'Hopper');
+    setInputValue(fixture.nativeElement, '#employee-document', 'EMP-001');
+    setInputValue(fixture.nativeElement, '#employee-email', 'grace@example.com');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'POST', url: '/api/employees' })
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('No se pudo guardar el empleado. Intenta nuevamente.');
+    httpMock.expectNone('/api/employees');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
