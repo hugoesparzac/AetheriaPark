@@ -280,6 +280,27 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(softDeleted.DeletedAt);
     }
 
+    [Fact]
+    public async Task DeleteRide_ReturnsNotFound_ForUnknownRide()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        var unknownId = Guid.CreateVersion7();
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/rides/{unknownId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Atracción no encontrada", problem.Title);
+        Assert.Equal("La atracción no existe.", problem.Detail);
+    }
+
     public static IEnumerable<object[]> InvalidRides()
     {
         yield return
