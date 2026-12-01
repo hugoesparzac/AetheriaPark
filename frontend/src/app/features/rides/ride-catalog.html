@@ -6,6 +6,45 @@
     </div>
   </header>
 
+  <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field">
+      <label for="ride-name">Nombre</label>
+      <input id="ride-name" type="text" formControlName="name" />
+      @if (form.controls.name.touched && form.controls.name.invalid) {
+        @if (form.controls.name.hasError('required')) {
+          <p class="field-error">Ingresa el nombre de la atracción.</p>
+        } @else {
+          <p class="field-error">El nombre no debe superar 100 caracteres.</p>
+        }
+      }
+    </div>
+
+    <div class="field">
+      <label for="ride-description">Descripción</label>
+      <textarea id="ride-description" formControlName="description" rows="2"></textarea>
+      @if (form.controls.description.touched && form.controls.description.invalid) {
+        <p class="field-error">La descripción no debe superar 500 caracteres.</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="ride-price">Precio</label>
+      <input id="ride-price" type="number" formControlName="ticketPrice" min="0.01" step="0.01" />
+      @if (form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid) {
+        <p class="field-error">Ingresa un precio mayor que cero.</p>
+      }
+    </div>
+
+    <div class="field field-check">
+      <label for="ride-active">
+        <input id="ride-active" type="checkbox" formControlName="isActive" />
+        Activa
+      </label>
+    </div>
+
+    <button type="submit">Guardar atracción</button>
+  </form>
+
   <table>
     <thead>
       <tr>

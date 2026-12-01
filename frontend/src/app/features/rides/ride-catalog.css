@@ -21,6 +21,68 @@
   text-transform: uppercase;
 }
 
+.ride-form {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  max-width: 30rem;
+  background: #fff;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+.ride-form input:not([type='checkbox']),
+.ride-form textarea,
+.ride-form button {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+.ride-form input:not([type='checkbox']),
+.ride-form textarea {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.ride-form button {
+  padding: 0.6rem 0.9rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: #1f2937;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ride-form button:hover {
+  background: #374151;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.field-check label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.field-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.8rem;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
