@@ -8,6 +8,37 @@ import { AuthService } from './core/auth/auth.service';
 describe('portal routes', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('portalRidesRoute_deniesRideOperator_andAllowsAdmin', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideRouter(routes)],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const expiresAt = Math.floor(Date.now() / 1000) + 60;
+    authService.signIn({
+      token: createTokenWithExpiry(expiresAt),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+
+    // Act
+    await router.navigateByUrl('/portal/rides');
+    const deniedPath = router.url;
+    authService.signIn({
+      token: createTokenWithExpiry(expiresAt),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+    await router.navigateByUrl('/portal/rides');
+    const allowedPath = router.url;
+
+    // Assert
+    expect(deniedPath).toBe('/portal/overview');
+    expect(allowedPath).toBe('/portal/rides');
+  });
+
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {
     // Arrange
     localStorage.clear();

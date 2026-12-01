@@ -36,6 +36,7 @@ export const routes: Routes = [
       {
         path: 'rides',
         component: PortalPlaceholder,
+        canActivate: [adminGuard],
         data: { title: 'Atracciones' },
       },
       {
