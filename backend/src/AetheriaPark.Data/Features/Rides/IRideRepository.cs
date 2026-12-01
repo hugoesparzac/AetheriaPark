@@ -11,5 +11,7 @@ public interface IRideRepository
 
     Task AddAsync(Ride ride, CancellationToken cancellationToken);
 
+    void Remove(Ride ride);
+
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

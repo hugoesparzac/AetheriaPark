@@ -61,4 +61,13 @@ public sealed class RideService(IRideRepository rideRepository)
 
         return ride;
     }
+
+    public async Task DeleteAsync(Guid rideId, CancellationToken cancellationToken)
+    {
+        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            ?? throw new RideNotFoundException("La atracción no existe.");
+
+        rideRepository.Remove(ride);
+        await rideRepository.SaveChangesAsync(cancellationToken);
+    }
 }

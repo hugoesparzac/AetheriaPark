@@ -132,6 +132,24 @@ public sealed class RideServiceTests
         Assert.Equal(0, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task DeleteAsync_ReturnsNotFound_WhenRideDoesNotExist()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        RideService service = new(repository);
+
+        // Act
+        Func<Task> act = () => service.DeleteAsync(
+            Guid.CreateVersion7(),
+            CancellationToken.None);
+
+        // Assert
+        RideNotFoundException exception = await Assert.ThrowsAsync<RideNotFoundException>(act);
+        Assert.Equal("La atracción no existe.", exception.Message);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Added { get; } = [];
@@ -161,6 +179,8 @@ public sealed class RideServiceTests
             Added.Add(ride);
             return Task.CompletedTask;
         }
+
+        public void Remove(Ride ride) => Rides.Remove(ride);
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
