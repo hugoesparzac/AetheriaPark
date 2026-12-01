@@ -12,6 +12,7 @@
 }
 
 .topbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -71,6 +72,75 @@
   background: rgb(255 255 255 / 12%);
 }
 
+.menu-toggle {
+  display: none;
+  align-items: center;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  background: rgb(255 255 255 / 12%);
+}
+
+.mobile-menu {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 1rem;
+  z-index: 20;
+  min-width: 13rem;
+  padding: 0.5rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #1f2937;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+}
+
+.mobile-menu nav {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.mobile-menu a {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.55rem;
+  color: #374151;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.mobile-menu a:hover,
+.mobile-menu a.active {
+  background: #1f2937;
+  color: #fff;
+}
+
+.menu-sign-out {
+  width: 100%;
+  margin-top: 0.35rem;
+  padding: 0.65rem 0.75rem;
+  border: none;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #b91c1c;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-sign-out:hover {
+  background: #fef2f2;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(13rem, 16rem) 1fr;
@@ -78,7 +148,7 @@
   padding: 1.5rem;
 }
 
-nav {
+.workspace nav {
   display: flex;
   flex-direction: column;
   align-self: start;
@@ -90,7 +160,7 @@ nav {
   box-shadow: 0 8px 24px rgb(31 41 55 / 6%);
 }
 
-nav a {
+.workspace nav a {
   padding: 0.65rem 0.75rem;
   border-radius: 0.6rem;
   color: #374151;
@@ -102,11 +172,11 @@ nav a {
     color 160ms ease;
 }
 
-nav a:hover {
+.workspace nav a:hover {
   background: #f3f4f6;
 }
 
-nav a.active {
+.workspace nav a.active {
   background: #1f2937;
   color: #fff;
 }
@@ -127,12 +197,15 @@ nav a.active {
     padding: 1rem;
   }
 
-  nav {
-    flex-direction: row;
-    overflow-x: auto;
+  .sign-out {
+    display: none;
   }
 
-  nav a {
-    white-space: nowrap;
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .workspace nav {
+    display: none;
   }
 }

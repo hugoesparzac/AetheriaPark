@@ -1,7 +1,10 @@
 using AetheriaPark.Business.Features.Auth;
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace AetheriaPark.Business.Common;
@@ -13,11 +16,15 @@ public static class BusinessServiceCollectionExtensions
         IConfiguration configuration)
     {
         _ = services.AddDataServices();
+        _ = services.Replace(
+            ServiceDescriptor.Scoped<IAuditActorAccessor, CurrentUserAuditActorAccessor>());
         _ = services.Configure<BootstrapAdminOptions>(
             configuration.GetSection(BootstrapAdminOptions.SectionName));
         _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         _ = services.AddScoped<AuthenticationService>();
         _ = services.AddScoped<BootstrapAdminSeeder>();
+        _ = services.AddScoped<RideRequestValidator>();
+        _ = services.AddScoped<RideService>();
         _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddSingleton(provider =>
             new JwtTokenIssuer(provider.GetRequiredService<IOptions<JwtOptions>>().Value));

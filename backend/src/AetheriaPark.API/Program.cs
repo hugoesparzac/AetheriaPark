@@ -60,6 +60,8 @@ _ = builder.Services.Configure<ForwardedHeadersOptions>(options =>
     }
 });
 builder.Services.AddBusinessServices(builder.Configuration);
+_ = builder.Services.AddHttpContextAccessor();
+_ = builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 _ = builder.Services
     .AddOptions<JwtOptions>()
     .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))

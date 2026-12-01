@@ -34,9 +34,9 @@ Stores the amusement park rides managed in the catalog by `Admin` staff and oper
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
 |`id`|`uuid`|No|`PK`|Unique ride identifier.|
-|`name`|`varchar(100)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Display name of the ride.|
+|`name`|`varchar(100)`|No|`UNIQUE` on `LOWER(name)` (where `deleted_at IS NULL`)|Display name of the ride, stored trimmed and unique ignoring case.|
 |`description`|`varchar(500)`|Yes|—|Optional operational or visitor description.|
-|`ticket_price`|`numeric(10,2)`|No|`CHECK (ticket_price >= 0)`|Current ticket price for the ride.|
+|`ticket_price`|`numeric(10,2)`|No|`CHECK (ticket_price > 0)`|Current ticket price for the ride (strictly positive).|
 |`is_active`|`boolean`|No|`DEFAULT true`|Indicates whether the ride is currently open for ticket sales.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
@@ -160,7 +160,7 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 
 |Table|Index Name|Columns|Purpose|
 |---|---|---|---|
-|`rides`|`ux_rides_name_active`|`(name)` WHERE `deleted_at IS NULL`|Prevents duplicate active ride names.|
+|`rides`|`ux_rides_name_active`|`(LOWER(name))` WHERE `deleted_at IS NULL`|Prevents duplicate active ride names ignoring case.|
 |`ride_schedules`|`ix_ride_schedules_ride_day_time`|`(ride_id, day_of_week, start_time, end_time)`|Fast schedule and slot lookup during ticket sales and rescheduling.|
 |`employees`|`ux_employees_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate employee IDs.|
 |`employees`|`ux_employees_email_active`|`(email)` WHERE `deleted_at IS NULL`|Prevents duplicate employee emails.|

@@ -1,0 +1,742 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Persistence;
+using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace AetheriaPark.IntegrationTests.Features.Rides;
+
+[Collection(PostgreSqlCollection.Name)]
+public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifetime
+{
+    private readonly DbContextOptions<AetheriaParkDbContext> _options =
+        new DbContextOptionsBuilder<AetheriaParkDbContext>()
+            .UseNpgsql(fixture.ConnectionString)
+            .Options;
+
+    public async Task InitializeAsync()
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        _ = await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task PostRide_CreatesRide_AndGetListReturnsIt()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "  Montaña Rusa  ",
+                Description = "  Clásica  ",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+        Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal("Montaña Rusa", created.Name);
+        Assert.Equal("Clásica", created.Description);
+        Assert.Equal(150m, created.TicketPrice);
+        Assert.True(created.IsActive);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse listed = Assert.Single(rides);
+        Assert.Equal(created.Id, listed.Id);
+        Assert.Equal("Montaña Rusa", listed.Name);
+    }
+
+    [Fact]
+    public async Task GetRideById_ReturnsEntry_AndNotFoundForUnknownId()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = false,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage foundResponse = await client.GetAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        HttpResponseMessage missingResponse = await client.GetAsync(
+            new Uri($"/api/rides/{Guid.CreateVersion7()}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, foundResponse.StatusCode);
+        RideResponse? found = await foundResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(found);
+        Assert.Equal(created.Id, found.Id);
+        Assert.Equal("Montaña Rusa", found.Name);
+        Assert.Equal("Clásica", found.Description);
+        Assert.Equal(150m, found.TicketPrice);
+        Assert.False(found.IsActive);
+
+        Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+        ProblemDetails? problem = await missingResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("La atracción no existe.", problem.Detail);
+    }
+
+    [Fact]
+    public async Task PostRide_ReturnsConflict_ForDuplicateNameIgnoringCaseAndWhitespace()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "  montaña rusa  ",
+                Description = "Otra",
+                TicketPrice = 200m,
+                IsActive = true,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            duplicateResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem =
+            await duplicateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Nombre duplicado", problem.Title);
+        Assert.Equal("Ya existe una atracción con ese nombre.", problem.Detail);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse listed = Assert.Single(rides);
+        Assert.Equal("Montaña Rusa", listed.Name);
+    }
+
+    [Fact]
+    public async Task PutRide_UpdatesDetailsAndStatus_AndCatalogReflectsChange()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{created.Id}",
+            new
+            {
+                Name = "Montaña Rusa Extrema",
+                Description = "Renovada",
+                TicketPrice = 199.99m,
+                IsActive = false,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        RideResponse? updated = await updateResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal(created.Id, updated.Id);
+        Assert.Equal("Montaña Rusa Extrema", updated.Name);
+        Assert.Equal("Renovada", updated.Description);
+        Assert.Equal(199.99m, updated.TicketPrice);
+        Assert.False(updated.IsActive);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse listed = Assert.Single(rides);
+        Assert.Equal(updated.Id, listed.Id);
+        Assert.Equal("Montaña Rusa Extrema", listed.Name);
+        Assert.False(listed.IsActive);
+    }
+
+    [Fact]
+    public async Task PutRide_ReturnsNotFound_ForUnknownRide()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        var unknownId = Guid.CreateVersion7();
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/rides/{unknownId}",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Atracción no encontrada", problem.Title);
+        Assert.Equal("La atracción no existe.", problem.Detail);
+    }
+
+    [Fact]
+    public async Task DeleteRide_RemovesRideFromCatalog_AndFreesNameForReuse()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+        HttpResponseMessage recreateResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "montaña rusa",
+                Description = "Nueva",
+                TicketPrice = 180m,
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        Assert.Empty(rides);
+        Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Ride softDeleted = await db.Rides
+            .IgnoreQueryFilters()
+            .SingleAsync(ride => ride.Id == created.Id);
+        Assert.NotNull(softDeleted.DeletedAt);
+    }
+
+    [Fact]
+    public async Task DeleteRide_ReturnsNotFound_ForUnknownRide()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        var unknownId = Guid.CreateVersion7();
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/rides/{unknownId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Atracción no encontrada", problem.Title);
+        Assert.Equal("La atracción no existe.", problem.Detail);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Database_RejectsNonPositiveTicketPrice(decimal price)
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Precio inválido",
+            TicketPrice = price,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(ride);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        Assert.Contains(
+            "ck_rides_ticket_price_positive",
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RideMutations_AttributeCreatedAndUpdatedBy_ToAuthenticatedAdmin()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        Guid adminUserId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            adminUserId = await db.Users
+                .Where(user => user.Username == "admin")
+                .Select(user => user.Id)
+                .SingleAsync();
+        }
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        RideResponse? created = await createResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(created);
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{created.Id}",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Renovada",
+                TicketPrice = 180m,
+                IsActive = false,
+            });
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/rides/{created.Id}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        // Assert
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Ride persisted = await dbAssert.Rides
+            .IgnoreQueryFilters()
+            .SingleAsync(ride => ride.Id == created.Id);
+        Assert.Equal(adminUserId, persisted.CreatedBy);
+        Assert.Equal(adminUserId, persisted.UpdatedBy);
+        Assert.NotNull(persisted.DeletedAt);
+    }
+
+    [Theory]
+    [InlineData("GET", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("GET_ID", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET_ID", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("POST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("PUT", null, HttpStatusCode.Unauthorized)]
+    [InlineData("PUT", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("DELETE", null, HttpStatusCode.Unauthorized)]
+    [InlineData("DELETE", "RideOperator", HttpStatusCode.Forbidden)]
+    public async Task RidesEndpoints_ReturnUnauthorizedWithoutToken_AndForbiddenForRideOperator(
+        string method,
+        string? role,
+        HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        string path = method switch
+        {
+            "GET" or "POST" => "/api/rides",
+            "GET_ID" or "PUT" or "DELETE" => $"/api/rides/{Guid.CreateVersion7()}",
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+        };
+        HttpMethod httpMethod = method == "GET_ID" ? HttpMethod.Get : new HttpMethod(method);
+        using HttpRequestMessage request = new(
+            httpMethod,
+            new Uri(path, UriKind.Relative));
+        if (method is "POST" or "PUT")
+        {
+            request.Content = JsonContent.Create(new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        }
+
+        if (role is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                CreateTokenForRole(role));
+        }
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(0, await db.Rides.CountAsync());
+    }
+
+    [Fact]
+    public async Task PutRide_ReturnsConflict_WhenNameBelongsToAnotherRide()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        HttpResponseMessage secondResponse = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Carrusel",
+                Description = "Familiar",
+                TicketPrice = 80m,
+                IsActive = true,
+            });
+        RideResponse? second = await secondResponse.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(second);
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/rides/{second.Id}",
+            new
+            {
+                Name = "  montaña rusa  ",
+                Description = "Familiar",
+                TicketPrice = 80m,
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, updateResponse.StatusCode);
+        ProblemDetails? problem = await updateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Nombre duplicado", problem.Title);
+        Assert.Equal("Ya existe una atracción con ese nombre.", problem.Detail);
+    }
+
+    [Fact]
+    public async Task Database_RejectsCaseInsensitiveDuplicateActiveRideName()
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        Ride first = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(first);
+        _ = await db.SaveChangesAsync();
+        Ride second = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "MONTAÑA RUSA",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        _ = db.Rides.Add(second);
+
+        // Act
+        Func<Task> act = () => db.SaveChangesAsync();
+
+        // Assert
+        DbUpdateException exception = await Assert.ThrowsAsync<DbUpdateException>(act);
+        Assert.Contains(
+            "ux_rides_name_active",
+            exception.InnerException?.Message ?? string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RideRepository_TranslatesUniqueViolation_ToNameConflict()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using IServiceScope firstScope = factory.Services.CreateScope();
+        IRideRepository firstRepository =
+            firstScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride first = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await firstRepository.AddAsync(first, CancellationToken.None);
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        using IServiceScope secondScope = factory.Services.CreateScope();
+        IRideRepository secondRepository =
+            secondScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride second = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "MONTAÑA RUSA",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await secondRepository.AddAsync(second, CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<RideNameUniqueViolationException>(act);
+    }
+
+    [Fact]
+    public async Task RideRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        using IServiceScope firstScope = factory.Services.CreateScope();
+        IRideRepository firstRepository =
+            firstScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride created = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        await firstRepository.AddAsync(created, CancellationToken.None);
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        Ride first = await firstRepository.FindByIdAsync(created.Id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Ride was not persisted.");
+        using IServiceScope secondScope = factory.Services.CreateScope();
+        IRideRepository secondRepository =
+            secondScope.ServiceProvider.GetRequiredService<IRideRepository>();
+        Ride second = await secondRepository.FindByIdAsync(created.Id, CancellationToken.None)
+            ?? throw new InvalidOperationException("Ride was not persisted.");
+        first.Name = "Carrusel actualizado";
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        second.Name = "Carrusel tardío";
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        RideUpdateConflictException exception =
+            await Assert.ThrowsAsync<RideUpdateConflictException>(act);
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
+    }
+
+    public static IEnumerable<object[]> InvalidRides()
+    {
+        yield return
+        [
+            "",
+            "Clásica",
+            150m,
+            "Name",
+            "El nombre de la atracción es obligatorio.",
+        ];
+        yield return
+        [
+            new string('n', 101),
+            "",
+            150m,
+            "Name",
+            "El nombre de la atracción es demasiado largo.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            new string('d', 501),
+            150m,
+            "Description",
+            "La descripción es demasiado larga.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            0m,
+            "TicketPrice",
+            "El precio debe ser mayor que cero.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            -5m,
+            "TicketPrice",
+            "El precio debe ser mayor que cero.",
+        ];
+        yield return
+        [
+            "Montaña Rusa",
+            "",
+            10.999m,
+            "TicketPrice",
+            "El precio debe tener como máximo dos decimales.",
+        ];
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidRides))]
+    public async Task PostRide_ReturnsSpanishValidationProblem_AndCatalogUnchanged_ForInvalidFields(
+        string name,
+        string? description,
+        decimal price,
+        string expectedField,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = name,
+                Description = description,
+                TicketPrice = price,
+                IsActive = true,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        KeyValuePair<string, string[]> fieldErrors = problem.Errors.Single(error =>
+            error.Key.Equals(expectedField, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(expectedMessage, fieldErrors.Value);
+
+        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        Assert.Empty(rides);
+    }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private static string CreateTokenForRole(string role)
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", Guid.NewGuid().ToString()),
+                new Claim("name", "Grace Hopper"),
+                new Claim("role", role),
+                new Claim("userId", Guid.NewGuid().ToString()),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
+
+    private sealed record RideResponse(
+        Guid Id,
+        string Name,
+        string? Description,
+        decimal TicketPrice,
+        bool IsActive);
+}

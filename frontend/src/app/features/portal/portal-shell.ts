@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet, Router } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 
@@ -18,6 +18,7 @@ export class PortalShell {
   private readonly router = inject(Router);
 
   protected readonly session = this.authService.session;
+  protected readonly menuOpen = signal(false);
   protected readonly roleLabel = computed(() => {
     const role = this.session()?.role;
     return role === 'Admin' ? 'Administrador' : 'Operador de atracciones';
@@ -37,14 +38,22 @@ export class PortalShell {
 
     return [
       { path: '/portal/overview', label: 'Resumen' },
-      { path: '/portal/rides', label: 'Mis atracciones' },
       { path: '/portal/buyers', label: 'Compradores' },
       { path: '/portal/sales', label: 'Ventas' },
       { path: '/portal/check-in', label: 'Check-in' },
     ];
   });
 
+  protected toggleMenu(): void {
+    this.menuOpen.update((open) => !open);
+  }
+
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
   protected signOut(): void {
+    this.closeMenu();
     this.authService.signOut();
     void this.router.navigate(['/login']);
   }

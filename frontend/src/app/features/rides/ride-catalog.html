@@ -1,0 +1,153 @@
+<section class="ride-catalog">
+  <header class="catalog-header">
+    <div>
+      <p class="eyebrow">Catálogo</p>
+      <h2>Atracciones</h2>
+    </div>
+  </header>
+
+  <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field">
+      <label for="ride-name">Nombre</label>
+      <input
+        id="ride-name"
+        type="text"
+        formControlName="name"
+        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+        [attr.aria-describedby]="
+          form.controls.name.touched && form.controls.name.invalid ? 'ride-name-error' : null
+        "
+      />
+      @if (form.controls.name.touched && form.controls.name.invalid) {
+        @if (form.controls.name.hasError('required') || form.controls.name.hasError('blank')) {
+          <p id="ride-name-error" class="field-error">Ingresa el nombre de la atracción.</p>
+        } @else {
+          <p id="ride-name-error" class="field-error">El nombre no debe superar 100 caracteres.</p>
+        }
+      }
+    </div>
+
+    <div class="field">
+      <label for="ride-description">Descripción</label>
+      <textarea
+        id="ride-description"
+        formControlName="description"
+        rows="2"
+        [attr.aria-invalid]="form.controls.description.touched && form.controls.description.invalid"
+        [attr.aria-describedby]="
+          form.controls.description.touched && form.controls.description.invalid
+            ? 'ride-description-error'
+            : null
+        "
+      ></textarea>
+      @if (form.controls.description.touched && form.controls.description.invalid) {
+        <p id="ride-description-error" class="field-error">
+          La descripción no debe superar 500 caracteres.
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="ride-price">Precio</label>
+      <input
+        id="ride-price"
+        type="number"
+        formControlName="ticketPrice"
+        min="0.01"
+        step="0.01"
+        [attr.aria-invalid]="form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid"
+        [attr.aria-describedby]="
+          form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid
+            ? 'ride-price-error'
+            : null
+        "
+      />
+      @if (form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid) {
+        @if (
+          form.controls.ticketPrice.hasError('min') ||
+          form.controls.ticketPrice.hasError('required')
+        ) {
+          <p id="ride-price-error" class="field-error">Ingresa un precio mayor que cero.</p>
+        } @else if (form.controls.ticketPrice.hasError('max')) {
+          <p id="ride-price-error" class="field-error">El precio es demasiado alto.</p>
+        } @else {
+          <p id="ride-price-error" class="field-error">
+            El precio debe tener como máximo dos decimales.
+          </p>
+        }
+      }
+    </div>
+
+    <div class="field field-check">
+      <label for="ride-active">
+        <input id="ride-active" type="checkbox" formControlName="isActive" />
+        Activa
+      </label>
+    </div>
+
+    @if (errorMessage()) {
+      <p class="form-error" role="alert">{{ errorMessage() }}</p>
+    }
+
+    @if (editingId()) {
+      <button type="button" class="secondary" (click)="cancelEdit()">Cancelar</button>
+    }
+
+    <button type="submit">
+      {{ editingId() ? 'Guardar cambios' : 'Guardar atracción' }}
+    </button>
+  </form>
+
+  <div class="table-scroll">
+    <table>
+      <caption class="sr-only">
+        Catálogo de atracciones
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Nombre</th>
+          <th scope="col">Descripción</th>
+          <th scope="col">Precio</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (ride of rides(); track ride.id) {
+          <tr data-testid="ride-row">
+            <td class="ride-name">{{ ride.name }}</td>
+            <td>{{ ride.description ?? '—' }}</td>
+            <td>${{ ride.ticketPrice | number: '1.2-2' }}</td>
+            <td>
+              <span class="status" [class.inactive]="!ride.isActive">
+                {{ ride.isActive ? 'Activa' : 'Inactiva' }}
+              </span>
+            </td>
+            <td class="actions">
+              <button
+                type="button"
+                data-testid="edit-ride"
+                [attr.aria-label]="'Editar ' + ride.name"
+                (click)="editRide(ride)"
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                data-testid="delete-ride"
+                [attr.aria-label]="'Eliminar ' + ride.name"
+                (click)="deleteRide(ride)"
+              >
+                Eliminar
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5">No hay atracciones registradas.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

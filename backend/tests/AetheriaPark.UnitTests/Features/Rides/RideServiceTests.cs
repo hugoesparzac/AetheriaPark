@@ -1,0 +1,258 @@
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Data.Features.Rides;
+
+namespace AetheriaPark.UnitTests.Features.Rides;
+
+public sealed class RideServiceTests
+{
+    [Fact]
+    public async Task CreateAsync_TrimsNameAndStoresBlankDescriptionAsNull()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        RideService service = new(repository);
+        RideRequest request = new("  Montaña Rusa  ", "   ", 150m);
+
+        // Act
+        RideResponse created = await service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        Ride persisted = Assert.Single(repository.Added);
+        Assert.Equal("Montaña Rusa", persisted.Name);
+        Assert.Null(persisted.Description);
+        Assert.Equal(150m, persisted.TicketPrice);
+        Assert.Equal(persisted.Id, created.Id);
+        Assert.Equal(150m, created.TicketPrice);
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
+    [Theory]
+    [InlineData("montaña rusa")]
+    [InlineData("  MONTAÑA RUSA  ")]
+    public async Task CreateAsync_RejectsDuplicateNameIgnoringCaseAndSurroundingWhitespace(
+        string duplicateName)
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        repository.ExistingNames.Add("Montaña Rusa");
+        RideService service = new(repository);
+        RideRequest request = new(duplicateName, null, 150m);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.Empty(repository.Added);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_AllowsKeepingItsOwnName_CaseInsensitive()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride existing = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            Description = "Clásica",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        repository.Rides.Add(existing);
+        RideService service = new(repository);
+        RideRequest request = new("  MONTAÑA RUSA  ", null, 150m, false);
+
+        // Act
+        RideResponse updated = await service.UpdateAsync(
+            existing.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(existing.Id, updated.Id);
+        Assert.Equal("MONTAÑA RUSA", updated.Name);
+        Assert.Null(updated.Description);
+        Assert.Equal(150m, updated.TicketPrice);
+        Assert.False(updated.IsActive);
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RejectsNameTakenByAnotherRide()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        Ride other = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 120m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        repository.Rides.Add(other);
+        RideService service = new(repository);
+        RideRequest request = new(" montaña rusa ", null, 80m, true);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.Equal("Carrusel", ride.Name);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ReturnsNotFound_WhenRideDoesNotExist()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa", null, 100m);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        RideNotFoundException exception = await Assert.ThrowsAsync<RideNotFoundException>(act);
+        Assert.Equal("La atracción no existe.", exception.Message);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ReturnsNotFound_WhenRideDoesNotExist()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        RideService service = new(repository);
+
+        // Act
+        Func<Task> act = () => service.DeleteAsync(
+            Guid.CreateVersion7(),
+            CancellationToken.None);
+
+        // Assert
+        RideNotFoundException exception = await Assert.ThrowsAsync<RideNotFoundException>(act);
+        Assert.Equal("La atracción no existe.", exception.Message);
+        Assert.Equal(0, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task CreateAsync_TranslatesUniqueViolation_ToNameConflict()
+    {
+        // Arrange
+        FakeRideRepository repository = new() { ThrowUniqueViolationOnSave = true };
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa", null, 150m);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        RideNameConflictException exception =
+            await Assert.ThrowsAsync<RideNameConflictException>(act);
+        Assert.Equal("Ya existe una atracción con ese nombre.", exception.Message);
+        Assert.IsType<RideNameUniqueViolationException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_TranslatesConcurrencyConflict_ToConcurrencyConflict()
+    {
+        // Arrange
+        FakeRideRepository repository = new() { ThrowConcurrencyConflictOnSave = true };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 100m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        RideService service = new(repository);
+        RideRequest request = new("Montaña Rusa Extrema", null, 150m);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+
+        // Assert
+        RideConcurrencyConflictException exception =
+            await Assert.ThrowsAsync<RideConcurrencyConflictException>(act);
+        Assert.Equal(
+            "La atracción fue modificada por otro usuario. Recarga e intenta nuevamente.",
+            exception.Message);
+        Assert.IsType<RideUpdateConflictException>(exception.InnerException);
+    }
+
+    private sealed class FakeRideRepository : IRideRepository
+    {
+        public List<Ride> Added { get; } = [];
+
+        public List<Ride> Rides { get; } = [];
+
+        public List<string> ExistingNames { get; } = [];
+
+        public bool ThrowUniqueViolationOnSave { get; init; }
+
+        public bool ThrowConcurrencyConflictOnSave { get; init; }
+
+        public int SaveChangesCount { get; private set; }
+
+        public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
+
+        public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.ToList());
+
+        public Task<bool> ExistsByNameAsync(
+            string name,
+            Guid? excludeRideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                ExistingNames.Any(existing =>
+                    string.Equals(existing, name, StringComparison.OrdinalIgnoreCase))
+                || Rides.Any(ride =>
+                    ride.Id != excludeRideId
+                    && string.Equals(ride.Name, name, StringComparison.OrdinalIgnoreCase)));
+
+        public Task AddAsync(Ride ride, CancellationToken cancellationToken)
+        {
+            Added.Add(ride);
+            return Task.CompletedTask;
+        }
+
+        public void Remove(Ride ride) => Rides.Remove(ride);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            SaveChangesCount++;
+            if (ThrowUniqueViolationOnSave)
+            {
+                throw new RideNameUniqueViolationException("Nombre duplicado.");
+            }
+
+            if (ThrowConcurrencyConflictOnSave)
+            {
+                throw new RideUpdateConflictException("Conflicto de actualización.");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+}

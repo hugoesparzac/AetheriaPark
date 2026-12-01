@@ -1,0 +1,195 @@
+using AetheriaPark.Business.Features.Rides;
+using FluentValidation.Results;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AetheriaPark.API.Features.Rides;
+
+[ApiController]
+[Route("api/rides")]
+[Authorize(Roles = "Admin")]
+public sealed class RidesController(
+    RideService rideService,
+    RideRequestValidator rideRequestValidator) : ControllerBase
+{
+    [HttpGet]
+    [ProducesResponseType<RideResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<RideResponse>>> GetRides(
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<RideResponse> rides = await rideService.GetAllAsync(cancellationToken);
+        return Ok(rides);
+    }
+
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RideResponse>> GetRide(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            RideResponse ride = await rideService.GetByIdAsync(id, cancellationToken);
+            return Ok(ride);
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
+    [HttpPost]
+    [ProducesResponseType<RideResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RideResponse>> CreateRide(
+        [FromBody] RideRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await rideRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            RideResponse response = await rideService.CreateAsync(request, cancellationToken);
+            return Created(
+                new Uri($"/api/rides/{response.Id}", UriKind.Relative),
+                response);
+        }
+        catch (RideNameConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Nombre duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+    }
+
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RideResponse>> UpdateRide(
+        Guid id,
+        [FromBody] RideRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await rideRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            RideResponse response = await rideService.UpdateAsync(id, request, cancellationToken);
+            return Ok(response);
+        }
+        catch (RideNameConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Nombre duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (RideConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteRide(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await rideService.DeleteAsync(id, cancellationToken);
+            return NoContent();
+        }
+        catch (RideConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
+    private ValidationProblemDetails CreateValidationProblem() =>
+        new(ModelState)
+        {
+            Title = "Datos inválidos",
+            Detail = "Revisa los campos del formulario.",
+            Status = StatusCodes.Status400BadRequest,
+        };
+}

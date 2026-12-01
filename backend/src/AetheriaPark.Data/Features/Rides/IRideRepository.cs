@@ -1,0 +1,19 @@
+namespace AetheriaPark.Data.Features.Rides;
+
+public interface IRideRepository
+{
+    Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken);
+
+    Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken);
+
+    Task<bool> ExistsByNameAsync(
+        string name,
+        Guid? excludeRideId,
+        CancellationToken cancellationToken);
+
+    Task AddAsync(Ride ride, CancellationToken cancellationToken);
+
+    void Remove(Ride ride);
+
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+}
