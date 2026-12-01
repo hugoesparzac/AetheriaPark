@@ -58,7 +58,7 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 - **Business Logic & Validation (`AetheriaPark.UnitTests`):** xUnit `[Fact]` / `[Theory]` testing services and validators in isolation—especially operating-hour boundary checks, overlapping schedules, unique ticket code generation, and role/domain errors.
 - **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), EF Core constraints (partial unique indexes including case-insensitive ride names via `LOWER(name)`, unique ticket code, soft deletes), audit attribution, and the 7+ aggregate reporting queries.
 - **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, catalog CRUD interactions, responsive portal navigation, and component interactions.
-- **Manual Verification:** Visual polish, responsive layout, Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
+- **Manual Verification:** Visual polish and responsive layout (desktop/mobile in a real browser), Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
 
 ## Guardrails (Do Not)
 - Do **not** introduce Clean Architecture, Modular Monolith, Microservices, MediatR, or Redis—keep 3-layer N-Tier by-feature and use `IMemoryCache` if in-memory caching is ever needed.
@@ -92,6 +92,7 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 - **Frontend (Angular / UI):** `angular-developer`, `design-taste-frontend`, `ui-ux-pro-max`
 - **Docker:** `docker-compose-patterns`, `docker-project-foundations`, `docker-build-strategies`
 - **Testing (xUnit / Vitest):** `code-testing`, `assertion-quality`, `test-anti-patterns`, `test-smell-detection`, `test-gap-analysis`, `coverage-analysis`, `run-tests`
+- **Browser verification:** `playwright-cli` (system Chrome; use `--mobile` for responsive checks)
 
 ## Project Conventions & Expensive Decisions
 <!-- Automatically updated when running /backlog and /pair -->
