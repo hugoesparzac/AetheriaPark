@@ -15,5 +15,9 @@ public sealed class RideRequestValidator : AbstractValidator<RideRequest>
         _ = RuleFor(request => request.Description)
             .MaximumLength(500)
             .WithMessage("La descripción es demasiado larga.");
+
+        _ = RuleFor(request => request.TicketPrice)
+            .GreaterThan(0m)
+            .WithMessage("El precio debe ser mayor que cero.");
     }
 }

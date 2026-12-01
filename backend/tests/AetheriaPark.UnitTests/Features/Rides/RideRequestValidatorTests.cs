@@ -51,4 +51,20 @@ public sealed class RideRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.Description)
             .WithErrorMessage("La descripción es demasiado larga.");
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_ZeroOrNegativePrice_ReturnsSpanishPositivePriceError(decimal price)
+    {
+        // Arrange
+        RideRequest request = new("Montaña Rusa", null, price);
+
+        // Act
+        TestValidationResult<RideRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.TicketPrice)
+            .WithErrorMessage("El precio debe ser mayor que cero.");
+    }
 }
