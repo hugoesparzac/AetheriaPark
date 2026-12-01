@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace AetheriaPark.IntegrationTests.Features.Employees;
@@ -90,6 +91,92 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Contains(
             listed.AssignedRides,
             ride => ride.RideId == mountain.Id && ride.RideName == "Montaña Rusa");
+    }
+
+    [Fact]
+    public async Task EmployeesEndpoints_RejectDuplicateDocumentOrEmail_WithSpanishConflictAndNoDirectoryChange()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-100",
+                Email = "grace@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        EmployeeResponse? first =
+            await firstResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(first);
+
+        // Act
+        HttpResponseMessage duplicateDocumentResponse = await client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "  emp-100  ",
+                Email = "new@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        HttpResponseMessage duplicateEmailResponse = await client.PostAsJsonAsync(
+            "/api/employees",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-101",
+                Email = "  GRACE@EXAMPLE.COM  ",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, duplicateDocumentResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            duplicateDocumentResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? documentProblem =
+            await duplicateDocumentResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(documentProblem);
+        Assert.Equal("Documento duplicado", documentProblem.Title);
+        Assert.Equal(
+            "Ya existe un empleado con ese número de documento.",
+            documentProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, duplicateEmailResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            duplicateEmailResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? emailProblem =
+            await duplicateEmailResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(emailProblem);
+        Assert.Equal("Correo duplicado", emailProblem.Title);
+        Assert.Equal(
+            "Ya existe un empleado con ese correo electrónico.",
+            emailProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        Assert.Contains(employees, employee => employee.Id == first.Id);
+        Assert.DoesNotContain(employees, employee => employee.DocumentNumber == "EMP-101");
+        Assert.DoesNotContain(employees, employee => employee.Email == "new@example.com");
     }
 
     private static async Task<RideResponse> CreateRideAsync(
