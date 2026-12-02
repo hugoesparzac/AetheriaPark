@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Users;
+using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -686,11 +687,120 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.True(secondUser.IsActive);
     }
 
+    [Theory]
+    [InlineData("GET", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("POST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("PUT", null, HttpStatusCode.Unauthorized)]
+    [InlineData("PUT", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("PATCH", null, HttpStatusCode.Unauthorized)]
+    [InlineData("PATCH", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("DELETE", null, HttpStatusCode.Unauthorized)]
+    [InlineData("DELETE", "RideOperator", HttpStatusCode.Forbidden)]
+    public async Task UserEndpoints_ReturnUnauthorizedAndForbidden_WithoutExposingOrChangingAccounts(
+    string method,
+    string? role,
+    HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient adminClient = factory.CreateClient();
+        await AuthenticateAsAdminAsync(adminClient);
+        EmployeeResponse employee = await CreateRideOperatorAsync(
+            adminClient,
+            "Grace",
+            "Hopper",
+            "EMP-USER-601",
+            "grace.auth@example.com");
+        HttpResponseMessage createdResponse = await adminClient.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = employee.Id,
+                Username = "console.operator",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        UserResponse? created = await createdResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(created);
+        string? token = null;
+        if (role is not null)
+        {
+            HttpResponseMessage loginResponse = await LoginAsync(
+                adminClient,
+                "console.operator",
+                "Segura1!",
+                "10.50.0.1");
+            LoginPayload? login = await loginResponse.Content.ReadFromJsonAsync<LoginPayload>();
+            Assert.NotNull(login);
+            token = login.Token;
+        }
+
+        using HttpClient requestClient = factory.CreateClient();
+        if (token is not null)
+        {
+            requestClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        string path = method switch
+        {
+            "GET" or "POST" => "/api/users",
+            "PUT" or "DELETE" => $"/api/users/{created.Id}",
+            _ => $"/api/users/{created.Id}/status",
+        };
+        using HttpRequestMessage request = new(
+            new HttpMethod(method),
+            new Uri(path, UriKind.Relative));
+        request.Content = method switch
+        {
+            "POST" => JsonContent.Create(new
+            {
+                EmployeeId = employee.Id,
+                Username = "blocked.user",
+                Password = "Segura1!",
+                IsActive = true,
+            }),
+            "PUT" => JsonContent.Create(new
+            {
+                Username = "console.operator",
+                Password = (string?)null,
+                IsActive = true,
+            }),
+            "PATCH" => JsonContent.Create(new { IsActive = false }),
+            _ => null,
+        };
+        int usersBefore;
+        int employeesBefore;
+        await using (AetheriaParkDbContext beforeDb = new(_options))
+        {
+            usersBefore = await beforeDb.Users.CountAsync();
+            employeesBefore = await beforeDb.Employees.CountAsync();
+        }
+
+        // Act
+        HttpResponseMessage response = await requestClient.SendAsync(request);
+        string responseBody = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        Assert.DoesNotContain("console.operator", responseBody, StringComparison.OrdinalIgnoreCase);
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(usersBefore, await db.Users.CountAsync());
+        Assert.Equal(employeesBefore, await db.Employees.CountAsync());
+        User persisted = await db.Users.SingleAsync(user => user.Id == created.Id);
+        Assert.Equal("console.operator", persisted.Username);
+        Assert.True(persisted.IsActive);
+        Assert.Null(persisted.DeletedAt);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
-                        HttpClient client,
-                        string username,
-                        string password,
-                        string ipAddress)
+                            HttpClient client,
+                            string username,
+                            string password,
+                            string ipAddress)
     {
         using HttpRequestMessage request = new(
             HttpMethod.Post,
