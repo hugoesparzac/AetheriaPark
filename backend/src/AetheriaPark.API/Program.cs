@@ -104,6 +104,28 @@ _ = builder.Services
             NameClaimType = "name",
             RoleClaimType = "role",
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                string? userIdValue = context.Principal?.FindFirst("userId")?.Value;
+                if (!Guid.TryParse(userIdValue, out Guid userId))
+                {
+                    context.Fail("Token does not identify a login account.");
+                    return;
+                }
+
+                SessionValidator sessionValidator = context.HttpContext.RequestServices
+                    .GetRequiredService<SessionValidator>();
+                AuthenticatedUser? user = await sessionValidator.ValidateAsync(
+                    userId,
+                    context.HttpContext.RequestAborted);
+                if (user is null)
+                {
+                    context.Fail("Login account is inactive or no longer exists.");
+                }
+            },
+        };
     });
 _ = builder.Services.AddAuthorization();
 string[] allowedOrigins = builder.Configuration

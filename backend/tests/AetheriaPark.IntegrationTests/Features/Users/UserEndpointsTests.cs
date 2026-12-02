@@ -464,11 +464,97 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task UserEndpoints_DeactivationAndRemoval_BlockLoginAndRevokeExistingTokensImmediately()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient adminClient = factory.CreateClient();
+        await AuthenticateAsAdminAsync(adminClient);
+        EmployeeResponse employee = await CreateRideOperatorAsync(
+            adminClient,
+            "Grace",
+            "Hopper",
+            "EMP-USER-301",
+            "grace.session@example.com");
+        HttpResponseMessage createdResponse = await adminClient.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = employee.Id,
+                Username = "session.user",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        UserResponse? created = await createdResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(created);
+        HttpResponseMessage loginResponse = await LoginAsync(
+            adminClient,
+            "session.user",
+            "Segura1!",
+            "10.30.0.1");
+        LoginPayload? login = await loginResponse.Content.ReadFromJsonAsync<LoginPayload>();
+        Assert.NotNull(login);
+        using HttpClient operatorClient = factory.CreateClient();
+        operatorClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+        HttpResponseMessage meBefore =
+            await operatorClient.GetAsync(new Uri("/api/auth/me", UriKind.Relative));
+
+        // Act
+        HttpResponseMessage deactivateResponse = await adminClient.PatchAsJsonAsync(
+            $"/api/users/{created.Id}/status",
+            new { IsActive = false });
+        HttpResponseMessage meAfterDeactivate =
+            await operatorClient.GetAsync(new Uri("/api/auth/me", UriKind.Relative));
+        HttpResponseMessage loginAfterDeactivate = await LoginAsync(
+            adminClient,
+            "session.user",
+            "Segura1!",
+            "10.30.0.2");
+        HttpResponseMessage reactivateResponse = await adminClient.PatchAsJsonAsync(
+            $"/api/users/{created.Id}/status",
+            new { IsActive = true });
+        HttpResponseMessage reloginResponse = await LoginAsync(
+            adminClient,
+            "session.user",
+            "Segura1!",
+            "10.30.0.3");
+        LoginPayload? relogin = await reloginResponse.Content.ReadFromJsonAsync<LoginPayload>();
+        Assert.NotNull(relogin);
+        operatorClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", relogin.Token);
+        HttpResponseMessage deleteResponse = await adminClient.DeleteAsync(
+            new Uri($"/api/users/{created.Id}", UriKind.Relative));
+        HttpResponseMessage meAfterRemoval =
+            await operatorClient.GetAsync(new Uri("/api/auth/me", UriKind.Relative));
+        HttpResponseMessage loginAfterRemoval = await LoginAsync(
+            adminClient,
+            "session.user",
+            "Segura1!",
+            "10.30.0.4");
+        UserResponse[] usersAfter = await GetUsersAsync(adminClient);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, meBefore.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, deactivateResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, meAfterDeactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginAfterDeactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, reactivateResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, reloginResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, meAfterRemoval.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginAfterRemoval.StatusCode);
+        Assert.DoesNotContain(usersAfter, user => user.Id == created.Id);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
-            HttpClient client,
-            string username,
-            string password,
-            string ipAddress)
+                HttpClient client,
+                string username,
+                string password,
+                string ipAddress)
     {
         using HttpRequestMessage request = new(
             HttpMethod.Post,
