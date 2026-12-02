@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using AetheriaPark.API.Common;
@@ -123,7 +124,27 @@ _ = builder.Services
                 if (user is null)
                 {
                     context.Fail("Login account is inactive or no longer exists.");
+                    return;
                 }
+
+                if (context.Principal?.Identity is not ClaimsIdentity identity)
+                {
+                    context.Fail("Token principal is not a claims identity.");
+                    return;
+                }
+
+                foreach (Claim claim in identity.FindAll("role").ToList())
+                {
+                    identity.RemoveClaim(claim);
+                }
+
+                foreach (Claim claim in identity.FindAll("name").ToList())
+                {
+                    identity.RemoveClaim(claim);
+                }
+
+                identity.AddClaim(new Claim("role", user.Role.ToString()));
+                identity.AddClaim(new Claim("name", user.EmployeeName));
             },
         };
     });

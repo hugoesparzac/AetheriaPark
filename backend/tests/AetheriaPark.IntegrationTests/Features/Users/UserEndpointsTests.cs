@@ -550,11 +550,84 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.DoesNotContain(usersAfter, user => user.Id == created.Id);
     }
 
+    [Fact]
+    public async Task UserEndpoints_EmployeeRoleChange_AppliesImmediatelyToExistingTokens()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient adminClient = factory.CreateClient();
+        await AuthenticateAsAdminAsync(adminClient);
+        EmployeeResponse employee = await CreateRideOperatorAsync(
+            adminClient,
+            "Grace",
+            "Hopper",
+            "EMP-USER-401",
+            "grace.role@example.com");
+        HttpResponseMessage createdResponse = await adminClient.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = employee.Id,
+                Username = "role.user",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        UserResponse? created = await createdResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(created);
+        HttpResponseMessage loginResponse = await LoginAsync(
+            adminClient,
+            "role.user",
+            "Segura1!",
+            "10.40.0.1");
+        LoginPayload? login = await loginResponse.Content.ReadFromJsonAsync<LoginPayload>();
+        Assert.NotNull(login);
+        using HttpClient operatorClient = factory.CreateClient();
+        operatorClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+        HttpResponseMessage beforeRoleChange = await operatorClient.GetAsync(
+            new Uri("/api/users", UriKind.Relative));
+
+        // Act
+        HttpResponseMessage updateEmployeeResponse = await adminClient.PutAsJsonAsync(
+            $"/api/employees/{employee.Id}",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-USER-401",
+                Email = "grace.role@example.com",
+                Phone = (string?)null,
+                Role = "Admin",
+                RideIds = Array.Empty<Guid>(),
+            });
+        HttpResponseMessage afterRoleChange = await operatorClient.GetAsync(
+            new Uri("/api/users", UriKind.Relative));
+        HttpResponseMessage profileResponse = await operatorClient.GetAsync(
+            new Uri("/api/auth/me", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, beforeRoleChange.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, updateEmployeeResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, afterRoleChange.StatusCode);
+        UserResponse[]? users =
+            await afterRoleChange.Content.ReadFromJsonAsync<UserResponse[]>();
+        Assert.NotNull(users);
+        UserResponse listed = Assert.Single(users, user => user.Id == created.Id);
+        Assert.Equal("Admin", listed.Role);
+        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
+        CurrentUserPayload? profile =
+            await profileResponse.Content.ReadFromJsonAsync<CurrentUserPayload>();
+        Assert.NotNull(profile);
+        Assert.Equal("Grace Hopper", profile.EmployeeName);
+        Assert.Equal("Admin", profile.Role);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
-                HttpClient client,
-                string username,
-                string password,
-                string ipAddress)
+                    HttpClient client,
+                    string username,
+                    string password,
+                    string ipAddress)
     {
         using HttpRequestMessage request = new(
             HttpMethod.Post,
@@ -615,4 +688,6 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     }
 
     private sealed record LoginPayload(string Token, string EmployeeName, string Role);
+
+    private sealed record CurrentUserPayload(string EmployeeName, string Role);
 }
