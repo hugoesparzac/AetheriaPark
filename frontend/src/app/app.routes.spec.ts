@@ -3,7 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, vi } from 'vitest';
 import { routes } from './app.routes';
+import { adminGuard } from './core/auth/admin.guard';
 import { AuthService } from './core/auth/auth.service';
+import { UserDirectory } from './features/users/user-directory';
 
 describe('portal routes', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -37,6 +39,18 @@ describe('portal routes', () => {
     // Assert
     expect(deniedPath).toBe('/portal/overview');
     expect(allowedPath).toBe('/portal/rides');
+  });
+
+  it('appRoutes_usersPath_UsesUserDirectory_BehindAdminGuard', () => {
+    // Arrange
+    const portalRoute = routes.find((route) => route.path === 'portal');
+
+    // Act
+    const usersRoute = portalRoute?.children?.find((route) => route.path === 'users');
+
+    // Assert
+    expect(usersRoute?.component).toBe(UserDirectory);
+    expect(usersRoute?.canActivate).toContain(adminGuard);
   });
 
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {
