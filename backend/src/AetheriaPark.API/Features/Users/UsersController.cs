@@ -10,7 +10,8 @@ namespace AetheriaPark.API.Features.Users;
 [Authorize(Roles = "Admin")]
 public sealed class UsersController(
     UserService userService,
-    UserCreateRequestValidator userCreateRequestValidator) : ControllerBase
+    UserCreateRequestValidator userCreateRequestValidator,
+    UserUpdateRequestValidator userUpdateRequestValidator) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<UserResponse[]>(StatusCodes.Status200OK)]
@@ -83,6 +84,123 @@ public sealed class UsersController(
             });
         }
     }
+
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UserResponse>> UpdateUser(
+        Guid id,
+        [FromBody] UserUpdateRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await userUpdateRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            UserResponse response = await userService.UpdateAsync(
+                id,
+                GetActorUserId(),
+                request,
+                cancellationToken);
+            return Ok(response);
+        }
+        catch (UserNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Cuenta no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (UserUsernameConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Usuario duplicado",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (UserSelfDeactivationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Operación no permitida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+    }
+
+    [HttpPatch("{id:guid}/status")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UserResponse>> UpdateUserStatus(
+        Guid id,
+        [FromBody] UserStatusRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            UserResponse response = await userService.UpdateStatusAsync(
+                id,
+                GetActorUserId(),
+                request.IsActive,
+                cancellationToken);
+            return Ok(response);
+        }
+        catch (UserNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Cuenta no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (UserSelfDeactivationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Operación no permitida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+    }
+
+    private Guid? GetActorUserId() =>
+        Guid.TryParse(User.FindFirst("userId")?.Value, out Guid userId)
+            ? userId
+            : null;
 
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)

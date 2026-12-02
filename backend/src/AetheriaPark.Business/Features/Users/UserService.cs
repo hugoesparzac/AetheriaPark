@@ -86,6 +86,26 @@ public sealed class UserService(
         return ToResponse(user, user.Employee);
     }
 
+    public async Task<UserResponse> UpdateStatusAsync(
+        Guid userId,
+        Guid? actorUserId,
+        bool isActive,
+        CancellationToken cancellationToken)
+    {
+        User user = await userRepository.FindByIdWithEmployeeAsync(userId, cancellationToken)
+            ?? throw new UserNotFoundException("La cuenta de acceso no existe.");
+        if (actorUserId == user.Id && !isActive)
+        {
+            throw new UserSelfDeactivationException(
+                "No puedes desactivar tu propia cuenta de acceso.");
+        }
+
+        user.IsActive = isActive;
+        await userRepository.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(user, user.Employee);
+    }
+
     public async Task DeleteAsync(
         Guid userId,
         Guid? actorUserId,

@@ -269,6 +269,149 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                 }));
     }
 
+    [Fact]
+    public async Task UserEndpoints_UpdateCredentialsAndStatus_ReflectImmediately_AndKeepEmployeeFixed()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        EmployeeResponse firstEmployee = await CreateRideOperatorAsync(
+            client,
+            "Grace",
+            "Hopper",
+            "EMP-USER-201",
+            "grace.update@example.com");
+        EmployeeResponse secondEmployee = await CreateRideOperatorAsync(
+            client,
+            "Alan",
+            "Turing",
+            "EMP-USER-202",
+            "alan.update@example.com");
+        HttpResponseMessage createdResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = firstEmployee.Id,
+                Username = "grace.admin",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        UserResponse? created = await createdResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage keepPasswordResponse = await client.PutAsJsonAsync(
+            $"/api/users/{created.Id}",
+            new
+            {
+                EmployeeId = secondEmployee.Id,
+                Username = "  grace.updated  ",
+                Password = (string?)null,
+                IsActive = true,
+            });
+        UserResponse? kept = await keepPasswordResponse.Content.ReadFromJsonAsync<UserResponse>();
+        HttpResponseMessage oldPasswordLoginResponse = await LoginAsync(
+            client,
+            "  GRACE.UPDATED  ",
+            "Segura1!",
+            "10.10.0.1");
+        HttpResponseMessage replacePasswordResponse = await client.PutAsJsonAsync(
+            $"/api/users/{created.Id}",
+            new
+            {
+                Username = "grace.updated",
+                Password = "NuevaSegura1!",
+                IsActive = true,
+            });
+        UserResponse? replaced =
+            await replacePasswordResponse.Content.ReadFromJsonAsync<UserResponse>();
+        HttpResponseMessage oldPasswordAfterReplaceResponse = await LoginAsync(
+            client,
+            "grace.updated",
+            "Segura1!",
+            "10.10.0.2");
+        HttpResponseMessage newPasswordResponse = await LoginAsync(
+            client,
+            "grace.updated",
+            "NuevaSegura1!",
+            "10.10.0.3");
+        HttpResponseMessage deactivateResponse = await client.PatchAsJsonAsync(
+            $"/api/users/{created.Id}/status",
+            new { IsActive = false });
+        UserResponse? deactivated =
+            await deactivateResponse.Content.ReadFromJsonAsync<UserResponse>();
+        UserResponse[] usersAfterDeactivate = await GetUsersAsync(client);
+        HttpResponseMessage deactivatedLoginResponse = await LoginAsync(
+            client,
+            "grace.updated",
+            "NuevaSegura1!",
+            "10.10.0.4");
+        HttpResponseMessage reactivateResponse = await client.PatchAsJsonAsync(
+            $"/api/users/{created.Id}/status",
+            new { IsActive = true });
+        UserResponse? reactivated =
+            await reactivateResponse.Content.ReadFromJsonAsync<UserResponse>();
+        UserResponse[] usersAfterReactivate = await GetUsersAsync(client);
+        HttpResponseMessage reactivatedLoginResponse = await LoginAsync(
+            client,
+            "grace.updated",
+            "NuevaSegura1!",
+            "10.10.0.5");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, keepPasswordResponse.StatusCode);
+        Assert.NotNull(kept);
+        Assert.Equal(firstEmployee.Id, kept.EmployeeId);
+        Assert.Equal("Grace Hopper", kept.EmployeeName);
+        Assert.Equal("RideOperator", kept.Role);
+        Assert.Equal("grace.updated", kept.Username);
+        Assert.True(kept.IsActive);
+        Assert.Equal(HttpStatusCode.OK, oldPasswordLoginResponse.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, replacePasswordResponse.StatusCode);
+        Assert.NotNull(replaced);
+        Assert.Equal(firstEmployee.Id, replaced.EmployeeId);
+        Assert.Equal("grace.updated", replaced.Username);
+        Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordAfterReplaceResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, newPasswordResponse.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, deactivateResponse.StatusCode);
+        Assert.NotNull(deactivated);
+        Assert.False(deactivated.IsActive);
+        UserResponse listedAfterDeactivate = Assert.Single(
+            usersAfterDeactivate,
+            user => user.Id == created.Id);
+        Assert.False(listedAfterDeactivate.IsActive);
+        Assert.Equal(HttpStatusCode.Unauthorized, deactivatedLoginResponse.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, reactivateResponse.StatusCode);
+        Assert.NotNull(reactivated);
+        Assert.True(reactivated.IsActive);
+        UserResponse listedAfterReactivate = Assert.Single(
+            usersAfterReactivate,
+            user => user.Id == created.Id);
+        Assert.True(listedAfterReactivate.IsActive);
+        Assert.Equal(HttpStatusCode.OK, reactivatedLoginResponse.StatusCode);
+    }
+
+    private static async Task<HttpResponseMessage> LoginAsync(
+        HttpClient client,
+        string username,
+        string password,
+        string ipAddress)
+    {
+        using HttpRequestMessage request = new(
+            HttpMethod.Post,
+            new Uri("/api/auth/login", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new { Username = username, Password = password }),
+        };
+        _ = request.Headers.TryAddWithoutValidation("X-Test-Remote-IP", ipAddress);
+        return await client.SendAsync(request);
+    }
+
     private static async Task<UserResponse[]> GetUsersAsync(HttpClient client)
     {
         HttpResponseMessage response = await client.GetAsync(
