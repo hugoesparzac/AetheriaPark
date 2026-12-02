@@ -177,6 +177,17 @@
                 >
                   Editar
                 </button>
+                <button
+                  type="button"
+                  data-testid="toggle-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="
+                    (user.isActive ? 'Desactivar ' : 'Activar ') + user.employeeName
+                  "
+                  (click)="toggleStatus(user)"
+                >
+                  {{ user.isActive ? 'Desactivar' : 'Activar' }}
+                </button>
               </td>
             </tr>
           } @empty {

@@ -66,6 +66,27 @@ export class UserDirectory {
     });
   }
 
+  protected toggleStatus(user: User): void {
+    if (this.busy()) {
+      return;
+    }
+
+    this.busy.set(true);
+    this.errorMessage.set(null);
+    this.userService.updateStatus(user.id, !user.isActive).subscribe({
+      next: (updated) => {
+        this.busy.set(false);
+        this.users.update((users) =>
+          users.map((candidate) => (candidate.id === updated.id ? updated : candidate))
+        );
+      },
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.errorMessage.set(userErrorMessage(error));
+      },
+    });
+  }
+
   protected cancelEdit(): void {
     this.errorMessage.set(null);
     this.setEditingMode(false);

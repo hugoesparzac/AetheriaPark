@@ -42,4 +42,8 @@ export class UserService {
   update(id: string, input: UserUpdateInput): Observable<User> {
     return this.http.put<User>(`/api/users/${id}`, input);
   }
+
+  updateStatus(id: string, isActive: boolean): Observable<User> {
+    return this.http.patch<User>(`/api/users/${id}/status`, { isActive });
+  }
 }

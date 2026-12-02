@@ -332,6 +332,114 @@ describe('UserDirectory', () => {
     expect(row.textContent).toContain('grace.updated');
     httpMock.verify();
   });
+
+  it('userDirectory_togglesStatus_AndShowsSpanishServerError', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const toggleButton = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    toggleButton.click();
+    await fixture.whenStable();
+    const failedRequest = httpMock.expectOne({
+      method: 'PATCH',
+      url: '/api/users/user-2/status',
+    });
+    const failedPayload = failedRequest.request.body as { isActive: boolean };
+    failedRequest.flush(
+      { detail: 'No puedes desactivar tu propia cuenta de acceso.' },
+      { status: 409, statusText: 'Conflict' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const errorAlert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    const activeRowAfterError = fixture.nativeElement.querySelector(
+      '[data-testid="user-row"]'
+    ) as HTMLElement;
+    const activeTextAfterError = activeRowAfterError.textContent as string;
+
+    toggleButton.click();
+    await fixture.whenStable();
+    const deactivateRequest = httpMock.expectOne({
+      method: 'PATCH',
+      url: '/api/users/user-2/status',
+    });
+    const deactivatePayload = deactivateRequest.request.body as { isActive: boolean };
+    deactivateRequest.flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.op',
+      isActive: false,
+      lastLoginAt: null,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const inactiveRow = fixture.nativeElement.querySelector(
+      '[data-testid="user-row"]'
+    ) as HTMLElement;
+    const activatedButton = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-user"]'
+    ) as HTMLButtonElement;
+    const inactiveText = inactiveRow.textContent as string;
+    const inactiveButtonText = activatedButton.textContent as string;
+
+    activatedButton.click();
+    await fixture.whenStable();
+    const activateRequest = httpMock.expectOne({
+      method: 'PATCH',
+      url: '/api/users/user-2/status',
+    });
+    const activatePayload = activateRequest.request.body as { isActive: boolean };
+    activateRequest.flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.op',
+      isActive: true,
+      lastLoginAt: null,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const activeRow = fixture.nativeElement.querySelector(
+      '[data-testid="user-row"]'
+    ) as HTMLElement;
+
+    // Assert
+    expect(failedPayload).toEqual({ isActive: false });
+    expect(errorAlert.textContent).toContain('No puedes desactivar tu propia cuenta de acceso.');
+    expect(activeTextAfterError).toContain('Activa');
+    expect(deactivatePayload).toEqual({ isActive: false });
+    expect(inactiveText).toContain('Inactiva');
+    expect(inactiveButtonText).toContain('Activar');
+    expect(activatePayload).toEqual({ isActive: true });
+    expect(activeRow.textContent).toContain('Activa');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
