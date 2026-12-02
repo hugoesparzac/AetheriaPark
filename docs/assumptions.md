@@ -13,6 +13,11 @@ This document records the functional, security, data modeling, and reporting ass
     - Ride names are stored trimmed and are unique ignoring case among active (non-deleted) rides, enforced by business validation and a partial unique index on `LOWER(name)`.
     - Each `Ride` can have one or more `RideOperator` employees assigned to it, and each `RideOperator` can be assigned to one or more rides (or temporarily zero rides before initial assignment). `Admin` employees cannot be assigned to rides.
     - A `RideOperator` can view and edit **only** the rides assigned to them, configure their schedules/capacities, sell tickets for them, and validate visitor check-in on them.
+- **Staff Management & Lifecycle:**
+    - `Admin` employees register, edit, and remove employees. Text fields are stored trimmed and `email` is normalized to lowercase; active `document_number` and `email` are unique ignoring case.
+    - `Admin` employees cannot hold ride assignments; switching a `RideOperator` to `Admin` clears their active assignments.
+    - An `Admin` cannot remove their own employee record or change their own role from `Admin` to `RideOperator`.
+    - Removing an employee soft-deletes active `employee_rides` rows and the linked `users` account, allowing the document number and email to be reused. Removing a ride clears its active operator assignments.
 - **Operating Schedules, Fixed-Duration Slots & Capacity:** A ride can have one or more operating time blocks (e.g., `10:00–14:00` and `17:00–20:00`):
     - `day_of_week` is optional (`0` = Sunday through `6` = Saturday). A `NULL` value means the schedule applies every day.
     - Schedules do not cross midnight (`end_time > start_time`), and overlapping schedules for the same ride and day (including daily `NULL` schedules) are rejected by business validation.
@@ -35,7 +40,7 @@ This document records the functional, security, data modeling, and reporting ass
 - **Internal Staff Only:** No public self-registration exists. Administrative employees (`Admin`) create `Employee` records and provision their `User` credentials.
 - **Initial Bootstrap Account:** At least one initial `Admin` employee and linked `User` account are provisioned via an idempotent database seeder on first startup (credentials injected via environment variables / user secrets, never hardcoded).
 - **Single Source of Truth for Roles:** The employee's role (`Admin` or `RideOperator`) lives on `employees.role` rather than being duplicated on `users`. JWT role claims are issued from `employees.role` during login, preventing role drift between the two tables.
-- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`. Deactivating a `User` (`is_active = false`) blocks login immediately without deleting historical sales or check-ins linked to the employee.
+- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`. Deactivating a `User` (`is_active = false`) blocks login immediately without deleting historical sales or check-ins linked to the employee. Removing an employee soft-deletes the linked `User` account.
 - **Password Security:** Passwords are stored exclusively as salted hashes (`BCrypt`) and never returned in DTOs or logs.
 
 ---
