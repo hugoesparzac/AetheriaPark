@@ -22,6 +22,14 @@ public sealed class UserRepository(AetheriaParkDbContext dbContext) : IUserRepos
             .Include(user => user.Employee)
             .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
 
+    public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
+        dbContext.Users
+            .AsNoTracking()
+            .Include(user => user.Employee)
+            .OrderBy(user => user.Employee.LastName)
+            .ThenBy(user => user.Employee.FirstName)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> ExistsByUsernameAsync(
         string username,
         Guid? excludeUserId,

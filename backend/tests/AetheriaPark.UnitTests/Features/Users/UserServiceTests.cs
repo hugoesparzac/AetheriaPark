@@ -334,6 +334,9 @@ public sealed class UserServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult(Users.SingleOrDefault(user => user.Id == userId));
 
+        public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Users.ToList());
+
         public Task<bool> ExistsByUsernameAsync(
             string username,
             Guid? excludeUserId,

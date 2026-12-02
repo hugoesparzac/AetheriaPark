@@ -44,6 +44,14 @@ public sealed class UserService(
         return ToResponse(user, employee);
     }
 
+    public async Task<List<UserResponse>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        List<User> users = await userRepository.GetAllAsync(cancellationToken);
+        return users
+            .Select(user => ToResponse(user, user.Employee))
+            .ToList();
+    }
+
     public async Task<UserResponse> UpdateAsync(
         Guid userId,
         Guid? actorUserId,

@@ -85,6 +85,9 @@ public sealed class SessionValidatorTests
             CancellationToken cancellationToken) =>
             Task.FromResult(user);
 
+        public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new List<User>());
+
         public Task<bool> ExistsByUsernameAsync(
             string username,
             Guid? excludeUserId,
