@@ -119,6 +119,73 @@ public sealed class UserServiceTests
         Assert.Equal(0, userRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UserService_UpdateAsync_KeepsPasswordWhenBlank()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        string originalHash = BCrypt.Net.BCrypt.HashPassword("Original1!");
+        User existing = CreateUser(employee.Id, "grace.hopper", originalHash, employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "  grace.updated  ",
+            Password: null,
+            IsActive: true);
+
+        // Act
+        UserResponse response = await service.UpdateAsync(
+            existing.Id,
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal("grace.updated", response.Username);
+        Assert.Equal("Grace Hopper", response.EmployeeName);
+        Assert.Equal("RideOperator", response.Role);
+        Assert.True(response.IsActive);
+        Assert.Equal("grace.updated", existing.Username);
+        Assert.Equal(originalHash, existing.PasswordHash);
+        Assert.True(BCrypt.Net.BCrypt.Verify("Original1!", existing.PasswordHash));
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_UpdateAsync_HashesReplacementPassword()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        string originalHash = BCrypt.Net.BCrypt.HashPassword("Original1!");
+        User existing = CreateUser(employee.Id, "grace.hopper", originalHash, employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "grace.hopper",
+            Password: "NuevaSegura1!",
+            IsActive: true);
+
+        // Act
+        UserResponse response = await service.UpdateAsync(
+            existing.Id,
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal("grace.hopper", response.Username);
+        Assert.NotEqual(originalHash, existing.PasswordHash);
+        Assert.True(BCrypt.Net.BCrypt.Verify("NuevaSegura1!", existing.PasswordHash));
+        Assert.False(BCrypt.Net.BCrypt.Verify("Original1!", existing.PasswordHash));
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
     private static Employee CreateEmployee(EmployeeRole role) =>
         new()
         {
@@ -130,14 +197,19 @@ public sealed class UserServiceTests
             Role = role,
         };
 
-    private static User CreateUser(Guid employeeId, string username) =>
+    private static User CreateUser(
+        Guid employeeId,
+        string username,
+        string passwordHash = "hash",
+        Employee? employee = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
             EmployeeId = employeeId,
             Username = username,
-            PasswordHash = "hash",
+            PasswordHash = passwordHash,
             IsActive = true,
+            Employee = employee ?? CreateEmployee(EmployeeRole.RideOperator),
         };
 
     private sealed class FakeUserRepository : IUserRepository
@@ -152,6 +224,11 @@ public sealed class UserServiceTests
             Task.FromResult(
                 Users.SingleOrDefault(user =>
                     string.Equals(user.Username, username, StringComparison.OrdinalIgnoreCase)));
+
+        public Task<User?> FindByIdWithEmployeeAsync(
+            Guid userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Users.SingleOrDefault(user => user.Id == userId));
 
         public Task<bool> ExistsByUsernameAsync(
             string username,

@@ -15,6 +15,13 @@ public sealed class UserRepository(AetheriaParkDbContext dbContext) : IUserRepos
                 cancellationToken);
     }
 
+    public Task<User?> FindByIdWithEmployeeAsync(
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        dbContext.Users
+            .Include(user => user.Employee)
+            .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
+
     public Task<bool> ExistsByUsernameAsync(
         string username,
         Guid? excludeUserId,
