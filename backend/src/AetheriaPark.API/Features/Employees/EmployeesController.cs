@@ -187,6 +187,15 @@ public sealed class EmployeesController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (EmployeeConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
         catch (EmployeeNotFoundException exception)
         {
             return NotFound(new ProblemDetails
@@ -219,6 +228,15 @@ public sealed class EmployeesController(
             return Conflict(new ProblemDetails
             {
                 Title = "Operación no permitida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (EmployeeConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
                 Detail = exception.Message,
                 Status = StatusCodes.Status409Conflict,
             });

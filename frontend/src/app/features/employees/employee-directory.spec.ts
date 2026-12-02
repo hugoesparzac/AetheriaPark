@@ -472,7 +472,250 @@ describe('EmployeeDirectory', () => {
     httpMock.expectNone('/api/employees');
     httpMock.verify();
   });
+
+  it('employeeDirectory_showsDuplicateConflictMessage', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidEmployeeForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'POST', url: '/api/employees' })
+      .flush(
+        { detail: 'Ya existe un empleado con ese correo electrónico.' },
+        { status: 409, statusText: 'Conflict' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Ya existe un empleado con ese correo electrónico.');
+    httpMock.expectNone('/api/employees');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_showsBackendValidationErrors', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidEmployeeForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/employees' }).flush(
+      {
+        title: 'Datos inválidos',
+        errors: { Email: ['El correo electrónico no es válido.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('El correo electrónico no es válido.');
+    httpMock.expectNone('/api/employees');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_skipsDelete_whenConfirmationIsCancelled', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'RideOperator',
+        assignedRides: [],
+      },
+    ]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-employee"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar al empleado "Grace Hopper"?');
+    httpMock.expectNone({ method: 'DELETE', url: '/api/employees/employee-1' });
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="employee-row"]');
+    expect(rows.length).toBe(1);
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_showsLoadingStateBeforeRequestsResolve', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    const loadingText = fixture.nativeElement.textContent as string;
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const loadedText = fixture.nativeElement.textContent as string;
+
+    // Assert
+    expect(loadingText).toContain('Cargando empleados…');
+    expect(loadingText).toContain('Cargando atracciones…');
+    expect(loadedText).not.toContain('Cargando empleados…');
+    expect(loadedText).toContain('No hay empleados registrados.');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_submitsOnceWhileSaving', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidEmployeeForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const savingText = fixture.nativeElement.textContent as string;
+    const createRequest = httpMock.expectOne({ method: 'POST', url: '/api/employees' });
+    createRequest.flush({
+      id: 'employee-1',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: null,
+      role: 'RideOperator',
+      assignedRides: [],
+    });
+    httpMock.expectOne('/api/employees').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(savingText).toContain('Guardando…');
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_clearsEditStateAndReloadsWhenUpdateReturns404', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/employees').flush([
+      {
+        id: 'employee-1',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'EMP-001',
+        email: 'grace@example.com',
+        phone: '555-0100',
+        role: 'RideOperator',
+        assignedRides: [],
+      },
+    ]);
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-employee"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'PUT', url: '/api/employees/employee-1' })
+      .flush({ detail: 'El empleado no existe.' }, { status: 404, statusText: 'Not Found' });
+    httpMock.expectOne('/api/employees').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('El empleado no existe.');
+    const title = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    expect(title.textContent).toContain('Registrar empleado');
+    const firstNameInput = fixture.nativeElement.querySelector(
+      '#employee-first-name'
+    ) as HTMLInputElement;
+    expect(firstNameInput.value).toBe('');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="employee-row"]');
+    expect(rows.length).toBe(0);
+    httpMock.verify();
+  });
 });
+
+function fillValidEmployeeForm(root: HTMLElement): void {
+  setInputValue(root, '#employee-first-name', 'Grace');
+  setInputValue(root, '#employee-last-name', 'Hopper');
+  setInputValue(root, '#employee-document', 'EMP-001');
+  setInputValue(root, '#employee-email', 'grace@example.com');
+}
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
   const input = root.querySelector(selector) as HTMLInputElement;

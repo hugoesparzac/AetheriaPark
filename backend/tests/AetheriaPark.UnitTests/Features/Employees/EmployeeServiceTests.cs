@@ -484,6 +484,110 @@ public sealed class EmployeeServiceTests
         Assert.Equal(1, repository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task CreateAsync_DeduplicatesRepeatedRideAssignments()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new();
+        FakeRideRepository rideRepository = new();
+        Ride ride = CreateRide("Carrusel");
+        rideRepository.Rides.Add(ride);
+        EmployeeService service = new(employeeRepository, rideRepository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-DEDUP",
+            Email: "dedup@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: [ride.Id, ride.Id]);
+
+        // Act
+        EmployeeResponse created = await service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        EmployeeRide assignment = Assert.Single(employeeRepository.AddedAssignments);
+        Assert.Equal(ride.Id, assignment.RideId);
+        EmployeeRideResponse responseRide = Assert.Single(created.AssignedRides);
+        Assert.Equal(ride.Id, responseRide.RideId);
+    }
+
+    [Fact]
+    public async Task EmployeeService_TranslatesConcurrencyConflict()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new()
+        {
+            ThrowConcurrencyConflictOnSave = true,
+        };
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-CONCURRENCY",
+            Email = "concurrency@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        employeeRepository.Employees.Add(employee);
+        EmployeeService service = new(employeeRepository, new FakeRideRepository());
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-CONCURRENCY",
+            Email: "concurrency@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: []);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            employee.Id,
+            null,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        EmployeeConcurrencyConflictException exception =
+            await Assert.ThrowsAsync<EmployeeConcurrencyConflictException>(act);
+        Assert.Equal(
+            "El empleado fue modificado por otro usuario. Recarga e intenta nuevamente.",
+            exception.Message);
+        _ = Assert.IsType<EmployeeUpdateConflictException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task EmployeeService_TranslatesRideUniqueViolation()
+    {
+        // Arrange
+        FakeEmployeeRepository employeeRepository = new()
+        {
+            ThrowRideUniqueViolationOnSave = true,
+        };
+        FakeRideRepository rideRepository = new();
+        Ride ride = CreateRide("Carrusel");
+        rideRepository.Rides.Add(ride);
+        EmployeeService service = new(employeeRepository, rideRepository);
+        EmployeeRequest request = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "DOC-RIDE-UNIQUE",
+            Email: "ride.unique@example.com",
+            Phone: null,
+            Role: "RideOperator",
+            RideIds: [ride.Id]);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        EmployeeRideAssignmentException exception =
+            await Assert.ThrowsAsync<EmployeeRideAssignmentException>(act);
+        Assert.Equal("La asignación de atracción ya existe.", exception.Message);
+        _ = Assert.IsType<EmployeeRideUniqueViolationException>(exception.InnerException);
+    }
+
     private static EmployeeService CreateService(FakeEmployeeRepository employeeRepository) =>
         new(employeeRepository, new FakeRideRepository());
 
@@ -514,6 +618,10 @@ public sealed class EmployeeServiceTests
 
         public EmployeeUniqueField? ThrowUniqueViolationOnSave { get; init; }
 
+        public bool ThrowConcurrencyConflictOnSave { get; init; }
+
+        public bool ThrowRideUniqueViolationOnSave { get; init; }
+
         public List<string> ExistingDocumentNumbers { get; } = [];
 
         public List<string> ExistingEmails { get; } = [];
@@ -525,6 +633,11 @@ public sealed class EmployeeServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult(
                 Employees.SingleOrDefault(employee => employee.Id == employeeId));
+
+        public Task<Employee?> FindByIdWithRidesAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            FindByIdAsync(employeeId, cancellationToken);
 
         public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Employees.ToList());
@@ -586,6 +699,16 @@ public sealed class EmployeeServiceTests
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
             SaveChangesCount++;
+            if (ThrowConcurrencyConflictOnSave)
+            {
+                throw new EmployeeUpdateConflictException("Conflicto de actualización.");
+            }
+
+            if (ThrowRideUniqueViolationOnSave)
+            {
+                throw new EmployeeRideUniqueViolationException("Asignación duplicada.");
+            }
+
             if (ThrowUniqueViolationOnSave is EmployeeUniqueField field)
             {
                 throw new EmployeeIdentifierUniqueViolationException(

@@ -63,15 +63,13 @@ public sealed class EmployeeService(
         Guid employeeId,
         CancellationToken cancellationToken)
     {
-        Employee employee = await employeeRepository.FindByIdAsync(employeeId, cancellationToken)
+        Employee employee = await employeeRepository.FindByIdWithRidesAsync(
+            employeeId,
+            cancellationToken)
             ?? throw new EmployeeNotFoundException("El empleado no existe.");
-        List<EmployeeRide> assignments =
-            await employeeRepository.GetActiveRideAssignmentsAsync(
-                employeeId,
-                cancellationToken);
         return ToResponse(
             employee,
-            assignments.Select(assignment => assignment.Ride).ToArray());
+            employee.RideAssignments.Select(assignment => assignment.Ride).ToArray());
     }
 
     public async Task<EmployeeResponse> UpdateAsync(
@@ -178,6 +176,18 @@ public sealed class EmployeeService(
         {
             await employeeRepository.SaveChangesAsync(cancellationToken);
         }
+        catch (EmployeeUpdateConflictException exception)
+        {
+            throw new EmployeeConcurrencyConflictException(
+                "El empleado fue modificado por otro usuario. Recarga e intenta nuevamente.",
+                exception);
+        }
+        catch (EmployeeRideUniqueViolationException exception)
+        {
+            throw new EmployeeRideAssignmentException(
+                "La asignación de atracción ya existe.",
+                exception);
+        }
         catch (EmployeeIdentifierUniqueViolationException exception)
         {
             if (exception.Field == EmployeeUniqueField.Email)
@@ -205,7 +215,7 @@ public sealed class EmployeeService(
         }
 
         List<Ride> rides = [];
-        foreach (Guid rideId in rideIds ?? [])
+        foreach (Guid rideId in (rideIds ?? []).Distinct())
         {
             Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
                 ?? throw new EmployeeRideAssignmentException(

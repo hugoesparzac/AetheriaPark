@@ -12,6 +12,17 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
             employee => employee.Id == employeeId,
             cancellationToken);
 
+    public Task<Employee?> FindByIdWithRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.Employees
+            .AsNoTracking()
+            .Include(employee => employee.RideAssignments)
+            .ThenInclude(assignment => assignment.Ride)
+            .SingleOrDefaultAsync(
+                employee => employee.Id == employeeId,
+                cancellationToken);
+
     public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
         dbContext.Employees
             .AsNoTracking()
@@ -25,7 +36,6 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
         Guid employeeId,
         CancellationToken cancellationToken) =>
         dbContext.EmployeeRides
-            .Include(assignment => assignment.Ride)
             .Where(assignment => assignment.EmployeeId == employeeId)
             .ToListAsync(cancellationToken);
 
@@ -91,6 +101,12 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
         {
             _ = await dbContext.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new EmployeeUpdateConflictException(
+                "The employee was modified by another user.",
+                exception);
+        }
         catch (DbUpdateException exception)
             when (exception.InnerException is PostgresException
             {
@@ -113,6 +129,17 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
             throw new EmployeeIdentifierUniqueViolationException(
                 EmployeeUniqueField.Email,
                 "An employee with the same email already exists.",
+                exception);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "ux_employee_rides_employee_ride_active",
+            })
+        {
+            throw new EmployeeRideUniqueViolationException(
+                "An active ride assignment already exists for this employee.",
                 exception);
         }
     }

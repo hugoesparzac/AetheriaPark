@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using AetheriaPark.Data.Features.Employees;
 using FluentValidation;
 
@@ -35,7 +36,7 @@ public sealed class EmployeeRequestValidator : AbstractValidator<EmployeeRequest
             .Must(email => email is null || email.Trim().Length <= 255)
             .WithMessage("El correo electrónico es demasiado largo.");
         _ = RuleFor(request => request.Email)
-            .EmailAddress()
+            .Must(IsValidEmail)
             .When(request => !string.IsNullOrWhiteSpace(request.Email))
             .WithMessage("El correo electrónico no es válido.");
 
@@ -46,6 +47,22 @@ public sealed class EmployeeRequestValidator : AbstractValidator<EmployeeRequest
         _ = RuleFor(request => request.Role)
             .Must(IsValidRole)
             .WithMessage("El rol debe ser Admin o RideOperator.");
+    }
+
+    private static bool IsValidEmail(string? email)
+    {
+        if (email is null)
+        {
+            return false;
+        }
+
+        string trimmedEmail = email.Trim();
+        return !trimmedEmail.Any(char.IsWhiteSpace)
+            && !trimmedEmail.EndsWith('.')
+            && MailAddress.TryCreate(trimmedEmail, out MailAddress? address)
+            && string.Equals(address.Address, trimmedEmail, StringComparison.Ordinal)
+            && address.Host.Contains('.', StringComparison.Ordinal)
+            && !address.Host.StartsWith('[');
     }
 
     private static bool IsValidRole(string? role)

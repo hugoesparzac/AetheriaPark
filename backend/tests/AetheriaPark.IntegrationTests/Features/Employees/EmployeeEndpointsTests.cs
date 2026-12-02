@@ -897,6 +897,177 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task EmployeeUpdate_ClearsAssignments_WhenRideWasRemovedConcurrently()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+        EmployeeResponse created = await CreateEmployeeAsync(
+            client,
+            documentNumber: "EMP-CONCURRENT",
+            email: "grace.concurrent@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id]);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = await db.Rides.SingleAsync(candidate => candidate.Id == carousel.Id);
+            ride.DeletedAt = DateTimeOffset.UtcNow;
+            _ = await db.SaveChangesAsync();
+        }
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/employees/{created.Id}",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "EMP-CONCURRENT",
+                Email = "grace.concurrent@example.com",
+                Phone = (string?)null,
+                Role = "RideOperator",
+                RideIds = Array.Empty<Guid>(),
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        EmployeeResponse? updated =
+            await updateResponse.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(updated);
+        Assert.Empty(updated.AssignedRides);
+
+        await using AetheriaParkDbContext assertDb = new(_options);
+        EmployeeRide assignment = await assertDb.EmployeeRides
+            .IgnoreQueryFilters()
+            .SingleAsync(candidate => candidate.EmployeeId == created.Id
+                && candidate.RideId == carousel.Id);
+        Assert.NotNull(assignment.DeletedAt);
+    }
+
+    [Fact]
+    public async Task EmployeesEndpoints_DeduplicatesRepeatedRideAssignments()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        RideResponse carousel = await CreateRideAsync(client, "Carrusel", 80m);
+
+        // Act
+        HttpResponseMessage response = await PostEmployeeAsync(
+            client,
+            documentNumber: "EMP-DEDUP",
+            email: "dedup.employee@example.com",
+            role: "RideOperator",
+            rideIds: [carousel.Id, carousel.Id]);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        EmployeeResponse? created =
+            await response.Content.ReadFromJsonAsync<EmployeeResponse>();
+        Assert.NotNull(created);
+        EmployeeRideResponse assigned = Assert.Single(created.AssignedRides);
+        Assert.Equal(carousel.Id, assigned.RideId);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(
+            1,
+            await db.EmployeeRides.CountAsync(assignment =>
+                assignment.EmployeeId == created.Id));
+    }
+
+    [Fact]
+    public async Task EmployeeRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
+    {
+        // Arrange
+        await using AetheriaParkDbContext firstDb = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-CONCURRENCY",
+            Email = "concurrency.employee@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        _ = firstDb.Employees.Add(employee);
+        _ = await firstDb.SaveChangesAsync();
+        EmployeeRepository firstRepository = new(firstDb);
+        await using AetheriaParkDbContext secondDb = new(_options);
+        EmployeeRepository secondRepository = new(secondDb);
+        Employee first = await firstRepository.FindByIdAsync(
+            employee.Id,
+            CancellationToken.None)
+            ?? throw new InvalidOperationException("Employee was not persisted.");
+        Employee second = await secondRepository.FindByIdAsync(
+            employee.Id,
+            CancellationToken.None)
+            ?? throw new InvalidOperationException("Employee was not persisted.");
+        first.FirstName = "Grace First";
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        second.FirstName = "Grace Second";
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        EmployeeUpdateConflictException exception =
+            await Assert.ThrowsAsync<EmployeeUpdateConflictException>(act);
+        _ = Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task EmployeeRepository_TranslatesRideAssignmentUniqueViolation()
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+        EmployeeRepository repository = new(db);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-ASSIGNMENT-RACE",
+            Email = "assignment.race@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Rides.Add(ride);
+        EmployeeRide firstAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = ride.Id,
+        };
+        await repository.AddRideAssignmentAsync(firstAssignment, CancellationToken.None);
+        await repository.SaveChangesAsync(CancellationToken.None);
+        EmployeeRide duplicateAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            RideId = ride.Id,
+        };
+        await repository.AddRideAssignmentAsync(duplicateAssignment, CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => repository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<EmployeeRideUniqueViolationException>(act);
+    }
+
     private static async Task<EmployeeResponse> CreateEmployeeAsync(
         HttpClient client,
         string documentNumber,

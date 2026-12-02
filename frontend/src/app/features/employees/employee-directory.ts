@@ -25,6 +25,11 @@ export class EmployeeDirectory {
   protected readonly rides = signal<Ride[]>([]);
   protected readonly selectedRideIds = signal<string[]>([]);
   protected readonly editingId = signal<string | null>(null);
+  protected readonly editingName = signal<string | null>(null);
+  protected readonly employeesLoading = signal(true);
+  protected readonly ridesLoading = signal(true);
+  protected readonly busy = signal(false);
+  protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -74,6 +79,7 @@ export class EmployeeDirectory {
 
   protected editEmployee(employee: Employee): void {
     this.editingId.set(employee.id);
+    this.editingName.set(`${employee.firstName} ${employee.lastName}`);
     this.errorMessage.set(null);
     this.form.setValue({
       firstName: employee.firstName,
@@ -87,31 +93,52 @@ export class EmployeeDirectory {
   }
 
   protected cancelEdit(): void {
-    this.editingId.set(null);
     this.errorMessage.set(null);
+    this.clearEditState();
+  }
+
+  private clearEditState(): void {
+    this.editingId.set(null);
+    this.editingName.set(null);
     this.resetForm();
   }
 
   protected deleteEmployee(employee: Employee): void {
+    if (this.busy()) {
+      return;
+    }
+
     if (!window.confirm(`¿Eliminar al empleado "${employee.firstName} ${employee.lastName}"?`)) {
       return;
     }
 
+    this.busy.set(true);
     this.errorMessage.set(null);
     this.employeeService.remove(employee.id).subscribe({
       next: () => {
+        this.busy.set(false);
         if (this.editingId() === employee.id) {
           this.cancelEdit();
         }
 
         this.loadEmployees();
       },
-      error: (error: unknown) => this.errorMessage.set(deleteErrorMessage(error)),
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.errorMessage.set(deleteErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          if (this.editingId() === employee.id) {
+            this.clearEditState();
+          }
+
+          this.loadEmployees();
+        }
+      },
     });
   }
 
   protected submit(): void {
-    if (this.form.invalid) {
+    if (this.busy() || this.form.invalid) {
       this.form.markAllAsTouched();
       return;
     }
@@ -127,6 +154,8 @@ export class EmployeeDirectory {
       rideIds: this.isRideOperator() ? this.selectedRideIds() : [],
     };
 
+    this.busy.set(true);
+    this.saving.set(true);
     this.errorMessage.set(null);
     const editingId = this.editingId();
     const request =
@@ -135,11 +164,20 @@ export class EmployeeDirectory {
         : this.employeeService.update(editingId, input);
     request.subscribe({
       next: () => {
-        this.editingId.set(null);
-        this.resetForm();
+        this.busy.set(false);
+        this.saving.set(false);
+        this.clearEditState();
         this.loadEmployees();
       },
-      error: (error: unknown) => this.errorMessage.set(employeeErrorMessage(error)),
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.saving.set(false);
+        this.errorMessage.set(employeeErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.clearEditState();
+          this.loadEmployees();
+        }
+      },
     });
   }
 
@@ -156,18 +194,30 @@ export class EmployeeDirectory {
   }
 
   private loadEmployees(): void {
+    this.employeesLoading.set(true);
     this.employeeService.list().subscribe({
-      next: (employees) => this.employees.set(employees),
-      error: () =>
-        this.errorMessage.set('No se pudieron cargar los empleados. Intenta nuevamente.'),
+      next: (employees) => {
+        this.employees.set(employees);
+        this.employeesLoading.set(false);
+      },
+      error: () => {
+        this.employeesLoading.set(false);
+        this.errorMessage.set('No se pudieron cargar los empleados. Intenta nuevamente.');
+      },
     });
   }
 
   private loadRides(): void {
+    this.ridesLoading.set(true);
     this.rideService.list().subscribe({
-      next: (rides) => this.rides.set(rides),
-      error: () =>
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
+      next: (rides) => {
+        this.rides.set(rides);
+        this.ridesLoading.set(false);
+      },
+      error: () => {
+        this.ridesLoading.set(false);
+        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+      },
     });
   }
 }
@@ -194,9 +244,15 @@ function trimmedEmail(control: AbstractControl): ValidationErrors | null {
 }
 
 function deleteErrorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse && error.status === 409) {
+  if (error instanceof HttpErrorResponse) {
     const detail = (error.error as { detail?: string } | null)?.detail;
-    return detail ?? 'No se puede eliminar este empleado.';
+    if (error.status === 404) {
+      return detail ?? 'El empleado ya no existe.';
+    }
+
+    if (error.status === 409) {
+      return detail ?? 'No se puede eliminar este empleado.';
+    }
   }
 
   return 'No se pudo eliminar el empleado. Intenta nuevamente.';
@@ -204,6 +260,11 @@ function deleteErrorMessage(error: unknown): string {
 
 function employeeErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
+    if (error.status === 404) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'El empleado ya no existe.';
+    }
+
     if (error.status === 409) {
       const detail = (error.error as { detail?: string } | null)?.detail;
       return detail ?? 'Ya existe un empleado con esos datos.';

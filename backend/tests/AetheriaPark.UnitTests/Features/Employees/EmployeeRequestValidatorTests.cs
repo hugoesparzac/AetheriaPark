@@ -65,6 +65,42 @@ public sealed class EmployeeRequestValidatorTests
         ];
         yield return
         [
+            nameof(EmployeeRequest.Email),
+            "  @  ",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(EmployeeRequest.Email),
+            "a@ ",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(EmployeeRequest.Email),
+            "a@@example.com",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(EmployeeRequest.Email),
+            "a@b",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(EmployeeRequest.Email),
+            "a@example.com.",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(EmployeeRequest.Email),
+            "user@[192.168.1.1]",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
             nameof(EmployeeRequest.Phone),
             new string('1', 31),
             "El teléfono es demasiado largo.",
