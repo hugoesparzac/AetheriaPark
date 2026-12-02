@@ -21,6 +21,12 @@ export interface UserCreateInput {
   isActive: boolean;
 }
 
+export interface UserUpdateInput {
+  username: string;
+  password: string | null;
+  isActive: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class UserService {
   private readonly http = inject(HttpClient);
@@ -31,5 +37,9 @@ export class UserService {
 
   create(input: UserCreateInput): Observable<User> {
     return this.http.post<User>('/api/users', input);
+  }
+
+  update(id: string, input: UserUpdateInput): Observable<User> {
+    return this.http.put<User>(`/api/users/${id}`, input);
   }
 }

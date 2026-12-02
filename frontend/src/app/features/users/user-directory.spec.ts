@@ -196,6 +196,142 @@ describe('UserDirectory', () => {
     expect(createdRow?.textContent).toContain('grace.admin');
     httpMock.verify();
   });
+
+  it('userDirectory_updatesUsernameAndOptionalPassword_KeepingEmployeeFixed', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    editButton.click();
+    fixture.detectChanges();
+    const employeeSelect = fixture.nativeElement.querySelector('#user-employee');
+    const fixedEmployee = fixture.nativeElement.querySelector(
+      '[data-testid="fixed-employee"]'
+    ) as HTMLElement | null;
+    const usernameInput = fixture.nativeElement.querySelector('#user-username') as HTMLInputElement;
+    const passwordInput = fixture.nativeElement.querySelector('#user-password') as HTMLInputElement;
+    const prefilledUsername = usernameInput.value;
+    const prefilledPassword = passwordInput.value;
+    setInputValue(fixture.nativeElement, '#user-username', '  grace.updated  ');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const keepPasswordRequest = httpMock.expectOne({
+      method: 'PUT',
+      url: '/api/users/user-2',
+    });
+    const keepPasswordPayload = keepPasswordRequest.request.body as {
+      username: string;
+      password: string | null;
+      isActive: boolean;
+      employeeId?: string;
+    };
+    keepPasswordRequest.flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.updated',
+      isActive: true,
+      lastLoginAt: null,
+    });
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.updated',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const updatedEditButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+    updatedEditButton.click();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#user-password', 'NuevaSegura1!');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const replacePasswordRequest = httpMock.expectOne({
+      method: 'PUT',
+      url: '/api/users/user-2',
+    });
+    const replacePasswordPayload = replacePasswordRequest.request.body as {
+      username: string;
+      password: string | null;
+      isActive: boolean;
+    };
+    replacePasswordRequest.flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.updated',
+      isActive: true,
+      lastLoginAt: null,
+    });
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.updated',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(employeeSelect).toBeNull();
+    expect(fixedEmployee?.textContent).toContain('Grace Hopper');
+    expect(prefilledUsername).toBe('grace.op');
+    expect(prefilledPassword).toBe('');
+    expect(keepPasswordPayload).toEqual({
+      username: 'grace.updated',
+      password: null,
+      isActive: true,
+    });
+    expect(keepPasswordPayload.employeeId).toBeUndefined();
+    expect(replacePasswordPayload).toEqual({
+      username: 'grace.updated',
+      password: 'NuevaSegura1!',
+      isActive: true,
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="user-row"]') as HTMLElement;
+    expect(row.textContent).toContain('grace.updated');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

@@ -7,7 +7,7 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import { Employee, EmployeeService } from '../employees/employee.service';
-import { User, UserCreateInput, UserService } from './user.service';
+import { User, UserService } from './user.service';
 
 @Component({
   selector: 'app-user-directory',
@@ -26,6 +26,8 @@ export class UserDirectory {
   protected readonly employeesLoading = signal(true);
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
+  protected readonly editingId = signal<string | null>(null);
+  protected readonly editingName = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly eligibleEmployees = computed(() => {
     const accountEmployeeIds = new Set(this.users().map((user) => user.employeeId));
@@ -51,6 +53,27 @@ export class UserDirectory {
     return user.lastLoginAt === null ? 'Sin ingresos' : formatLastLogin(user.lastLoginAt);
   }
 
+  protected editUser(user: User): void {
+    this.errorMessage.set(null);
+    this.setEditingMode(true);
+    this.editingId.set(user.id);
+    this.editingName.set(user.employeeName);
+    this.form.setValue({
+      employeeId: user.employeeId,
+      username: user.username,
+      password: '',
+      isActive: user.isActive,
+    });
+  }
+
+  protected cancelEdit(): void {
+    this.errorMessage.set(null);
+    this.setEditingMode(false);
+    this.editingId.set(null);
+    this.editingName.set(null);
+    this.resetForm();
+  }
+
   protected submit(): void {
     if (this.busy() || this.form.invalid) {
       this.form.markAllAsTouched();
@@ -58,23 +81,37 @@ export class UserDirectory {
     }
 
     const value = this.form.getRawValue();
-    const input: UserCreateInput = {
-      employeeId: value.employeeId,
-      username: value.username.trim(),
-      password: value.password,
-      isActive: value.isActive,
-    };
+    const username = value.username.trim();
+    const editingId = this.editingId();
+    const request =
+      editingId === null
+        ? this.userService.create({
+            employeeId: value.employeeId,
+            username,
+            password: value.password,
+            isActive: value.isActive,
+          })
+        : this.userService.update(editingId, {
+            username,
+            password: value.password.trim().length === 0 ? null : value.password,
+            isActive: value.isActive,
+          });
 
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
-    this.userService.create(input).subscribe({
+    request.subscribe({
       next: () => {
         this.busy.set(false);
         this.saving.set(false);
-        this.resetForm();
+        if (editingId === null) {
+          this.resetForm();
+          this.loadEmployees();
+        } else {
+          this.cancelEdit();
+        }
+
         this.loadUsers();
-        this.loadEmployees();
       },
       error: (error: unknown) => {
         this.busy.set(false);
@@ -82,6 +119,13 @@ export class UserDirectory {
         this.errorMessage.set(userErrorMessage(error));
       },
     });
+  }
+
+  private setEditingMode(editing: boolean): void {
+    this.form.controls.password.setValidators(
+      editing ? [optionalStrongPassword] : [strongPassword]
+    );
+    this.form.controls.password.updateValueAndValidity();
   }
 
   private resetForm(): void {
@@ -154,6 +198,15 @@ function strongPassword(control: AbstractControl): ValidationErrors | null {
     return { required: true };
   }
 
+  return passwordComplexity(value);
+}
+
+function optionalStrongPassword(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value as string | null) ?? '';
+  return value.trim().length === 0 ? null : passwordComplexity(value);
+}
+
+function passwordComplexity(value: string): ValidationErrors | null {
   const errors: ValidationErrors = {};
   if (value.length < 8) {
     errors['minlength'] = true;

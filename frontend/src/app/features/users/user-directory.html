@@ -11,35 +11,44 @@
   }
 
   <form class="user-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <h3 class="form-title">Registrar cuenta de acceso</h3>
+    <h3 class="form-title">
+      {{ editingId() ? 'Editar cuenta: ' + editingName() : 'Registrar cuenta de acceso' }}
+    </h3>
 
-    <div class="field">
-      <label for="user-employee">Empleado</label>
-      <select
-        id="user-employee"
-        formControlName="employeeId"
-        required
-        [attr.aria-invalid]="form.controls.employeeId.touched && form.controls.employeeId.invalid"
-        [attr.aria-describedby]="
-          form.controls.employeeId.touched && form.controls.employeeId.invalid
-            ? 'user-employee-error'
-            : null
-        "
-      >
-        <option value="">Selecciona un empleado</option>
-        @for (employee of eligibleEmployees(); track employee.id) {
-          <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }}</option>
+    @if (editingId()) {
+      <div class="field">
+        <span class="field-label">Empleado</span>
+        <p class="fixed-value" data-testid="fixed-employee">{{ editingName() }}</p>
+      </div>
+    } @else {
+      <div class="field">
+        <label for="user-employee">Empleado</label>
+        <select
+          id="user-employee"
+          formControlName="employeeId"
+          required
+          [attr.aria-invalid]="form.controls.employeeId.touched && form.controls.employeeId.invalid"
+          [attr.aria-describedby]="
+            form.controls.employeeId.touched && form.controls.employeeId.invalid
+              ? 'user-employee-error'
+              : null
+          "
+        >
+          <option value="">Selecciona un empleado</option>
+          @for (employee of eligibleEmployees(); track employee.id) {
+            <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }}</option>
+          }
+        </select>
+        @if (employeesLoading()) {
+          <p class="hint">Cargando empleados…</p>
+        } @else if (eligibleEmployees().length === 0) {
+          <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
         }
-      </select>
-      @if (employeesLoading()) {
-        <p class="hint">Cargando empleados…</p>
-      } @else if (eligibleEmployees().length === 0) {
-        <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
-      }
-      @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
-        <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
-      }
-    </div>
+        @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
+          <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
+        }
+      </div>
+    }
 
     <div class="field">
       <label for="user-username">Nombre de usuario</label>
@@ -101,6 +110,9 @@
           }
         </p>
       }
+      @if (editingId()) {
+        <p class="hint">Deja la contraseña en blanco para conservarla.</p>
+      }
     </div>
 
     <label class="checkbox-field">
@@ -108,8 +120,14 @@
       Cuenta activa
     </label>
 
+    @if (editingId()) {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="cancelEdit()">
+        Cancelar
+      </button>
+    }
+
     <button type="submit" [disabled]="busy()">
-      {{ saving() ? 'Guardando…' : 'Guardar cuenta' }}
+      {{ saving() ? 'Guardando…' : editingId() ? 'Guardar cambios' : 'Guardar cuenta' }}
     </button>
   </form>
 
@@ -125,12 +143,13 @@
           <th scope="col">Usuario</th>
           <th scope="col">Estado</th>
           <th scope="col">Último ingreso</th>
+          <th scope="col">Acciones</th>
         </tr>
       </thead>
       <tbody>
         @if (loading()) {
           <tr>
-            <td colspan="5">Cargando cuentas de acceso…</td>
+            <td colspan="6">Cargando cuentas de acceso…</td>
           </tr>
         } @else {
           @for (user of users(); track user.id) {
@@ -148,10 +167,21 @@
                 </span>
               </td>
               <td class="last-login">{{ lastLoginLabel(user) }}</td>
+              <td class="actions">
+                <button
+                  type="button"
+                  data-testid="edit-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Editar ' + user.employeeName"
+                  (click)="editUser(user)"
+                >
+                  Editar
+                </button>
+              </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="5">No hay cuentas de acceso registradas.</td>
+              <td colspan="6">No hay cuentas de acceso registradas.</td>
             </tr>
           }
         }
