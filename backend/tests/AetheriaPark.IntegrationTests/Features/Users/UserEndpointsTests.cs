@@ -396,11 +396,79 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.OK, reactivatedLoginResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task UserEndpoints_PreventSelfDeactivationAndSelfRemoval_WithSpanishConflict()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        UserResponse[] usersBefore = await GetUsersAsync(client);
+        UserResponse adminAccount = Assert.Single(
+            usersBefore,
+            user => user.Username == "admin");
+
+        // Act
+        HttpResponseMessage deactivateResponse = await client.PutAsJsonAsync(
+            $"/api/users/{adminAccount.Id}",
+            new
+            {
+                Username = "admin",
+                Password = (string?)null,
+                IsActive = false,
+            });
+        HttpResponseMessage statusResponse = await client.PatchAsJsonAsync(
+            $"/api/users/{adminAccount.Id}/status",
+            new { IsActive = false });
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/users/{adminAccount.Id}", UriKind.Relative));
+        UserResponse[] usersAfter = await GetUsersAsync(client);
+        HttpResponseMessage loginResponse = await LoginAsync(
+            client,
+            "admin",
+            "ChangeMe123!",
+            "10.20.0.1");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, deactivateResponse.StatusCode);
+        ProblemDetails? deactivateProblem =
+            await deactivateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(deactivateProblem);
+        Assert.Equal("Operación no permitida", deactivateProblem.Title);
+        Assert.Equal(
+            "No puedes desactivar tu propia cuenta de acceso.",
+            deactivateProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, statusResponse.StatusCode);
+        ProblemDetails? statusProblem =
+            await statusResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(statusProblem);
+        Assert.Equal("Operación no permitida", statusProblem.Title);
+        Assert.Equal(
+            "No puedes desactivar tu propia cuenta de acceso.",
+            statusProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, deleteResponse.StatusCode);
+        ProblemDetails? deleteProblem =
+            await deleteResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(deleteProblem);
+        Assert.Equal("Operación no permitida", deleteProblem.Title);
+        Assert.Equal(
+            "No puedes eliminar tu propia cuenta de acceso.",
+            deleteProblem.Detail);
+
+        UserResponse persistedAdmin = Assert.Single(
+            usersAfter,
+            user => user.Id == adminAccount.Id);
+        Assert.True(persistedAdmin.IsActive);
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
-        HttpClient client,
-        string username,
-        string password,
-        string ipAddress)
+            HttpClient client,
+            string username,
+            string password,
+            string ipAddress)
     {
         using HttpRequestMessage request = new(
             HttpMethod.Post,

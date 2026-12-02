@@ -197,6 +197,42 @@ public sealed class UsersController(
         }
     }
 
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteUser(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await userService.DeleteAsync(
+                id,
+                GetActorUserId(),
+                cancellationToken);
+            return NoContent();
+        }
+        catch (UserNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Cuenta no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (UserSelfRemovalException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Operación no permitida",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+    }
+
     private Guid? GetActorUserId() =>
         Guid.TryParse(User.FindFirst("userId")?.Value, out Guid userId)
             ? userId
