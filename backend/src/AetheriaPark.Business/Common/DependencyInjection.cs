@@ -1,6 +1,7 @@
 using AetheriaPark.Business.Features.Auth;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +30,9 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<RideRequestValidator>();
         _ = services.AddScoped<RideService>();
         _ = services.AddScoped<SignInRequestValidator>();
+        _ = services.AddScoped<UserCreateRequestValidator>();
+        _ = services.AddScoped<UserService>();
+        _ = services.AddScoped<UserUpdateRequestValidator>();
         _ = services.AddSingleton(provider =>
             new JwtTokenIssuer(provider.GetRequiredService<IOptions<JwtOptions>>().Value));
 

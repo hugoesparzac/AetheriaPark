@@ -144,8 +144,16 @@ public sealed class AuthenticationServiceTests
         public Task<User?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
             Task.FromResult(user);
 
-        public Task<bool> ExistsByUsernameAsync(string username, CancellationToken cancellationToken) =>
+        public Task<bool> ExistsByUsernameAsync(
+            string username,
+            Guid? excludeUserId,
+            CancellationToken cancellationToken) =>
             Task.FromResult(user is not null);
+
+        public Task<bool> ExistsByEmployeeIdAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(user?.EmployeeId == employeeId);
 
         public Task AddAsync(User user, CancellationToken cancellationToken) => Task.CompletedTask;
 
