@@ -1,0 +1,58 @@
+<section class="user-directory">
+  <header class="directory-header">
+    <div>
+      <p class="eyebrow">Accesos</p>
+      <h2>Usuarios</h2>
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  <div class="table-scroll" role="region" aria-label="Directorio de usuarios" tabindex="0">
+    <table>
+      <caption class="sr-only">
+        Directorio de cuentas de acceso
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Empleado</th>
+          <th scope="col">Rol</th>
+          <th scope="col">Usuario</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Último ingreso</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (loading()) {
+          <tr>
+            <td colspan="5">Cargando cuentas de acceso…</td>
+          </tr>
+        } @else {
+          @for (user of users(); track user.id) {
+            <tr data-testid="user-row">
+              <td class="user-name">{{ user.employeeName }}</td>
+              <td>
+                <span class="role" [class.admin]="user.role === 'Admin'">
+                  {{ roleLabel(user.role) }}
+                </span>
+              </td>
+              <td>{{ user.username }}</td>
+              <td>
+                <span class="status" [class.inactive]="!user.isActive">
+                  {{ user.isActive ? 'Activa' : 'Inactiva' }}
+                </span>
+              </td>
+              <td class="last-login">{{ lastLoginLabel(user) }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5">No hay cuentas de acceso registradas.</td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
