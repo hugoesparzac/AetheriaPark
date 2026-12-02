@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -34,6 +35,19 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
     }
 
     public void Remove(Ride ride) => _ = dbContext.Rides.Remove(ride);
+
+    public async Task ClearActiveAssignmentsAsync(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        List<EmployeeRide> assignments = await dbContext.EmployeeRides
+            .Where(assignment => assignment.RideId == rideId)
+            .ToListAsync(cancellationToken);
+        foreach (EmployeeRide assignment in assignments)
+        {
+            _ = dbContext.EmployeeRides.Remove(assignment);
+        }
+    }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {

@@ -68,8 +68,8 @@ Stores park personnel. Acts as the single source of truth for staff roles.
 |`id`|`uuid`|No|`PK`|Unique employee identifier.|
 |`first_name`|`varchar(100)`|No|—|Employee's given name(s).|
 |`last_name`|`varchar(100)`|No|—|Employee's family name(s).|
-|`document_number`|`varchar(30)`|No|`UNIQUE` (where `deleted_at IS NULL`)|National ID / employee identification number.|
-|`email`|`varchar(255)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Work email address.|
+|`document_number`|`varchar(30)`|No|`UNIQUE` (case-insensitive, where `deleted_at IS NULL`)|National ID / employee identification number (stored trimmed).|
+|`email`|`varchar(255)`|No|`UNIQUE` (case-insensitive, where `deleted_at IS NULL`)|Work email address (stored trimmed and lowercase).|
 |`phone`|`varchar(30)`|Yes|—|Contact phone number.|
 |`role`|`varchar(30)`|No|`CHECK (role IN ('Admin', 'RideOperator'))`|Staff role controlling system permissions.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
@@ -162,8 +162,8 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 |---|---|---|---|
 |`rides`|`ux_rides_name_active`|`(LOWER(name))` WHERE `deleted_at IS NULL`|Prevents duplicate active ride names ignoring case.|
 |`ride_schedules`|`ix_ride_schedules_ride_day_time`|`(ride_id, day_of_week, start_time, end_time)`|Fast schedule and slot lookup during ticket sales and rescheduling.|
-|`employees`|`ux_employees_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate employee IDs.|
-|`employees`|`ux_employees_email_active`|`(email)` WHERE `deleted_at IS NULL`|Prevents duplicate employee emails.|
+|`employees`|`ux_employees_document_active`|`(LOWER(document_number))` WHERE `deleted_at IS NULL`|Prevents duplicate active employee IDs ignoring case.|
+|`employees`|`ux_employees_email_active`|`(LOWER(email))` WHERE `deleted_at IS NULL`|Prevents duplicate active employee emails ignoring case.|
 |`employees`|`ix_employees_role`|`(role)`|Optimizes active `RideOperator` filtering in staffing report.|
 |`employee_rides`|`ux_employee_rides_employee_ride_active`|`(employee_id, ride_id)` WHERE `deleted_at IS NULL`|Prevents duplicate active operator-to-ride assignments.|
 |`employee_rides`|`ix_employee_rides_ride_id`|`(ride_id)`|Optimizes lookup of operators assigned to a ride.|

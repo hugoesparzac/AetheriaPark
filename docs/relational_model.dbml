@@ -66,8 +66,8 @@ Table employees {
   deleted_at timestamptz
 
   indexes {
-    (document_number) [unique, name: 'ux_employees_document_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
-    (email) [unique, name: 'ux_employees_email_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
+    (document_number) [unique, name: 'ux_employees_document_active', note: 'Expression unique index on LOWER(document_number), partial: WHERE deleted_at IS NULL']
+    (email) [unique, name: 'ux_employees_email_active', note: 'Expression unique index on LOWER(email), partial: WHERE deleted_at IS NULL']
     (role) [name: 'ix_employees_role']
   }
 
