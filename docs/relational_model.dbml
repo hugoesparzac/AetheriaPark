@@ -107,7 +107,7 @@ Table users {
 
   indexes {
     (employee_id) [unique, name: 'ux_users_employee_id_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
-    (username) [unique, name: 'ux_users_username_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
+    (username) [unique, name: 'ux_users_username_active', note: 'Expression unique index on LOWER(username), partial: WHERE deleted_at IS NULL']
   }
 
   Note: 'Authentication credentials assigned by Admin staff to employees.'

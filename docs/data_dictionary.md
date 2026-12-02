@@ -97,7 +97,7 @@ Stores authentication credentials provisioned by `Admin` staff and linked 1-to-1
 |---|---|---|---|---|
 |`id`|`uuid`|No|`PK`|Unique user account identifier.|
 |`employee_id`|`uuid`|No|`FK -> employees(id)`, `UNIQUE` (where `deleted_at IS NULL`)|Employee who owns this login account.|
-|`username`|`varchar(50)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Unique login identifier.|
+|`username`|`varchar(50)`|No|`UNIQUE (LOWER(username))` (where `deleted_at IS NULL`)|Unique login identifier stored trimmed; uniqueness ignores case.|
 |`password_hash`|`varchar(255)`|No|—|Salted BCrypt password hash.|
 |`is_active`|`boolean`|No|`DEFAULT true`|Allows revoking login access without soft-deleting the account.|
 |`last_login_at`|`timestamptz`|Yes|—|UTC timestamp of the user's most recent successful authentication.|
@@ -168,7 +168,7 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 |`employee_rides`|`ux_employee_rides_employee_ride_active`|`(employee_id, ride_id)` WHERE `deleted_at IS NULL`|Prevents duplicate active operator-to-ride assignments.|
 |`employee_rides`|`ix_employee_rides_ride_id`|`(ride_id)`|Optimizes lookup of operators assigned to a ride.|
 |`users`|`ux_users_employee_id_active`|`(employee_id)` WHERE `deleted_at IS NULL`|Enforces 1-to-1 active user per employee.|
-|`users`|`ux_users_username_active`|`(username)` WHERE `deleted_at IS NULL`|Fast login lookup and unique usernames.|
+|`users`|`ux_users_username_active`|`(LOWER(username))` WHERE `deleted_at IS NULL`|Prevents duplicate active usernames ignoring case and supports login lookup.|
 |`buyers`|`ux_buyers_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate buyer registrations.|
 |`sales`|`ix_sales_sale_date`|`(sale_date)`|Optimizes daily/monthly ticket volume and revenue reports by purchase date.|
 |`sales`|`ix_sales_buyer_sale_date`|`(buyer_id, sale_date)`|Optimizes top buyer per month/year report.|
