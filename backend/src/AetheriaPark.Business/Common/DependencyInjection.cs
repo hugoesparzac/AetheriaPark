@@ -29,6 +29,7 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<EmployeeService>();
         _ = services.AddScoped<RideRequestValidator>();
         _ = services.AddScoped<RideService>();
+        _ = services.AddScoped<SessionValidator>();
         _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddScoped<UserCreateRequestValidator>();
         _ = services.AddScoped<UserService>();
