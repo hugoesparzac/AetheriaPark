@@ -188,6 +188,15 @@
                 >
                   {{ user.isActive ? 'Desactivar' : 'Activar' }}
                 </button>
+                <button
+                  type="button"
+                  data-testid="delete-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Eliminar ' + user.employeeName"
+                  (click)="deleteUser(user)"
+                >
+                  Eliminar
+                </button>
               </td>
             </tr>
           } @empty {

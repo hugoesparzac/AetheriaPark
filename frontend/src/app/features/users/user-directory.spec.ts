@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { UserDirectory } from './user-directory';
 
 const EMPLOYEES = [
@@ -439,6 +440,63 @@ describe('UserDirectory', () => {
     expect(activatePayload).toEqual({ isActive: true });
     expect(activeRow.textContent).toContain('Activa');
     httpMock.verify();
+  });
+
+  it('userDirectory_removesAccountAfterConfirmation_AndSkipsWhenCancelled', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rowsAfterCancel = fixture.nativeElement.querySelectorAll('[data-testid="user-row"]');
+    httpMock.expectNone({ method: 'DELETE', url: '/api/users/user-2' });
+
+    confirmSpy.mockReturnValue(true);
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/users/user-2' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar la cuenta de acceso de "Grace Hopper"?');
+    expect(rowsAfterCancel.length).toBe(1);
+    const rowsAfterRemoval = fixture.nativeElement.querySelectorAll('[data-testid="user-row"]');
+    expect(rowsAfterRemoval.length).toBe(0);
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('No hay cuentas de acceso registradas.');
+    httpMock.verify();
+    confirmSpy.mockRestore();
   });
 });
 

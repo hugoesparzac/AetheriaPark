@@ -87,6 +87,42 @@ export class UserDirectory {
     });
   }
 
+  protected deleteUser(user: User): void {
+    if (this.busy()) {
+      return;
+    }
+
+    if (!window.confirm(`¿Eliminar la cuenta de acceso de "${user.employeeName}"?`)) {
+      return;
+    }
+
+    this.busy.set(true);
+    this.errorMessage.set(null);
+    this.userService.remove(user.id).subscribe({
+      next: () => {
+        this.busy.set(false);
+        if (this.editingId() === user.id) {
+          this.cancelEdit();
+        }
+
+        this.loadUsers();
+        this.loadEmployees();
+      },
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.errorMessage.set(deleteErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          if (this.editingId() === user.id) {
+            this.cancelEdit();
+          }
+
+          this.loadUsers();
+          this.loadEmployees();
+        }
+      },
+    });
+  }
+
   protected cancelEdit(): void {
     this.errorMessage.set(null);
     this.setEditingMode(false);
@@ -254,6 +290,22 @@ function passwordComplexity(value: string): ValidationErrors | null {
   }
 
   return Object.keys(errors).length > 0 ? errors : null;
+}
+
+function deleteErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 404) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'La cuenta de acceso ya no existe.';
+    }
+
+    if (error.status === 409) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'No se puede eliminar esta cuenta de acceso.';
+    }
+  }
+
+  return 'No se pudo eliminar la cuenta de acceso. Intenta nuevamente.';
 }
 
 function userErrorMessage(error: unknown): string {

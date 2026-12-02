@@ -46,4 +46,8 @@ export class UserService {
   updateStatus(id: string, isActive: boolean): Observable<User> {
     return this.http.patch<User>(`/api/users/${id}/status`, { isActive });
   }
+
+  remove(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/users/${id}`);
+  }
 }
