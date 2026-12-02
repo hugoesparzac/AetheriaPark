@@ -5,6 +5,7 @@ using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace AetheriaPark.IntegrationTests.Features.Users;
@@ -98,16 +99,201 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(relisted.LastLoginAt);
     }
 
-    private static async Task<EmployeeResponse> CreateRideOperatorAsync(HttpClient client)
+    [Fact]
+    public async Task UserEndpoints_CreateRejectsInvalidCredentialsDuplicateUsernameExistingAccountAndUnknownEmployee_WithSpanishFeedback_NoChanges()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        EmployeeResponse firstEmployee = await CreateRideOperatorAsync(
+            client,
+            "Grace",
+            "Hopper",
+            "EMP-USER-101",
+            "grace.first@example.com");
+        EmployeeResponse secondEmployee = await CreateRideOperatorAsync(
+            client,
+            "Alan",
+            "Turing",
+            "EMP-USER-102",
+            "alan.turing@example.com");
+        HttpResponseMessage createdResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = firstEmployee.Id,
+                Username = "grace.admin",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        UserResponse[] usersBefore = await GetUsersAsync(client);
+        var invalidRequests = new (string Field, string Value, string Message)[]
+        {
+            (nameof(UserCreateRequest.Username), "   ", "El nombre de usuario es obligatorio."),
+            (
+                nameof(UserCreateRequest.Username),
+                new string('a', 51),
+                "El nombre de usuario no debe superar 50 caracteres."),
+            (nameof(UserCreateRequest.Password), "", "La contraseña es obligatoria."),
+            (
+                nameof(UserCreateRequest.Password),
+                "Ab1!",
+                "La contraseña debe tener al menos 8 caracteres."),
+            (
+                nameof(UserCreateRequest.Password),
+                "Abcdefg1",
+                "La contraseña debe incluir al menos un carácter especial."),
+            (
+                nameof(UserCreateRequest.Password),
+                $"Aa1!{new string('a', 125)}",
+                "La contraseña no debe superar 128 caracteres."),
+        };
+        List<(HttpResponseMessage Response, string Field, string Message)> invalidResponses = [];
+
+        // Act
+        foreach ((string field, string value, string message) in invalidRequests)
+        {
+            object payload = field == nameof(UserCreateRequest.Username)
+                ? new
+                {
+                    EmployeeId = secondEmployee.Id,
+                    Username = value,
+                    Password = "Segura1!",
+                    IsActive = true,
+                }
+                : new
+                {
+                    EmployeeId = secondEmployee.Id,
+                    Username = "alan.turing",
+                    Password = value,
+                    IsActive = true,
+                };
+            HttpResponseMessage response = await client.PostAsJsonAsync("/api/users", payload);
+            invalidResponses.Add((response, field, message));
+        }
+
+        HttpResponseMessage duplicateUsernameResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = secondEmployee.Id,
+                Username = "  GRACE.ADMIN  ",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        HttpResponseMessage existingAccountResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = firstEmployee.Id,
+                Username = "grace.other",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        HttpResponseMessage unknownEmployeeResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = Guid.CreateVersion7(),
+                Username = "unknown.employee",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        UserResponse[] usersAfter = await GetUsersAsync(client);
+
+        // Assert
+        foreach ((HttpResponseMessage response, string field, string message) in invalidResponses)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType);
+            ValidationProblemDetails? problem =
+                await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+            Assert.NotNull(problem);
+            Assert.Equal("Datos inválidos", problem.Title);
+            KeyValuePair<string, string[]> fieldErrors = problem.Errors.Single(error =>
+                error.Key.Equals(field, StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(message, fieldErrors.Value);
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, duplicateUsernameResponse.StatusCode);
+        ProblemDetails? duplicateProblem =
+            await duplicateUsernameResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(duplicateProblem);
+        Assert.Equal("Usuario duplicado", duplicateProblem.Title);
+        Assert.Equal(
+            "Ya existe una cuenta con ese nombre de usuario.",
+            duplicateProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, existingAccountResponse.StatusCode);
+        ProblemDetails? employeeAccountProblem =
+            await existingAccountResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(employeeAccountProblem);
+        Assert.Equal("Cuenta duplicada", employeeAccountProblem.Title);
+        Assert.Equal(
+            "El empleado ya tiene una cuenta de acceso.",
+            employeeAccountProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.BadRequest, unknownEmployeeResponse.StatusCode);
+        ProblemDetails? unknownEmployeeProblem =
+            await unknownEmployeeResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(unknownEmployeeProblem);
+        Assert.Equal("Empleado inválido", unknownEmployeeProblem.Title);
+        Assert.Equal(
+            "El empleado no existe o fue eliminado.",
+            unknownEmployeeProblem.Detail);
+
+        Assert.Equal(
+            usersBefore
+                .OrderBy(user => user.Username, StringComparer.Ordinal)
+                .Select(user => new
+                {
+                    user.Id,
+                    user.EmployeeId,
+                    user.Username,
+                    user.IsActive,
+                    user.LastLoginAt,
+                }),
+            usersAfter
+                .OrderBy(user => user.Username, StringComparer.Ordinal)
+                .Select(user => new
+                {
+                    user.Id,
+                    user.EmployeeId,
+                    user.Username,
+                    user.IsActive,
+                    user.LastLoginAt,
+                }));
+    }
+
+    private static async Task<UserResponse[]> GetUsersAsync(HttpClient client)
+    {
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/users", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        UserResponse[]? users = await response.Content.ReadFromJsonAsync<UserResponse[]>();
+        Assert.NotNull(users);
+        return users;
+    }
+
+    private static async Task<EmployeeResponse> CreateRideOperatorAsync(
+        HttpClient client,
+        string firstName = "Grace",
+        string lastName = "Hopper",
+        string documentNumber = "EMP-USER-001",
+        string email = "grace.hopper@example.com")
     {
         HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/employees",
             new
             {
-                FirstName = "Grace",
-                LastName = "Hopper",
-                DocumentNumber = "EMP-USER-001",
-                Email = "grace.hopper@example.com",
+                FirstName = firstName,
+                LastName = lastName,
+                DocumentNumber = documentNumber,
+                Email = email,
                 Phone = (string?)null,
                 Role = "RideOperator",
                 RideIds = Array.Empty<Guid>(),
