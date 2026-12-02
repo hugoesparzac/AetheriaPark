@@ -14,11 +14,22 @@ export interface User {
   lastLoginAt: string | null;
 }
 
+export interface UserCreateInput {
+  employeeId: string;
+  username: string;
+  password: string;
+  isActive: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class UserService {
   private readonly http = inject(HttpClient);
 
   list(): Observable<User[]> {
     return this.http.get<User[]>('/api/users');
+  }
+
+  create(input: UserCreateInput): Observable<User> {
+    return this.http.post<User>('/api/users', input);
   }
 }

@@ -3,6 +3,39 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { UserDirectory } from './user-directory';
 
+const EMPLOYEES = [
+  {
+    id: 'employee-1',
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    documentNumber: 'ADMIN-001',
+    email: 'ada@aetheria.park',
+    phone: null,
+    role: 'Admin',
+    assignedRides: [],
+  },
+  {
+    id: 'employee-2',
+    firstName: 'Grace',
+    lastName: 'Hopper',
+    documentNumber: 'EMP-001',
+    email: 'grace@example.com',
+    phone: null,
+    role: 'RideOperator',
+    assignedRides: [],
+  },
+  {
+    id: 'employee-3',
+    firstName: 'Alan',
+    lastName: 'Turing',
+    documentNumber: 'EMP-002',
+    email: 'alan@example.com',
+    phone: null,
+    role: 'RideOperator',
+    assignedRides: [],
+  },
+];
+
 describe('UserDirectory', () => {
   it('userDirectory_rendersAccountRows_WithEmployeeRoleUsernameStatusAndLastSignIn_NoPasswordData', async () => {
     // Arrange
@@ -36,6 +69,7 @@ describe('UserDirectory', () => {
         lastLoginAt: null,
       },
     ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -59,4 +93,113 @@ describe('UserDirectory', () => {
     expect(content.toLowerCase()).not.toContain('password');
     httpMock.verify();
   });
+
+  it('userDirectory_createForm_OffersOnlyEligibleEmployees_TrimsUsername_AndShowsSpanishComplexityErrors', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-1',
+        employeeId: 'employee-1',
+        employeeName: 'Ada Lovelace',
+        role: 'Admin',
+        username: 'ada.admin',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const employeeSelect = fixture.nativeElement.querySelector(
+      '#user-employee'
+    ) as HTMLSelectElement;
+    const optionValues = Array.from(employeeSelect.options).map((option) => option.value);
+
+    // Act
+    expect(optionValues).not.toContain('employee-1');
+    expect(optionValues).toContain('employee-2');
+    expect(optionValues).toContain('employee-3');
+    employeeSelect.value = 'employee-2';
+    employeeSelect.dispatchEvent(new Event('change'));
+    setInputValue(fixture.nativeElement, '#user-username', '  grace.admin  ');
+    setInputValue(fixture.nativeElement, '#user-password', 'abcdefg1!');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const invalidText = fixture.nativeElement.textContent as string;
+    httpMock.expectNone({ method: 'POST', url: '/api/users' });
+
+    setInputValue(fixture.nativeElement, '#user-password', 'Segura1!');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const createRequest = httpMock.expectOne({ method: 'POST', url: '/api/users' });
+    const payload = createRequest.request.body as {
+      employeeId: string;
+      username: string;
+      password: string;
+      isActive: boolean;
+    };
+    createRequest.flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.admin',
+      isActive: true,
+      lastLoginAt: null,
+    });
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-1',
+        employeeId: 'employee-1',
+        employeeName: 'Ada Lovelace',
+        role: 'Admin',
+        username: 'ada.admin',
+        isActive: true,
+        lastLoginAt: null,
+      },
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.admin',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(invalidText).toContain('La contraseña debe incluir al menos una letra mayúscula.');
+    expect(payload).toEqual({
+      employeeId: 'employee-2',
+      username: 'grace.admin',
+      password: 'Segura1!',
+      isActive: true,
+    });
+    const rows = fixture.nativeElement.querySelectorAll(
+      '[data-testid="user-row"]'
+    ) as NodeListOf<HTMLElement>;
+    const createdRow = Array.from(rows).find((row) => row.textContent?.includes('Grace Hopper'));
+    expect(createdRow).toBeDefined();
+    expect(createdRow?.textContent).toContain('grace.admin');
+    httpMock.verify();
+  });
 });
+
+function setInputValue(root: HTMLElement, selector: string, value: string): void {
+  const input = root.querySelector(selector) as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}

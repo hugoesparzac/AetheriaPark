@@ -10,6 +10,109 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  <form class="user-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <h3 class="form-title">Registrar cuenta de acceso</h3>
+
+    <div class="field">
+      <label for="user-employee">Empleado</label>
+      <select
+        id="user-employee"
+        formControlName="employeeId"
+        required
+        [attr.aria-invalid]="form.controls.employeeId.touched && form.controls.employeeId.invalid"
+        [attr.aria-describedby]="
+          form.controls.employeeId.touched && form.controls.employeeId.invalid
+            ? 'user-employee-error'
+            : null
+        "
+      >
+        <option value="">Selecciona un empleado</option>
+        @for (employee of eligibleEmployees(); track employee.id) {
+          <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }}</option>
+        }
+      </select>
+      @if (employeesLoading()) {
+        <p class="hint">Cargando empleados…</p>
+      } @else if (eligibleEmployees().length === 0) {
+        <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
+      }
+      @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
+        <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="user-username">Nombre de usuario</label>
+      <input
+        id="user-username"
+        type="text"
+        formControlName="username"
+        required
+        autocomplete="off"
+        [attr.aria-invalid]="form.controls.username.touched && form.controls.username.invalid"
+        [attr.aria-describedby]="
+          form.controls.username.touched && form.controls.username.invalid
+            ? 'user-username-error'
+            : null
+        "
+      />
+      @if (form.controls.username.touched && form.controls.username.invalid) {
+        <p id="user-username-error" class="field-error">
+          @if (form.controls.username.hasError('required')) {
+            Ingresa el nombre de usuario.
+          } @else {
+            El nombre de usuario no debe superar 50 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="user-password">Contraseña</label>
+      <input
+        id="user-password"
+        type="password"
+        formControlName="password"
+        required
+        autocomplete="new-password"
+        [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
+        [attr.aria-describedby]="
+          form.controls.password.touched && form.controls.password.invalid
+            ? 'user-password-error'
+            : null
+        "
+      />
+      @if (form.controls.password.touched && form.controls.password.invalid) {
+        <p id="user-password-error" class="field-error">
+          @if (form.controls.password.hasError('required')) {
+            La contraseña es obligatoria.
+          } @else if (form.controls.password.hasError('minlength')) {
+            La contraseña debe tener al menos 8 caracteres.
+          } @else if (form.controls.password.hasError('maxlength')) {
+            La contraseña no debe superar 128 caracteres.
+          } @else if (form.controls.password.hasError('uppercase')) {
+            La contraseña debe incluir al menos una letra mayúscula.
+          } @else if (form.controls.password.hasError('lowercase')) {
+            La contraseña debe incluir al menos una letra minúscula.
+          } @else if (form.controls.password.hasError('digit')) {
+            La contraseña debe incluir al menos un número.
+          } @else {
+            La contraseña debe incluir al menos un carácter especial.
+          }
+        </p>
+      }
+    </div>
+
+    <label class="checkbox-field">
+      <input type="checkbox" formControlName="isActive" />
+      Cuenta activa
+    </label>
+
+    <button type="submit" [disabled]="busy()">
+      {{ saving() ? 'Guardando…' : 'Guardar cuenta' }}
+    </button>
+  </form>
+
   <div class="table-scroll" role="region" aria-label="Directorio de usuarios" tabindex="0">
     <table>
       <caption class="sr-only">
