@@ -186,6 +186,110 @@ public sealed class UserServiceTests
         Assert.Equal(1, userRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UserService_UpdateAsync_PreventsSelfDeactivation()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.Admin);
+        User existing = CreateUser(
+            employee.Id,
+            "admin",
+            BCrypt.Net.BCrypt.HashPassword("Segura1!"),
+            employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "admin",
+            Password: null,
+            IsActive: false);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            existing.Id,
+            existing.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        UserSelfDeactivationException exception =
+            await Assert.ThrowsAsync<UserSelfDeactivationException>(act);
+        Assert.Equal(
+            "No puedes desactivar tu propia cuenta de acceso.",
+            exception.Message);
+        Assert.True(existing.IsActive);
+        Assert.Equal(0, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_DeleteAsync_PreventsSelfRemoval()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.Admin);
+        User existing = CreateUser(
+            employee.Id,
+            "admin",
+            BCrypt.Net.BCrypt.HashPassword("Segura1!"),
+            employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+
+        // Act
+        Func<Task> act = () => service.DeleteAsync(
+            existing.Id,
+            existing.Id,
+            CancellationToken.None);
+
+        // Assert
+        UserSelfRemovalException exception =
+            await Assert.ThrowsAsync<UserSelfRemovalException>(act);
+        Assert.Equal(
+            "No puedes eliminar tu propia cuenta de acceso.",
+            exception.Message);
+        Assert.Single(userRepository.Users);
+        Assert.Equal(0, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_UpdateAsync_AllowsOwnCredentialUpdate()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.Admin);
+        User existing = CreateUser(
+            employee.Id,
+            "admin",
+            BCrypt.Net.BCrypt.HashPassword("Segura1!"),
+            employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "  admin.updated  ",
+            Password: "NuevaSegura1!",
+            IsActive: true);
+
+        // Act
+        UserResponse response = await service.UpdateAsync(
+            existing.Id,
+            existing.Id,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal("admin.updated", response.Username);
+        Assert.True(response.IsActive);
+        Assert.Equal("admin.updated", existing.Username);
+        Assert.True(BCrypt.Net.BCrypt.Verify("NuevaSegura1!", existing.PasswordHash));
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
     private static Employee CreateEmployee(EmployeeRole role) =>
         new()
         {
@@ -249,6 +353,8 @@ public sealed class UserServiceTests
             Users.Add(user);
             return Task.CompletedTask;
         }
+
+        public void Remove(User user) => Users.Remove(user);
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {

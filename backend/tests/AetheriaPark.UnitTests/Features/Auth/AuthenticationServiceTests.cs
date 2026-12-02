@@ -162,6 +162,10 @@ public sealed class AuthenticationServiceTests
 
         public Task AddAsync(User user, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public void Remove(User user)
+        {
+        }
+
         public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

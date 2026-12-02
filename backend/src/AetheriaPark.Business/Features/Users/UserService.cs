@@ -53,6 +53,12 @@ public sealed class UserService(
         User user = await userRepository.FindByIdWithEmployeeAsync(userId, cancellationToken)
             ?? throw new UserNotFoundException("La cuenta de acceso no existe.");
 
+        if (actorUserId == user.Id && !request.IsActive)
+        {
+            throw new UserSelfDeactivationException(
+                "No puedes desactivar tu propia cuenta de acceso.");
+        }
+
         string username = request.Username.Trim();
         if (await userRepository.ExistsByUsernameAsync(username, user.Id, cancellationToken))
         {
@@ -70,6 +76,23 @@ public sealed class UserService(
         await userRepository.SaveChangesAsync(cancellationToken);
 
         return ToResponse(user, user.Employee);
+    }
+
+    public async Task DeleteAsync(
+        Guid userId,
+        Guid? actorUserId,
+        CancellationToken cancellationToken)
+    {
+        User user = await userRepository.FindByIdWithEmployeeAsync(userId, cancellationToken)
+            ?? throw new UserNotFoundException("La cuenta de acceso no existe.");
+        if (actorUserId == user.Id)
+        {
+            throw new UserSelfRemovalException(
+                "No puedes eliminar tu propia cuenta de acceso.");
+        }
+
+        userRepository.Remove(user);
+        await userRepository.SaveChangesAsync(cancellationToken);
     }
 
     private static UserResponse ToResponse(User user, Employee employee) =>

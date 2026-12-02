@@ -47,6 +47,8 @@ public sealed class UserRepository(AetheriaParkDbContext dbContext) : IUserRepos
         return Task.CompletedTask;
     }
 
+    public void Remove(User user) => _ = dbContext.Users.Remove(user);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken) =>
         dbContext.SaveChangesAsync(cancellationToken);
 
