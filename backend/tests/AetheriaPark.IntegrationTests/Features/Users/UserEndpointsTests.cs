@@ -623,11 +623,74 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Admin", profile.Role);
     }
 
+    [Fact]
+    public async Task UserEndpoints_RemovalFreesUsernameAndEmployee_WithoutDeletingEmployee()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        EmployeeResponse employee = await CreateRideOperatorAsync(
+            client,
+            "Grace",
+            "Hopper",
+            "EMP-USER-501",
+            "grace.reuse@example.com");
+        HttpResponseMessage firstCreateResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = employee.Id,
+                Username = "reuse.user",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstCreateResponse.StatusCode);
+        UserResponse? firstUser = await firstCreateResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(firstUser);
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/users/{firstUser.Id}", UriKind.Relative));
+        UserResponse[] usersAfterRemoval = await GetUsersAsync(client);
+        HttpResponseMessage employeesResponse = await client.GetAsync(
+            new Uri("/api/employees", UriKind.Relative));
+        HttpResponseMessage secondCreateResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = employee.Id,
+                Username = "  reuse.user  ",
+                Password = "NuevaSegura1!",
+                IsActive = true,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.DoesNotContain(usersAfterRemoval, user => user.Id == firstUser.Id);
+        Assert.Equal(HttpStatusCode.OK, employeesResponse.StatusCode);
+        EmployeeResponse[]? employees =
+            await employeesResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        Assert.NotNull(employees);
+        EmployeeResponse persistedEmployee = Assert.Single(
+            employees,
+            candidate => candidate.Id == employee.Id);
+        Assert.Equal("EMP-USER-501", persistedEmployee.DocumentNumber);
+
+        Assert.Equal(HttpStatusCode.Created, secondCreateResponse.StatusCode);
+        UserResponse? secondUser = await secondCreateResponse.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(secondUser);
+        Assert.NotEqual(firstUser.Id, secondUser.Id);
+        Assert.Equal(employee.Id, secondUser.EmployeeId);
+        Assert.Equal("reuse.user", secondUser.Username);
+        Assert.True(secondUser.IsActive);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
-                    HttpClient client,
-                    string username,
-                    string password,
-                    string ipAddress)
+                        HttpClient client,
+                        string username,
+                        string password,
+                        string ipAddress)
     {
         using HttpRequestMessage request = new(
             HttpMethod.Post,
