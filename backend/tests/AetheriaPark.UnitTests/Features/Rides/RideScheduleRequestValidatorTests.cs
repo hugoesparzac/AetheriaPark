@@ -31,4 +31,26 @@ public sealed class RideScheduleRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.EndTime)
             .WithErrorMessage("La hora de cierre debe ser posterior a la hora de apertura.");
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(7)]
+    public void Validate_WeekdayOutsideZeroToSix_ReturnsSpanishError(int dayOfWeek)
+    {
+        // Arrange
+        RideScheduleRequest request = new(
+            (short)dayOfWeek,
+            new TimeOnly(10, 0),
+            new TimeOnly(12, 0),
+            30,
+            20);
+
+        // Act
+        TestValidationResult<RideScheduleRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.DayOfWeek)
+            .WithErrorMessage(
+                "El día de la semana debe estar entre domingo (0) y sábado (6).");
+    }
 }
