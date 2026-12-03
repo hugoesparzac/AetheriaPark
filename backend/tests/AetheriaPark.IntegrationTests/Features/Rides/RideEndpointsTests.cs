@@ -288,6 +288,69 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task DeleteRide_SoftDeletesSchedulesAndAssignments()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        (Guid _, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        Guid scheduleId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+            scheduleId = schedule.Id;
+        }
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/rides/{rideId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Ride rideAssert = await dbAssert.Rides
+            .IgnoreQueryFilters()
+            .SingleAsync(ride => ride.Id == rideId);
+        RideSchedule scheduleAssert = await dbAssert.RideSchedules
+            .IgnoreQueryFilters()
+            .SingleAsync(schedule => schedule.Id == scheduleId);
+        EmployeeRide assignmentAssert = await dbAssert.EmployeeRides
+            .IgnoreQueryFilters()
+            .SingleAsync(assignment => assignment.RideId == rideId);
+        Assert.NotNull(rideAssert.DeletedAt);
+        Assert.NotNull(scheduleAssert.DeletedAt);
+        Assert.NotNull(assignmentAssert.DeletedAt);
+    }
+
+    [Fact]
     public async Task DeleteRide_ReturnsNotFound_ForUnknownRide()
     {
         // Arrange
