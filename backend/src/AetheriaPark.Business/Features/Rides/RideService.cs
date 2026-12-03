@@ -4,12 +4,6 @@ namespace AetheriaPark.Business.Features.Rides;
 
 public sealed class RideService(IRideRepository rideRepository)
 {
-    public async Task<List<RideResponse>> GetAllAsync(CancellationToken cancellationToken)
-    {
-        List<Ride> rides = await rideRepository.GetAllAsync(cancellationToken);
-        return rides.Select(ToResponse).ToList();
-    }
-
     public async Task<List<RideResponse>> GetAllAsync(
         string role,
         Guid actorEmployeeId,
@@ -56,7 +50,8 @@ public sealed class RideService(IRideRepository rideRepository)
         Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        Ride ride = await FindVisibleAsync(
+        Ride ride = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
             rideId,
             role,
             actorEmployeeId,
@@ -72,7 +67,8 @@ public sealed class RideService(IRideRepository rideRepository)
         RideRequest request,
         CancellationToken cancellationToken)
     {
-        Ride ride = await FindVisibleAsync(
+        Ride ride = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
             rideId,
             role,
             actorEmployeeId,
@@ -106,32 +102,6 @@ public sealed class RideService(IRideRepository rideRepository)
         await rideRepository.ClearActiveSchedulesAsync(ride.Id, cancellationToken);
         rideRepository.Remove(ride);
         await SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task<Ride> FindVisibleAsync(
-        Guid rideId,
-        string role,
-        Guid actorEmployeeId,
-        CancellationToken cancellationToken)
-    {
-        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
-        Ride? ride = isAdmin
-            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            : await rideRepository.FindAssignedByIdAsync(
-                rideId,
-                actorEmployeeId,
-                cancellationToken);
-        if (ride is not null)
-        {
-            return ride;
-        }
-
-        if (!isAdmin)
-        {
-            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
-        }
-
-        throw new RideNotFoundException("La atracción no existe.");
     }
 
     private async Task SaveChangesAsync(CancellationToken cancellationToken)

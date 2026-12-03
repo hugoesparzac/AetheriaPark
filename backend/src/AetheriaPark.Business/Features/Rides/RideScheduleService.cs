@@ -13,8 +13,16 @@ public sealed class RideScheduleService(
         RideScheduleRequest request,
         CancellationToken cancellationToken)
     {
-        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+        _ = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
+        await using IRideWriteLock writeLock = await scheduleRepository.LockRideAsync(
+            rideId,
+            cancellationToken);
         List<RideSchedule> schedules = await scheduleRepository.GetActiveSchedulesAsync(
             rideId,
             cancellationToken);
@@ -36,7 +44,8 @@ public sealed class RideScheduleService(
         };
 
         await scheduleRepository.AddAsync(schedule, cancellationToken);
-        await scheduleRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+        await writeLock.CommitAsync(cancellationToken);
 
         return ToResponse(schedule);
     }
@@ -47,7 +56,12 @@ public sealed class RideScheduleService(
         Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+        _ = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
         List<RideSchedule> schedules = await scheduleRepository.GetActiveSchedulesAsync(
             rideId,
@@ -67,8 +81,16 @@ public sealed class RideScheduleService(
         RideScheduleRequest request,
         CancellationToken cancellationToken)
     {
-        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+        _ = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
+        await using IRideWriteLock writeLock = await scheduleRepository.LockRideAsync(
+            rideId,
+            cancellationToken);
         RideSchedule schedule = await scheduleRepository.FindByIdAsync(
             scheduleId,
             rideId,
@@ -91,7 +113,8 @@ public sealed class RideScheduleService(
         schedule.SlotDurationMinutes = request.SlotDurationMinutes;
         schedule.SlotCapacity = request.SlotCapacity;
 
-        await scheduleRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+        await writeLock.CommitAsync(cancellationToken);
 
         return ToResponse(schedule);
     }
@@ -103,8 +126,16 @@ public sealed class RideScheduleService(
         Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+        _ = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
+        await using IRideWriteLock writeLock = await scheduleRepository.LockRideAsync(
+            rideId,
+            cancellationToken);
         RideSchedule schedule = await scheduleRepository.FindByIdAsync(
             scheduleId,
             rideId,
@@ -112,33 +143,22 @@ public sealed class RideScheduleService(
             ?? throw new RideScheduleNotFoundException("La franja no existe.");
 
         scheduleRepository.Remove(schedule);
-        await scheduleRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+        await writeLock.CommitAsync(cancellationToken);
     }
 
-    private async Task EnsureRideAccessAsync(
-        Guid rideId,
-        string role,
-        Guid actorEmployeeId,
-        CancellationToken cancellationToken)
+    private async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
-        Ride? ride = isAdmin
-            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            : await rideRepository.FindAssignedByIdAsync(
-                rideId,
-                actorEmployeeId,
-                cancellationToken);
-        if (ride is not null)
+        try
         {
-            return;
+            await scheduleRepository.SaveChangesAsync(cancellationToken);
         }
-
-        if (!isAdmin)
+        catch (RideScheduleUpdateConflictException exception)
         {
-            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            throw new RideScheduleConcurrencyConflictException(
+                "El horario fue modificado por otro usuario. Recarga e intenta nuevamente.",
+                exception);
         }
-
-        throw new RideNotFoundException("La atracción no existe.");
     }
 
     private static bool Overlaps(RideSchedule existing, RideScheduleRequest request) =>

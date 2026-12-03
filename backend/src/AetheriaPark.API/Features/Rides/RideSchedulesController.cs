@@ -194,6 +194,15 @@ public sealed class RideSchedulesController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (RideScheduleConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
     }
 
     [HttpDelete("{scheduleId:guid}")]
@@ -238,6 +247,15 @@ public sealed class RideSchedulesController(
                 Title = "Franja no encontrada",
                 Detail = exception.Message,
                 Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (RideScheduleConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
             });
         }
     }

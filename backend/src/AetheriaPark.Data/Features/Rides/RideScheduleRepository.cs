@@ -1,5 +1,6 @@
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AetheriaPark.Data.Features.Rides;
 
@@ -22,6 +23,26 @@ public sealed class RideScheduleRepository(AetheriaParkDbContext dbContext)
             schedule => schedule.Id == scheduleId && schedule.RideId == rideId,
             cancellationToken);
 
+    public async Task<IRideWriteLock> LockRideAsync(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(
+            cancellationToken);
+        try
+        {
+            _ = await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM rides WHERE id = {rideId} FOR UPDATE",
+                cancellationToken);
+            return new RideWriteLock(transaction);
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
     public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
     {
         _ = dbContext.RideSchedules.Add(schedule);
@@ -31,6 +52,25 @@ public sealed class RideScheduleRepository(AetheriaParkDbContext dbContext)
     public void Remove(RideSchedule schedule) =>
         _ = dbContext.RideSchedules.Remove(schedule);
 
-    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
-        dbContext.SaveChangesAsync(cancellationToken);
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _ = await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new RideScheduleUpdateConflictException(
+                "The ride schedule was modified by another user.",
+                exception);
+        }
+    }
+
+    private sealed class RideWriteLock(IDbContextTransaction transaction) : IRideWriteLock
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) =>
+            transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
 }

@@ -11,6 +11,8 @@ public interface IRideScheduleRepository
         Guid rideId,
         CancellationToken cancellationToken);
 
+    Task<IRideWriteLock> LockRideAsync(Guid rideId, CancellationToken cancellationToken);
+
     Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken);
 
     void Remove(RideSchedule schedule);

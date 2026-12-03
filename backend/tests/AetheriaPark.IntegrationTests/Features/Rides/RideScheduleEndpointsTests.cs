@@ -152,6 +152,73 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
     }
 
     [Fact]
+    public async Task CreateSchedule_OverlappingWindow_Returns409SpanishAndLeavesSchedules()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            $"/api/rides/{rideId}/schedules",
+            new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "11:00:00",
+                EndTime = "13:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Horario superpuesto", problem.Title);
+        Assert.Equal(
+            "La franja se superpone con otro horario activo de la atracción.",
+            problem.Detail);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
+    }
+
+    [Fact]
     public async Task PutSchedule_RideOperatorAssignedRide_PersistsWithActorAudit()
     {
         // Arrange
@@ -294,6 +361,7 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
             .IgnoreQueryFilters()
             .SingleAsync(schedule => schedule.Id == scheduleId);
         Assert.NotNull(removed.DeletedAt);
+        Assert.Equal(userId, removed.UpdatedBy);
         Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
     }
 
@@ -567,6 +635,128 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
             await listResponse.Content.ReadFromJsonAsync<RideScheduleResponse[]>();
         Assert.NotNull(schedules);
         _ = Assert.Single(schedules);
+    }
+
+    [Fact]
+    public async Task PostSchedule_ConcurrentOverlappingWindows_PersistsSingleSchedule()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient firstClient = factory.CreateClient();
+        using HttpClient secondClient = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        string token = CreateTokenForRole("RideOperator", userId, employeeId);
+        firstClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token);
+        secondClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token);
+        var body = new
+        {
+            DayOfWeek = (short)1,
+            StartTime = "10:00:00",
+            EndTime = "12:00:00",
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        };
+
+        // Act
+        Task<HttpResponseMessage> firstRequest = firstClient.PostAsJsonAsync(
+            $"/api/rides/{rideId}/schedules",
+            body);
+        Task<HttpResponseMessage> secondRequest = secondClient.PostAsJsonAsync(
+            $"/api/rides/{rideId}/schedules",
+            body);
+        HttpResponseMessage[] responses = await Task.WhenAll(firstRequest, secondRequest);
+
+        // Assert
+        Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
+        foreach (HttpResponseMessage response in responses)
+        {
+            response.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task RideScheduleRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
+    {
+        // Arrange
+        Guid scheduleId;
+        Guid rideId;
+        await using (AetheriaParkDbContext seedDb = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = seedDb.Rides.Add(ride);
+            _ = seedDb.RideSchedules.Add(schedule);
+            _ = await seedDb.SaveChangesAsync();
+            scheduleId = schedule.Id;
+            rideId = ride.Id;
+        }
+
+        await using AetheriaParkDbContext firstDb = new(_options);
+        await using AetheriaParkDbContext secondDb = new(_options);
+        RideScheduleRepository firstRepository = new(firstDb);
+        RideScheduleRepository secondRepository = new(secondDb);
+        RideSchedule first = await firstRepository.FindByIdAsync(
+            scheduleId,
+            rideId,
+            CancellationToken.None)
+            ?? throw new InvalidOperationException("Schedule was not seeded.");
+        RideSchedule second = await secondRepository.FindByIdAsync(
+            scheduleId,
+            rideId,
+            CancellationToken.None)
+            ?? throw new InvalidOperationException("Schedule was not seeded.");
+        first.SlotCapacity = 30;
+        second.SlotCapacity = 40;
+
+        // Act
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<RideScheduleUpdateConflictException>(act);
     }
 
     private Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync() =>

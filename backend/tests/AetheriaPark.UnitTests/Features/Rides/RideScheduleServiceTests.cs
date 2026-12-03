@@ -375,6 +375,11 @@ public sealed class RideScheduleServiceTests
                 Schedules.SingleOrDefault(schedule =>
                     schedule.Id == scheduleId && schedule.RideId == rideId));
 
+        public Task<IRideWriteLock> LockRideAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IRideWriteLock>(new FakeWriteLock());
+
         public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
         {
             AddedSchedules.Add(schedule);
@@ -388,6 +393,13 @@ public sealed class RideScheduleServiceTests
         {
             SaveChangesCount++;
             return Task.CompletedTask;
+        }
+
+        private sealed class FakeWriteLock : IRideWriteLock
+        {
+            public Task CommitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 }
