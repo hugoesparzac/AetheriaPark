@@ -105,6 +105,8 @@ public sealed class RideServiceTests
         // Act
         RideResponse updated = await service.UpdateAsync(
             existing.Id,
+            "Admin",
+            Guid.Empty,
             request,
             CancellationToken.None);
 
@@ -142,7 +144,12 @@ public sealed class RideServiceTests
         RideRequest request = new(" montaña rusa ", null, 80m, true);
 
         // Act
-        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+        Func<Task> act = () => service.UpdateAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
 
         // Assert
         RideNameConflictException exception =
@@ -163,6 +170,8 @@ public sealed class RideServiceTests
         // Act
         Func<Task> act = () => service.UpdateAsync(
             Guid.CreateVersion7(),
+            "Admin",
+            Guid.Empty,
             request,
             CancellationToken.None);
 
@@ -225,7 +234,12 @@ public sealed class RideServiceTests
         RideRequest request = new("Montaña Rusa Extrema", null, 150m);
 
         // Act
-        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+        Func<Task> act = () => service.UpdateAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
 
         // Assert
         RideConcurrencyConflictException exception =

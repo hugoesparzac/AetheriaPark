@@ -15,7 +15,6 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         Guid employeeId,
         CancellationToken cancellationToken) =>
         dbContext.EmployeeRides
-            .AsNoTracking()
             .Where(assignment =>
                 assignment.EmployeeId == employeeId && assignment.RideId == rideId)
             .Select(assignment => assignment.Ride)

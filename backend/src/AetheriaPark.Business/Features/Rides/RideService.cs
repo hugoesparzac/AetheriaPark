@@ -56,33 +56,27 @@ public sealed class RideService(IRideRepository rideRepository)
         Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
-        Ride? ride = isAdmin
-            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            : await rideRepository.FindAssignedByIdAsync(
-                rideId,
-                actorEmployeeId,
-                cancellationToken);
-        if (ride is null)
-        {
-            if (!isAdmin)
-            {
-                throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
-            }
-
-            throw new RideNotFoundException("La atracción no existe.");
-        }
+        Ride ride = await FindVisibleAsync(
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
         return ToResponse(ride);
     }
 
     public async Task<RideResponse> UpdateAsync(
         Guid rideId,
+        string role,
+        Guid actorEmployeeId,
         RideRequest request,
         CancellationToken cancellationToken)
     {
-        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            ?? throw new RideNotFoundException("La atracción no existe.");
+        Ride ride = await FindVisibleAsync(
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
         string name = request.Name.Trim();
         bool nameExists = await rideRepository.ExistsByNameAsync(
             name,
@@ -111,6 +105,32 @@ public sealed class RideService(IRideRepository rideRepository)
         await rideRepository.ClearActiveAssignmentsAsync(ride.Id, cancellationToken);
         rideRepository.Remove(ride);
         await SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Ride> FindVisibleAsync(
+        Guid rideId,
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
+        Ride? ride = isAdmin
+            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            : await rideRepository.FindAssignedByIdAsync(
+                rideId,
+                actorEmployeeId,
+                cancellationToken);
+        if (ride is not null)
+        {
+            return ride;
+        }
+
+        if (!isAdmin)
+        {
+            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        }
+
+        throw new RideNotFoundException("La atracción no existe.");
     }
 
     private async Task SaveChangesAsync(CancellationToken cancellationToken)

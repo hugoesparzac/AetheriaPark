@@ -109,9 +109,10 @@ public sealed class RidesController(
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RideResponse>> UpdateRide(
@@ -140,8 +141,19 @@ public sealed class RidesController(
 
         try
         {
-            RideResponse response = await rideService.UpdateAsync(id, request, cancellationToken);
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            RideResponse response = await rideService.UpdateAsync(
+                id,
+                role,
+                employeeId,
+                request,
+                cancellationToken);
             return Ok(response);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
         }
         catch (RideNameConflictException exception)
         {
