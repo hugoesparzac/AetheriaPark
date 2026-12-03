@@ -14,6 +14,8 @@ public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext
 
     public DbSet<Ride> Rides => Set<Ride>();
 
+    public DbSet<RideSchedule> RideSchedules => Set<RideSchedule>();
+
     public DbSet<User> Users => Set<User>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -218,6 +218,80 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AetheriaPark.Data.Features.Rides.RideSchedule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<short?>("DayOfWeek")
+                        .HasColumnType("smallint")
+                        .HasColumnName("day_of_week");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<Guid>("RideId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ride_id");
+
+                    b.Property<int>("SlotCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_capacity");
+
+                    b.Property<int>("SlotDurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot_duration_minutes");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RideId", "DayOfWeek", "StartTime", "EndTime")
+                        .HasDatabaseName("ix_ride_schedules_ride_day_time");
+
+                    b.ToTable("ride_schedules", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ride_schedules_day_of_week_range", "day_of_week IS NULL OR day_of_week BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("ck_ride_schedules_slot_capacity_positive", "slot_capacity > 0");
+
+                            t.HasCheckConstraint("ck_ride_schedules_slot_duration_positive", "slot_duration_minutes > 0");
+
+                            t.HasCheckConstraint("ck_ride_schedules_time_window", "end_time > start_time");
+                        });
+                });
+
             modelBuilder.Entity("AetheriaPark.Data.Features.Users.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -302,6 +376,17 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Employee");
+
+                    b.Navigation("Ride");
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Rides.RideSchedule", b =>
+                {
+                    b.HasOne("AetheriaPark.Data.Features.Rides.Ride", "Ride")
+                        .WithMany()
+                        .HasForeignKey("RideId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Ride");
                 });
