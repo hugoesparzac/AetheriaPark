@@ -27,23 +27,27 @@ Internal management system for an amusement park to administer rides, operating 
 ## Core Features
 
 ### Roles & Access Control
-The system is strictly for internal park staff (no public self-registration; accounts are provisioned by administrators):
+The system is strictly for internal park staff (no public self-registration; accounts are created and managed by administrators):
 
-- **`RideOperator`:** Manages rides, operating schedules, and ticket sales.
-- **`Admin`:** Manages buyers, employees, and user account assignments.
+- **`Admin`:** Manages the ride catalog, employees (including many-to-many ride assignments for operators), employee login accounts (create, edit, activate/deactivate, remove), buyers, and all operational/financial reports.
+- **`RideOperator`:** Edits their assigned rides, configures operating schedules with fixed-duration slots and capacities, searches/registers buyers, sells/reschedules/cancels tickets, issues printable QR vouchers, and validates visitor check-in on assigned rides.
 
 ### Business Rules
-- **Operating Hours Validation:** Every ride has defined operating schedules (e.g., `17:00–20:00`, `20:00–23:00`). Ticket sales for a time outside the ride's active schedule (`start_time <= usage_time < end_time`) are rejected.
-- **Unique Tickets:** Each ticket has a globally unique identification code, belongs to a single buyer, and records the date, time slot, ride, and price snapshot.
+- **Ride Catalog Integrity:** Admins manage a soft-deletable catalog where active ride names are trimmed and unique ignoring case, ticket prices are strictly positive, and every mutation records the acting user.
+- **Staff & Assignment Integrity:** Admin-managed employees store trimmed fields, lowercase emails, and case-insensitive unique active document/email identifiers. Admin employees cannot hold ride assignments; self-demotion and self-removal are blocked; removing an employee revokes their login and clears assignments; removing a ride clears operator assignments and soft-deletes its schedules.
+- **Login Account & Session Integrity:** Admin-managed accounts enforce one active account per employee, trimmed case-insensitive unique usernames, fixed employee linkage, and an 8–128 character password policy with uppercase, lowercase, digit, and special-character requirements. Deactivation or removal blocks sign-in and invalidates existing sessions on the next authenticated request; employee role changes apply immediately to existing sessions; removal frees the username and employee without deleting the employee. Admins cannot deactivate or remove their own account.
+- **Schedules, Slots & Capacity Validation:** Every ride has non-overlapping operating schedules with fixed-duration time slots and per-slot capacity limits. Each window must fit whole slots, so its duration is an exact multiple of the slot duration. Ticket sales and reschedules are restricted to a maximum **7-day advance window** on active slots (`start_time <= usage_time < end_time`) with available capacity.
+- **Rescheduling, Cancellation & Check-In:** Unused tickets can be rescheduled **at most once** or canceled (individually or as a full sale) only when **more than 24 hours** remain before the scheduled slot. Checking in a ticket (via code or browser QR scan) marks it as used and locks it against reuse, rescheduling, or cancellation.
+- **Unique Tickets & QR Vouchers:** Each ticket has a globally unique identification code, belongs to a single buyer, records the date, time slot, ride, and price snapshot, and provides a printable/downloadable QR voucher.
 
 ### Modules
-- **CRUD:** Users, Employees, Buyers, Rides & Schedules, Sales, and Tickets.
-- **Reports & Queries:**
-  - Total tickets sold across all rides on a specific date.
-  - Total tickets sold for a specific ride on a specific date.
-  - Total sales revenue for a specific day.
-  - Total sales revenue for a specific month and year.
-  - List of ride operators with their assigned rides.
+- **Operations:** Users & Login Accounts, Employees & Ride Assignments, Buyers, Rides & Slot Schedules, Ticket Sales, QR Vouchers, Rescheduling/Cancellations, and Ride Check-In.
+- **Reports & Queries (`Admin` only):**
+  - Total non-canceled tickets sold across all rides on a specific purchase date.
+  - Total non-canceled tickets sold for a specific ride on a specific purchase date.
+  - Total net sales revenue for a specific day.
+  - Total net sales revenue for a specific month and year.
+  - List of active ride operators with all their assigned rides.
   - Top buyer by ticket volume for a specific month and year.
   - Top-selling ride to date.
 
@@ -77,6 +81,7 @@ AetheriaPark/
 ├── .husky/                          # Git hooks (pre-commit, commit-msg, pre-push)
 ├── backend/
 │   ├── Directory.Build.props
+│   ├── global.json                  # Pins the .NET 10 SDK when running from backend/
 │   ├── AetheriaPark.slnx
 │   ├── src/
 │   │   ├── AetheriaPark.API/        # Controllers (by Feature), Middlewares, OpenAPI, Program.cs
@@ -95,17 +100,16 @@ AetheriaPark/
 │   ├── eslint.config.js
 │   ├── package.json
 │   └── src/app/
-│       ├── core/                    # Auth, Guards, Interceptors, Layout
+│       ├── core/                    # Auth, Guards, Interceptors
 │       ├── shared/                  # Reusable UI components & pipes
-│       └── features/                # login, rides, sales, buyers, employees, users, reports
+│       └── features/                # login, portal, rides, sales, buyers, employees, users, reports
 ├── .editorconfig
 ├── .env.example                     # Environment template for PostgreSQL
 ├── .gitattributes
 ├── .gitignore
 ├── AGENTS.md                        # Repository instructions for AI coding agents
-├── compose.yml                      # Local PostgreSQL container
+├── compose.yaml                     # Local PostgreSQL container
 ├── CONTRIBUTING.md
-├── global.json                      # Pins .NET 10 SDK across the monorepo
 ├── LICENSE
 └── README.md
 ```
@@ -126,7 +130,7 @@ AetheriaPark/
 ### 1. Clone and install Git hooks
 
 ```bash
-git clone [https://github.com/hugoesparzac/AetheriaPark.git](https://github.com/hugoesparzac/AetheriaPark.git)
+git clone https://github.com/hugoesparzac/AetheriaPark.git
 cd AetheriaPark
 
 # Restore local .NET tools (Husky.Net) and attach Git hooks
@@ -142,6 +146,24 @@ docker compose up -d
 ```
 
 ### 3. Backend (.NET 10)
+
+Configure local secrets outside the repository (required before the first run):
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=aetheria_park;Username=aetheria_user;Password=change_me_local_password" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:Issuer" "AetheriaPark" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:Audience" "AetheriaParkPortal" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "Jwt:SigningKey" "$(openssl rand -hex 48)" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:FirstName" "Ada" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:LastName" "Lovelace" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:DocumentNumber" "ADMIN-001" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Email" "admin@aetheria.park" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Username" "admin" --project backend/src/AetheriaPark.API
+dotnet user-secrets set "BootstrapAdmin:Password" "change_me_admin_password" --project backend/src/AetheriaPark.API
+```
+
+Use the same PostgreSQL values as `.env`. Never commit real secrets. On startup the API applies EF Core migrations and idempotently seeds the bootstrap Admin account.
+If the API sits behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so rate limiting and audit see the real client IP.
 
 ```bash
 dotnet restore backend/AetheriaPark.slnx

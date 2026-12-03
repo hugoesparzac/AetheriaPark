@@ -8,24 +8,34 @@ Internal web management system for a **single amusement park** (no multi-tenancy
 - **UI copy only:** Spanish is permitted strictly for user-facing interface text (labels, buttons, validation messages shown to end users) when the UI is presented in Spanish.
 
 ### Roles & Core Business Rules
-- **`RideOperator`:** CRUD for rides and operating schedules; registers ticket sales and issues tickets.
-- **`Admin`:** CRUD for buyers, employees, and user account assignments.
-- **Operating Hours Validation:** Every ride has defined operating schedules (e.g., `17:00–20:00`, `20:00–23:00`). Selling a ticket for a time outside the ride's active schedule (`start_time <= usage_time < end_time`) MUST be rejected authoritatively in the backend (`SaleService`) and flagged in the frontend.
-- **Unique Tickets:** Every ticket has a globally unique identification code (enforced with a unique DB index), belongs to a single buyer, and stores the date, time slot, ride reference, and unit price snapshot.
-- **Reporting Queries:** Aggregate reports (tickets sold by date/ride, daily/monthly sales totals, operators with assigned rides, top buyer by month/year, top-selling ride) MUST use direct database projections (`Select` into read-only report DTOs with `AsNoTracking()`), never loading full entity graphs into memory.
+- **`Admin`:** Full CRUD for the ride catalog (`Rides`), `Employees` (including **many-to-many** ride assignments for `RideOperator` staff), employee login accounts (`Users`: create, edit, activate/deactivate, remove), and `Buyers`; exclusive access to all **7 operational and financial reports**.
+- **`RideOperator`:** Views/edits **only their assigned rides** and configures their operating schedules, fixed-duration time slots, and per-slot capacities; searches or registers new `Buyers` (no edit/delete); sells tickets for their assigned active rides, prints/downloads QR ticket vouchers, reschedules or cancels tickets/sales under the 24h rule, and validates visitor check-in on assigned rides.
+- **Ride Catalog Integrity:** Active ride names are stored trimmed and unique ignoring case (partial unique index on `LOWER(name)`); ticket prices are strictly positive `NUMERIC(10,2)`; catalog removals are soft deletes and all mutations are attributed to the acting user.
+- **Staff Management Integrity:** Admin-managed employees store trimmed text, normalize `email` to lowercase, and enforce active `document_number`/`email` uniqueness ignoring case; `Admin` employees cannot hold ride assignments. Admins cannot remove their own employee record or demote their own `Admin` role, and employee removals soft-delete active `employee_rides` rows plus the linked `User` account. Ride removals clear active operator assignments and soft-delete active schedules.
+- **Login Account & Session Integrity:** Login accounts are Admin-managed and limited to one active account per employee. Usernames are stored trimmed and unique ignoring case among non-deleted accounts (deactivated accounts keep their username; removal frees it), employee linkage is fixed after creation, and passwords enforce 8–128 characters with uppercase, lowercase, digit, and special-character requirements (a blank password on edit keeps the current hash). Deactivation/removal blocks new sign-ins, invalidates existing sessions on the next authenticated request, and removal frees the employee for a new account without deleting the employee. Admins cannot deactivate or remove their own account. Every authenticated request revalidates the account and linked employee and projects the employee's current name/role, so role changes apply immediately.
+- **Schedules, Fixed-Duration Slots & Capacity:** Every ride defines non-overlapping operating schedules (daily or by day of week) with a fixed `slot_duration_minutes` and `slot_capacity`; each window must fit whole slots, so its duration is an exact multiple of the slot duration. Selling or rescheduling a ticket outside a valid active slot (`start_time <= usage_time < end_time`, aligned to slot duration), beyond the **7-day maximum advance window**, or when the slot capacity is full MUST be rejected authoritatively in the backend and flagged in the frontend.
+- **Rescheduling, Cancellation & Check-In Rules:**
+  - Tickets can be purchased or rescheduled at most **7 calendar days** ahead of the current park date/time.
+  - An unused, non-canceled ticket may be rescheduled **at most once** (`reschedule_count <= 1`) only when **more than 24 hours** remain before its currently scheduled date/time.
+  - Individual tickets or an entire sale may be canceled (soft-deleted) only when **more than 24 hours** remain before the scheduled date/time of the affected ticket(s) and none have been checked in; canceling an individual ticket recalculates `sales.total_amount` (and soft-deletes the parent `Sale` if no active tickets remain).
+  - Visitor check-in (via `ticket_code` lookup or browser QR scan on an operator's assigned ride) marks the ticket as used (`checked_in_at`), permanently preventing reuse, rescheduling, or cancellation.
+- **Unique Tickets & QR Vouchers:** Every ticket has a globally unique identification code (enforced with a unique DB index), belongs to a single buyer via its parent `Sale`, stores the date, time slot, ride reference, and unit price snapshot, and renders a printable/downloadable voucher with its code and QR.
+- **Reporting Queries (`Admin` only):** Aggregate reports (non-canceled tickets sold by **purchase date** across all rides or by ride, daily/monthly net sales revenue, active operators with all their assigned rides, top buyer by month/year, top-selling ride to date) MUST use direct database projections (`Select` into read-only report DTOs with `AsNoTracking()`), never loading full entity graphs into memory.
 
 ## Stack & Architecture
-- **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, `global.json`, and `compose.yml`.
+- **Monorepo Layout:** `backend/` (.NET 10), `frontend/` (Angular), and `docs/` (domain & database specs) with unified root `.editorconfig`, `.gitattributes`, `.gitignore`, and `compose.yaml`, plus a backend-scoped `global.json`.
 - **Backend (`backend/AetheriaPark.slnx`):**
-  - Runtime & SDK: `.NET 10` (`net10.0`), `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
+  - Runtime & SDK: `.NET 10` (`net10.0`) pinned by `backend/global.json` (run backend commands from `backend/` to honor the pin; CI uses `working-directory: backend`), `Nullable=enable`, `ImplicitUsings=enable` centralized in `backend/Directory.Build.props`.
   - Architecture: 3-layer **N-Tier** (`AetheriaPark.API -> AetheriaPark.Business -> AetheriaPark.Data`) organized **by feature** under `Features/` (`Auth`, `Users`, `Employees`, `Buyers`, `Rides`, `Sales`, `Tickets`, `Reports`).
   - **Strict Layer Boundary:** `AetheriaPark.API` MUST NOT reference `AetheriaPark.Data`. Register persistence in `AetheriaPark.Data/Persistence/DependencyInjection.cs` (`AddDataServices`) and invoke it from `AetheriaPark.Business/Common/DependencyInjection.cs` (`AddBusinessServices`).
-  - Persistence & Validation: PostgreSQL 16 (via `compose.yml`), **EF Core Fluent API** (`IEntityTypeConfiguration<T>` per feature; avoid Data Annotations for schema mapping), `snake_case` schema naming, UUIDv7 PKs (`Guid.CreateVersion7()`), `SaveChangesInterceptor` for audit/soft-delete fields (`deleted_at`), `xmin` optimistic concurrency, and **FluentValidation** in `AetheriaPark.Business`.
+  - **Response DTOs:** API controllers return Business-layer DTOs; never expose `AetheriaPark.Data` entities from endpoints.
+  - Persistence & Validation: PostgreSQL 16 (via `compose.yaml`), **EF Core Fluent API** (`IEntityTypeConfiguration<T>` per feature; avoid Data Annotations for schema mapping), `snake_case` schema naming, UUIDv7 PKs (`Guid.CreateVersion7()`), `SaveChangesInterceptor` for audit/soft-delete fields (`created_at`, `updated_at`, `created_by`/`updated_by` from the JWT `userId` claim, `deleted_at`), `xmin` optimistic concurrency, and **FluentValidation** in `AetheriaPark.Business`.
   - API Docs & Auth: JWT Bearer authentication + native .NET 10 OpenAPI (`Microsoft.OpenApi` v2.x; `Microsoft.OpenApi.Models` does not exist) with **Scalar** (`/scalar/v1`, `/openapi/v1.json`).
   - Testing Framework: Strictly **xUnit** (`[Fact]`, `[Theory]`). Never use MSTest or NUnit.
 - **Frontend (`frontend/`):**
   - Angular (Standalone Components, **Signals**, **Reactive Forms**), TypeScript, ESLint (`@angular-eslint`), and Prettier (`frontend/.prettierrc`).
-  - Architecture: Simplified **Feature-Based** (`core/`, `shared/`, `features/`: `login`, `rides`, `sales`, `buyers`, `employees`, `users`, `reports`) with role-based route guards (`admin.guard.ts`, `ride-operator.guard.ts`).
+  - Architecture: Simplified **Feature-Based** (`core/`, `shared/`, `features/`: `login`, `portal`, `rides`, `sales`, `buyers`, `employees`, `users`, `reports`) with role-based route guards (`admin.guard.ts`, `ride-operator.guard.ts`).
+  - Portal shell: desktop sidebar navigation plus sign-out button; at `≤760px` a topbar hamburger hosts role navigation and sign-out.
   - Testing Framework: Strictly **Vitest**. Never use Jasmine/Karma or Jest.
 
 ## Reference Documentation (Source of Truth)
@@ -48,9 +58,9 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 
 ## Testing Strategy (for `/pair`)
 - **Business Logic & Validation (`AetheriaPark.UnitTests`):** xUnit `[Fact]` / `[Theory]` testing services and validators in isolation—especially operating-hour boundary checks, overlapping schedules, unique ticket code generation, and role/domain errors.
-- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), EF Core constraints (partial unique indexes, unique ticket code, soft deletes), and the 7+ aggregate reporting queries.
-- **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, and component interactions.
-- **Manual Verification:** Visual polish, responsive layout, Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
+- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), immediate session revocation and live role updates on existing tokens, EF Core constraints (partial unique indexes including case-insensitive ride names via `LOWER(name)` and usernames via `LOWER(username)`, unique ticket code, soft deletes), audit attribution, and the 7+ aggregate reporting queries.
+- **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, catalog CRUD interactions, responsive portal navigation, and component interactions.
+- **Manual Verification:** Visual polish and responsive layout (desktop/mobile in a real browser), Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
 
 ## Guardrails (Do Not)
 - Do **not** introduce Clean Architecture, Modular Monolith, Microservices, MediatR, or Redis—keep 3-layer N-Tier by-feature and use `IMemoryCache` if in-memory caching is ever needed.
@@ -84,6 +94,18 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 - **Frontend (Angular / UI):** `angular-developer`, `design-taste-frontend`, `ui-ux-pro-max`
 - **Docker:** `docker-compose-patterns`, `docker-project-foundations`, `docker-build-strategies`
 - **Testing (xUnit / Vitest):** `code-testing`, `assertion-quality`, `test-anti-patterns`, `test-smell-detection`, `test-gap-analysis`, `coverage-analysis`, `run-tests`
+- **Browser verification:** `playwright-cli` (system Chrome; use `--mobile` for responsive checks)
 
 ## Project Conventions & Expensive Decisions
 <!-- Automatically updated when running /backlog and /pair -->
+- **100% Online Web Operation:** Internal browser-based portal only; no offline sync or local queue mode.
+- **Single Park, Single Currency & Spanish-Only UI:** One physical amusement park operating in one configured local timezone and currency (`NUMERIC(10, 2)`), with Spanish UI copy and English code/docs/GitHub issues.
+- **Internal Staff Access Only:** No public visitor portal, self-registration, or online payment checkout.
+- **Many-to-Many Operator–Ride Assignment (`employee_rides`):** A `RideOperator` can be assigned to one or more rides (or temporarily none upon creation), and a ride can have multiple assigned operators. `Admin` staff create/remove rides and manage assignments; operators edit their assigned ride details and schedules, sell tickets, and check in visitors for those rides.
+- **Fixed-Duration Time Slots & Per-Slot Capacity:** Schedules define `slot_duration_minutes` and `slot_capacity`; slot availability is enforced dynamically against non-deleted tickets for `(ride_id, usage_date, usage_time)`.
+- **Immediate Session Validation (No Token Blocklist):** Every authenticated request revalidates the `users` account and linked `employees` row through `SessionValidator`; deactivation/removal or employee soft-deletion invalidates existing JWTs on the next request, and current name/role claims are projected from the employee. There is no refresh-token store or token blocklist.
+- **Browser-Based QR Vouchers & Check-In:** Tickets generate printable/downloadable vouchers with unique code + QR and are checked in via browser camera QR scan or manual code entry (no dedicated physical turnstile hardware integration).
+- **Milestones Roadmap (GitHub Issues `#3`–`#16`):**
+  - `M1: Access, Staff & Ride Catalog` (`#3`–`#7`)
+  - `M2: Visitors, Ticketing & Ride Check-In` (`#8`–`#12`)
+  - `M3: Operational & Financial Reports` (`#13`–`#16`)

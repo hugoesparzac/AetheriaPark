@@ -1,23 +1,253 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text;
+using System.Threading.RateLimiting;
+using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Auth;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Scalar.AspNetCore;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+const string FrontendCorsPolicy = "Frontend";
 
-builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddControllers(options =>
+    options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
+builder.Services.AddProblemDetails();
+_ = builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+    {
+        ValidationProblemDetails problem = new(context.ModelState)
+        {
+            Title = "Datos inválidos",
+            Detail = "Revisa los campos del formulario.",
+            Status = StatusCodes.Status400BadRequest,
+        };
+        return new BadRequestObjectResult(problem);
+    };
+});
+_ = builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = builder.Configuration.GetValue("ForwardedHeaders:ForwardLimit", 1);
+
+    string[] knownProxies = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownProxies")
+        .Get<string[]>() ?? [];
+    foreach (string proxy in knownProxies)
+    {
+        if (IPAddress.TryParse(proxy, out IPAddress? address))
+        {
+            options.KnownProxies.Add(address);
+        }
+    }
+
+    string[] knownNetworks = builder.Configuration
+        .GetSection("ForwardedHeaders:KnownIPNetworks")
+        .Get<string[]>() ?? [];
+    foreach (string network in knownNetworks)
+    {
+        if (System.Net.IPNetwork.TryParse(network, out System.Net.IPNetwork parsed))
+        {
+            options.KnownIPNetworks.Add(parsed);
+        }
+    }
+});
+builder.Services.AddBusinessServices(builder.Configuration);
+_ = builder.Services.AddHttpContextAccessor();
+_ = builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+_ = builder.Services
+    .AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Issuer),
+        "JWT issuer is not configured.")
+    .Validate(
+        options => !string.IsNullOrWhiteSpace(options.Audience),
+        "JWT audience is not configured.")
+    .Validate(
+        options => Encoding.UTF8.GetByteCount(options.SigningKey) >= 32,
+        "JWT signing key must be at least 32 bytes.")
+    .ValidateOnStart();
+
+_ = builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer();
+_ = builder.Services
+    .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IConfiguration>((options, configuration) =>
+    {
+        JwtOptions jwt = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
+            ?? throw new InvalidOperationException("JWT settings are not configured.");
+        if (string.IsNullOrWhiteSpace(jwt.SigningKey))
+        {
+            throw new InvalidOperationException("JWT signing key is not configured.");
+        }
+
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1),
+            NameClaimType = "name",
+            RoleClaimType = "role",
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                string? userIdValue = context.Principal?.FindFirst("userId")?.Value;
+                if (!Guid.TryParse(userIdValue, out Guid userId))
+                {
+                    context.Fail("Token does not identify a login account.");
+                    return;
+                }
+
+                SessionValidator sessionValidator = context.HttpContext.RequestServices
+                    .GetRequiredService<SessionValidator>();
+                AuthenticatedUser? user = await sessionValidator.ValidateAsync(
+                    userId,
+                    context.HttpContext.RequestAborted);
+                if (user is null)
+                {
+                    context.Fail("Login account is inactive or no longer exists.");
+                    return;
+                }
+
+                if (context.Principal?.Identity is not ClaimsIdentity identity)
+                {
+                    context.Fail("Token principal is not a claims identity.");
+                    return;
+                }
+
+                foreach (Claim claim in identity.FindAll("role").ToList())
+                {
+                    identity.RemoveClaim(claim);
+                }
+
+                foreach (Claim claim in identity.FindAll("name").ToList())
+                {
+                    identity.RemoveClaim(claim);
+                }
+
+                identity.AddClaim(new Claim("role", user.Role.ToString()));
+                identity.AddClaim(new Claim("name", user.EmployeeName));
+            },
+        };
+    });
+_ = builder.Services.AddAuthorization();
+string[] allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? ["http://localhost:4200"];
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins = ["http://localhost:4200"];
+}
+
+_ = builder.Services.AddCors(options =>
+    options.AddPolicy(FrontendCorsPolicy, policy =>
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+_ = builder.Services.AddRateLimiter(options =>
+{
+    _ = options.AddPolicy(
+        RateLimitPolicies.Login,
+        context => RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.Headers["Retry-After"] = "60";
+        ProblemDetails problem = new()
+        {
+            Title = "Demasiados intentos",
+            Detail = "Espera un minuto antes de volver a intentar.",
+            Status = StatusCodes.Status429TooManyRequests,
+        };
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            problem,
+            options: null,
+            contentType: "application/problem+json",
+            cancellationToken);
+    };
+});
+_ = builder.Services.AddOpenApi(options =>
+{
+    _ = options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "JWT Bearer token issued by /api/auth/login.",
+        };
+        document.Security ??= [];
+        document.Security.Add(new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference("Bearer", document, null)] = [],
+        });
+        return Task.CompletedTask;
+    });
+    _ = options.AddOperationTransformer((operation, context, _) =>
+    {
+        bool allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
+            .OfType<AllowAnonymousAttribute>()
+            .Any();
+        if (allowsAnonymous)
+        {
+            // An empty array removes the document-level Bearer requirement.
+            operation.Security = [];
+        }
+
+        return Task.CompletedTask;
+    });
+});
 
 WebApplication app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     _ = app.MapOpenApi();
+    _ = app.MapScalarApiReference();
 }
 
-app.UseHttpsRedirection();
+_ = app.UseExceptionHandler();
+_ = app.UseForwardedHeaders();
+_ = app.UseCors(FrontendCorsPolicy);
+_ = app.UseRateLimiter();
+if (!app.Environment.IsEnvironment("Testing"))
+{
+    _ = app.UseHttpsRedirection();
+}
 
-app.UseAuthorization();
+_ = app.UseAuthentication();
+_ = app.UseAuthorization();
+_ = app.MapControllers();
 
-app.MapControllers();
+await app.Services.InitializeDatabaseAsync();
 
-app.Run();
+await app.RunAsync();
+
+public partial class Program;

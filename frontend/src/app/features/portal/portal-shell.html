@@ -1,0 +1,59 @@
+<div class="portal">
+  <header class="topbar">
+    <a class="brand" routerLink="/portal">AetheriaPark</a>
+    <div class="account">
+      <div class="identity">
+        <span class="employee-name">{{ session()?.employeeName }}</span>
+        <span class="role">{{ roleLabel() }}</span>
+      </div>
+      <button type="button" class="sign-out" aria-label="Cerrar sesión" (click)="signOut()">
+        Salir
+      </button>
+      <button
+        type="button"
+        class="menu-toggle"
+        aria-controls="mobile-menu"
+        aria-haspopup="true"
+        [attr.aria-expanded]="menuOpen()"
+        [attr.aria-label]="menuOpen() ? 'Cerrar menú' : 'Abrir menú'"
+        (click)="toggleMenu()"
+      >
+        <span aria-hidden="true">☰</span>
+      </button>
+    </div>
+
+    @if (menuOpen()) {
+      <div id="mobile-menu" class="mobile-menu">
+        <nav aria-label="Navegación móvil">
+          @for (item of navigation(); track item.path) {
+            <a
+              [routerLink]="item.path"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: true }"
+              (click)="closeMenu()"
+              >{{ item.label }}</a
+            >
+          }
+        </nav>
+        <button type="button" class="menu-sign-out" (click)="signOut()">Cerrar sesión</button>
+      </div>
+    }
+  </header>
+
+  <div class="workspace">
+    <nav aria-label="Navegación principal">
+      @for (item of navigation(); track item.path) {
+        <a
+          [routerLink]="item.path"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          >{{ item.label }}</a
+        >
+      }
+    </nav>
+
+    <main class="content">
+      <router-outlet />
+    </main>
+  </div>
+</div>
