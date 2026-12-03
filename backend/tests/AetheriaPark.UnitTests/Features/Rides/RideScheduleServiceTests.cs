@@ -150,6 +150,53 @@ public sealed class RideScheduleServiceTests
         Assert.Equal(0, scheduleRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task AddAsync_DifferentWeekday_Succeeds()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        FakeScheduleRepository scheduleRepository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        scheduleRepository.Schedules.Add(new RideSchedule
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        });
+        RideScheduleService service = new(repository, scheduleRepository);
+        RideScheduleRequest request = new(
+            2,
+            new TimeOnly(10, 0),
+            new TimeOnly(12, 0),
+            30,
+            20);
+
+        // Act
+        RideScheduleResponse created = await service.AddAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        RideSchedule schedule = Assert.Single(scheduleRepository.AddedSchedules);
+        Assert.Equal((short)2, schedule.DayOfWeek);
+        Assert.Equal(schedule.Id, created.Id);
+        Assert.Equal(1, scheduleRepository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Rides { get; } = [];
