@@ -29,6 +29,7 @@ public static class DataServiceCollectionExtensions
         });
         _ = services.AddScoped<IEmployeeRepository, EmployeeRepository>();
         _ = services.AddScoped<IRideRepository, RideRepository>();
+        _ = services.AddScoped<IRideScheduleRepository, RideScheduleRepository>();
         _ = services.AddScoped<IUserRepository, UserRepository>();
 
         return services;

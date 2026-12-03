@@ -1,0 +1,138 @@
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Data.Features.Rides;
+
+namespace AetheriaPark.UnitTests.Features.Rides;
+
+public sealed class RideScheduleServiceTests
+{
+    [Fact]
+    public async Task AddAsync_BackToBackWindows_Succeeds()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        FakeScheduleRepository scheduleRepository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        scheduleRepository.Schedules.Add(new RideSchedule
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        });
+        RideScheduleService service = new(repository, scheduleRepository);
+        RideScheduleRequest request = new(
+            1,
+            new TimeOnly(12, 0),
+            new TimeOnly(14, 0),
+            30,
+            20);
+
+        // Act
+        RideScheduleResponse created = await service.AddAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        RideSchedule schedule = Assert.Single(scheduleRepository.AddedSchedules);
+        Assert.Equal(ride.Id, schedule.RideId);
+        Assert.Equal(new TimeOnly(12, 0), schedule.StartTime);
+        Assert.Equal(new TimeOnly(14, 0), schedule.EndTime);
+        Assert.Equal(schedule.Id, created.Id);
+        Assert.Equal(1, scheduleRepository.SaveChangesCount);
+    }
+
+    private sealed class FakeRideRepository : IRideRepository
+    {
+        public List<Ride> Rides { get; } = [];
+
+        public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
+
+        public Task<Ride?> FindAssignedByIdAsync(
+            Guid rideId,
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Ride?>(null);
+
+        public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.ToList());
+
+        public Task<List<Ride>> GetAssignedAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<Ride>>([]);
+
+        public Task<bool> ExistsByNameAsync(
+            string name,
+            Guid? excludeRideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(false);
+
+        public Task AddAsync(Ride ride, CancellationToken cancellationToken)
+        {
+            Rides.Add(ride);
+            return Task.CompletedTask;
+        }
+
+        public void Remove(Ride ride) => Rides.Remove(ride);
+
+        public Task ClearActiveAssignmentsAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class FakeScheduleRepository : IRideScheduleRepository
+    {
+        public List<RideSchedule> Schedules { get; } = [];
+
+        public List<RideSchedule> AddedSchedules { get; } = [];
+
+        public int SaveChangesCount { get; private set; }
+
+        public Task<bool> HasOverlapAsync(
+            Guid rideId,
+            short? dayOfWeek,
+            TimeOnly startTime,
+            TimeOnly endTime,
+            Guid? excludeScheduleId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Schedules.Any(schedule =>
+                    schedule.RideId == rideId
+                    && (schedule.DayOfWeek == null
+                        || dayOfWeek == null
+                        || schedule.DayOfWeek == dayOfWeek)
+                    && schedule.StartTime < endTime
+                    && schedule.EndTime > startTime
+                    && schedule.Id != excludeScheduleId));
+
+        public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
+        {
+            AddedSchedules.Add(schedule);
+            return Task.CompletedTask;
+        }
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            SaveChangesCount++;
+            return Task.CompletedTask;
+        }
+    }
+}

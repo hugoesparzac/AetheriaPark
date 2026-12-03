@@ -1,0 +1,83 @@
+using AetheriaPark.Data.Features.Rides;
+
+namespace AetheriaPark.Business.Features.Rides;
+
+public sealed class RideScheduleService(
+    IRideRepository rideRepository,
+    IRideScheduleRepository scheduleRepository)
+{
+    public async Task<RideScheduleResponse> AddAsync(
+        Guid rideId,
+        string role,
+        Guid actorEmployeeId,
+        RideScheduleRequest request,
+        CancellationToken cancellationToken)
+    {
+        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+
+        bool overlaps = await scheduleRepository.HasOverlapAsync(
+            rideId,
+            request.DayOfWeek,
+            request.StartTime,
+            request.EndTime,
+            null,
+            cancellationToken);
+        if (overlaps)
+        {
+            throw new RideScheduleOverlapException(
+                "La franja se superpone con otro horario activo de la atracción.");
+        }
+
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = rideId,
+            DayOfWeek = request.DayOfWeek,
+            StartTime = request.StartTime,
+            EndTime = request.EndTime,
+            SlotDurationMinutes = request.SlotDurationMinutes,
+            SlotCapacity = request.SlotCapacity,
+        };
+
+        await scheduleRepository.AddAsync(schedule, cancellationToken);
+        await scheduleRepository.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(schedule);
+    }
+
+    private async Task EnsureRideAccessAsync(
+        Guid rideId,
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
+        Ride? ride = isAdmin
+            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            : await rideRepository.FindAssignedByIdAsync(
+                rideId,
+                actorEmployeeId,
+                cancellationToken);
+        if (ride is not null)
+        {
+            return;
+        }
+
+        if (!isAdmin)
+        {
+            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        }
+
+        throw new RideNotFoundException("La atracción no existe.");
+    }
+
+    private static RideScheduleResponse ToResponse(RideSchedule schedule) =>
+        new(
+            schedule.Id,
+            schedule.RideId,
+            schedule.DayOfWeek,
+            schedule.StartTime,
+            schedule.EndTime,
+            schedule.SlotDurationMinutes,
+            schedule.SlotCapacity);
+}
