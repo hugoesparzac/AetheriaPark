@@ -9,7 +9,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
-import { Ride, RideInput, RideService } from './ride.service';
+import { Ride, RideInput, RideSchedule, RideScheduleInput, RideService } from './ride.service';
 
 @Component({
   selector: 'app-ride-catalog',
@@ -26,8 +26,22 @@ export class RideCatalog {
     () => this.authService.session()?.role === 'RideOperator'
   );
   protected readonly rides = signal<Ride[]>([]);
+  protected readonly schedules = signal<RideSchedule[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly scheduleError = signal<string | null>(null);
+  protected readonly editingRide = computed(
+    () => this.rides().find((ride) => ride.id === this.editingId()) ?? null
+  );
+  protected readonly weekDays = [
+    { value: '0', label: 'Domingo' },
+    { value: '1', label: 'Lunes' },
+    { value: '2', label: 'Martes' },
+    { value: '3', label: 'Miércoles' },
+    { value: '4', label: 'Jueves' },
+    { value: '5', label: 'Viernes' },
+    { value: '6', label: 'Sábado' },
+  ];
   protected readonly form = this.formBuilder.group({
     name: ['', [Validators.required, trimmedRequired, trimmedMaxLength(100)]],
     description: ['', [trimmedMaxLength(500)]],
@@ -37,6 +51,13 @@ export class RideCatalog {
     ],
     isActive: [true],
   });
+  protected readonly scheduleForm = this.formBuilder.group({
+    dayOfWeek: ['daily'],
+    startTime: ['10:00', Validators.required],
+    endTime: ['12:00', Validators.required],
+    slotDurationMinutes: [30, [Validators.required, Validators.min(1)]],
+    slotCapacity: [20, [Validators.required, Validators.min(1)]],
+  });
 
   constructor() {
     this.loadRides();
@@ -45,6 +66,9 @@ export class RideCatalog {
   protected editRide(ride: Ride): void {
     this.editingId.set(ride.id);
     this.errorMessage.set(null);
+    this.scheduleError.set(null);
+    this.resetScheduleForm();
+    this.loadSchedules(ride.id);
     this.form.setValue({
       name: ride.name,
       description: ride.description ?? '',
@@ -55,8 +79,11 @@ export class RideCatalog {
 
   protected cancelEdit(): void {
     this.editingId.set(null);
+    this.schedules.set([]);
     this.errorMessage.set(null);
+    this.scheduleError.set(null);
     this.resetForm();
+    this.resetScheduleForm();
   }
 
   protected deleteRide(ride: Ride): void {
@@ -107,6 +134,65 @@ export class RideCatalog {
     });
   }
 
+  protected submitSchedule(): void {
+    if (this.scheduleForm.invalid) {
+      this.scheduleForm.markAllAsTouched();
+      return;
+    }
+
+    const rideId = this.editingId();
+    if (rideId === null) {
+      return;
+    }
+
+    const value = this.scheduleForm.getRawValue();
+    const input: RideScheduleInput = {
+      dayOfWeek: value.dayOfWeek === 'daily' ? null : Number(value.dayOfWeek),
+      startTime: `${value.startTime}:00`,
+      endTime: `${value.endTime}:00`,
+      slotDurationMinutes: value.slotDurationMinutes,
+      slotCapacity: value.slotCapacity,
+    };
+
+    this.scheduleError.set(null);
+    this.rideService.createSchedule(rideId, input).subscribe({
+      next: () => {
+        this.resetScheduleForm();
+        this.loadSchedules(rideId);
+      },
+      error: (error: unknown) => this.scheduleError.set(scheduleErrorMessage(error)),
+    });
+  }
+
+  protected dayLabel(dayOfWeek: number | null): string {
+    if (dayOfWeek === null) {
+      return 'Todos los días';
+    }
+
+    return this.weekDays.find((day) => day.value === String(dayOfWeek))?.label ?? '';
+  }
+
+  protected formatTime(time: string): string {
+    return time.slice(0, 5);
+  }
+
+  private loadSchedules(rideId: string): void {
+    this.rideService.listSchedules(rideId).subscribe({
+      next: (schedules) => this.schedules.set(schedules),
+      error: () => this.scheduleError.set('No se pudieron cargar los horarios.'),
+    });
+  }
+
+  private resetScheduleForm(): void {
+    this.scheduleForm.reset({
+      dayOfWeek: 'daily',
+      startTime: '10:00',
+      endTime: '12:00',
+      slotDurationMinutes: 30,
+      slotCapacity: 20,
+    });
+  }
+
   private resetForm(): void {
     this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
   }
@@ -135,6 +221,26 @@ function trimmedMaxLength(maxLength: number) {
 function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {
   const value = control.value as number;
   return Number.isFinite(value) && Number(value.toFixed(2)) === value ? null : { decimals: true };
+}
+
+function scheduleErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    if (error.status === 409) {
+      return detail ?? 'El horario se superpone con otro existente.';
+    }
+
+    if (error.status === 400) {
+      const problem = error.error as {
+        detail?: string;
+        errors?: Record<string, string[]>;
+      } | null;
+      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+      return firstError ?? problem?.detail ?? 'Revisa los datos del horario.';
+    }
+  }
+
+  return 'No se pudo guardar el horario. Intenta nuevamente.';
 }
 
 function rideErrorMessage(error: unknown): string {

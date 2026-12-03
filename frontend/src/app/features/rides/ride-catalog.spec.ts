@@ -74,6 +74,132 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_addsDailyAndWeekdaySchedules', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-ride"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    setInputValue(fixture.nativeElement, '#schedule-start', '10:00');
+    setInputValue(fixture.nativeElement, '#schedule-end', '12:00');
+    setInputValue(fixture.nativeElement, '#schedule-duration', '30');
+    setInputValue(fixture.nativeElement, '#schedule-capacity', '20');
+    const scheduleForm = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-form"]'
+    ) as HTMLFormElement;
+    scheduleForm.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const dailyRequest = httpMock.expectOne('/api/rides/ride-1/schedules');
+    const dailyBody = dailyRequest.request.body as Record<string, unknown>;
+    dailyRequest.flush({
+      id: 'schedule-1',
+      rideId: 'ride-1',
+      dayOfWeek: null,
+      startTime: '10:00:00',
+      endTime: '12:00:00',
+      slotDurationMinutes: 30,
+      slotCapacity: 20,
+    });
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([
+      {
+        id: 'schedule-1',
+        rideId: 'ride-1',
+        dayOfWeek: null,
+        startTime: '10:00:00',
+        endTime: '12:00:00',
+        slotDurationMinutes: 30,
+        slotCapacity: 20,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    setSelectValue(fixture.nativeElement, '#schedule-day', '3');
+    setInputValue(fixture.nativeElement, '#schedule-start', '14:00');
+    setInputValue(fixture.nativeElement, '#schedule-end', '16:00');
+    setInputValue(fixture.nativeElement, '#schedule-duration', '60');
+    setInputValue(fixture.nativeElement, '#schedule-capacity', '40');
+    scheduleForm.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const weekdayRequest = httpMock.expectOne('/api/rides/ride-1/schedules');
+    const weekdayBody = weekdayRequest.request.body as Record<string, unknown>;
+    weekdayRequest.flush({
+      id: 'schedule-2',
+      rideId: 'ride-1',
+      dayOfWeek: 3,
+      startTime: '14:00:00',
+      endTime: '16:00:00',
+      slotDurationMinutes: 60,
+      slotCapacity: 40,
+    });
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([
+      {
+        id: 'schedule-1',
+        rideId: 'ride-1',
+        dayOfWeek: null,
+        startTime: '10:00:00',
+        endTime: '12:00:00',
+        slotDurationMinutes: 30,
+        slotCapacity: 20,
+      },
+      {
+        id: 'schedule-2',
+        rideId: 'ride-1',
+        dayOfWeek: 3,
+        startTime: '14:00:00',
+        endTime: '16:00:00',
+        slotDurationMinutes: 60,
+        slotCapacity: 40,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(dailyRequest.request.method).toBe('POST');
+    expect(dailyBody['dayOfWeek']).toBeNull();
+    expect(weekdayRequest.request.method).toBe('POST');
+    expect(weekdayBody['dayOfWeek']).toBe(3);
+    const rows = fixture.nativeElement.querySelectorAll(
+      '[data-testid="schedule-row"]'
+    ) as NodeListOf<HTMLElement>;
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('Todos los días');
+    expect(rows[1].textContent).toContain('Miércoles');
+    httpMock.verify();
+  });
+
   it('rideCatalog_loadsAndDisplaysRides_withPriceAndSpanishStatus', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -342,6 +468,7 @@ describe('RideCatalog', () => {
     // Act
     editButton.click();
     fixture.detectChanges();
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([]);
     setInputValue(fixture.nativeElement, '#ride-name', 'Montaña Rusa Extrema');
     setInputValue(fixture.nativeElement, '#ride-description', 'Renovada');
     setInputValue(fixture.nativeElement, '#ride-price', '199.99');
@@ -498,4 +625,10 @@ function setInputValue(root: HTMLElement, selector: string, value: string): void
   const input = root.querySelector(selector) as HTMLInputElement;
   input.value = value;
   input.dispatchEvent(new Event('input'));
+}
+
+function setSelectValue(root: HTMLElement, selector: string, value: string): void {
+  const select = root.querySelector(selector) as HTMLSelectElement;
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
 }

@@ -106,6 +106,90 @@
     </form>
   }
 
+  @if (editingId()) {
+    <section class="schedule-panel">
+      <h3>Horarios de {{ editingRide()?.name }}</h3>
+      <form
+        class="schedule-form"
+        data-testid="schedule-form"
+        [formGroup]="scheduleForm"
+        (ngSubmit)="submitSchedule()"
+        novalidate
+      >
+        <div class="field">
+          <label for="schedule-day">Día</label>
+          <select id="schedule-day" formControlName="dayOfWeek">
+            <option value="daily">Todos los días</option>
+            @for (day of weekDays; track day.value) {
+              <option [value]="day.value">{{ day.label }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="schedule-start">Apertura</label>
+          <input id="schedule-start" type="time" formControlName="startTime" />
+        </div>
+
+        <div class="field">
+          <label for="schedule-end">Cierre</label>
+          <input id="schedule-end" type="time" formControlName="endTime" />
+        </div>
+
+        <div class="field">
+          <label for="schedule-duration">Duración (min)</label>
+          <input
+            id="schedule-duration"
+            type="number"
+            min="1"
+            formControlName="slotDurationMinutes"
+          />
+        </div>
+
+        <div class="field">
+          <label for="schedule-capacity">Capacidad</label>
+          <input id="schedule-capacity" type="number" min="1" formControlName="slotCapacity" />
+        </div>
+
+        <button type="submit">Agregar horario</button>
+      </form>
+
+      @if (scheduleError()) {
+        <p class="form-error" role="alert">{{ scheduleError() }}</p>
+      }
+
+      <div class="table-scroll">
+        <table>
+          <caption class="sr-only">
+            Horarios configurados
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Día</th>
+              <th scope="col">Horario</th>
+              <th scope="col">Franja</th>
+              <th scope="col">Capacidad</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (schedule of schedules(); track schedule.id) {
+              <tr data-testid="schedule-row">
+                <td>{{ dayLabel(schedule.dayOfWeek) }}</td>
+                <td>{{ formatTime(schedule.startTime) }}–{{ formatTime(schedule.endTime) }}</td>
+                <td>{{ schedule.slotDurationMinutes }} min</td>
+                <td>{{ schedule.slotCapacity }}</td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">Sin horarios configurados.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
   <div class="table-scroll">
     <table>
       <caption class="sr-only">
