@@ -91,15 +91,15 @@ Many-to-many join table assigning one or more rides to `RideOperator` employees 
 
 ## 5. `users`
 
-Stores authentication credentials provisioned by `Admin` staff and linked 1-to-1 with an `employees` record.
+Stores authentication credentials managed by `Admin` staff. Each account belongs to exactly one employee, an employee has at most one active account, and soft-deleting an account frees both its username and employee for a replacement.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
 |`id`|`uuid`|No|`PK`|Unique user account identifier.|
-|`employee_id`|`uuid`|No|`FK -> employees(id)`, `UNIQUE` (where `deleted_at IS NULL`)|Employee who owns this login account.|
-|`username`|`varchar(50)`|No|`UNIQUE (LOWER(username))` (where `deleted_at IS NULL`)|Unique login identifier stored trimmed; uniqueness ignores case.|
+|`employee_id`|`uuid`|No|`FK -> employees(id)`, `UNIQUE` (where `deleted_at IS NULL`)|Employee who owns this login account; only one active account per employee.|
+|`username`|`varchar(50)`|No|`UNIQUE (LOWER(username))` (where `deleted_at IS NULL`)|Unique login identifier stored trimmed; uniqueness and sign-in lookup ignore case and surrounding whitespace.|
 |`password_hash`|`varchar(255)`|No|—|Salted BCrypt password hash.|
-|`is_active`|`boolean`|No|`DEFAULT true`|Allows revoking login access without soft-deleting the account.|
+|`is_active`|`boolean`|No|`DEFAULT true`|Allows revoking sign-in and existing sessions without soft-deleting the account; deactivated accounts keep their username.|
 |`last_login_at`|`timestamptz`|Yes|—|UTC timestamp of the user's most recent successful authentication.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
 
@@ -168,7 +168,7 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 |`employee_rides`|`ux_employee_rides_employee_ride_active`|`(employee_id, ride_id)` WHERE `deleted_at IS NULL`|Prevents duplicate active operator-to-ride assignments.|
 |`employee_rides`|`ix_employee_rides_ride_id`|`(ride_id)`|Optimizes lookup of operators assigned to a ride.|
 |`users`|`ux_users_employee_id_active`|`(employee_id)` WHERE `deleted_at IS NULL`|Enforces 1-to-1 active user per employee.|
-|`users`|`ux_users_username_active`|`(LOWER(username))` WHERE `deleted_at IS NULL`|Prevents duplicate active usernames ignoring case and supports login lookup.|
+|`users`|`ux_users_username_active`|`(LOWER(username))` WHERE `deleted_at IS NULL`|Prevents duplicate active usernames ignoring case and supports case-insensitive login lookup.|
 |`buyers`|`ux_buyers_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate buyer registrations.|
 |`sales`|`ix_sales_sale_date`|`(sale_date)`|Optimizes daily/monthly ticket volume and revenue reports by purchase date.|
 |`sales`|`ix_sales_buyer_sale_date`|`(buyer_id, sale_date)`|Optimizes top buyer per month/year report.|

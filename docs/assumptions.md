@@ -37,11 +37,12 @@ This document records the functional, security, data modeling, and reporting ass
 
 ## 2. Authentication & Authorization Assumptions
 
-- **Internal Staff Only:** No public self-registration exists. Administrative employees (`Admin`) create `Employee` records and provision their `User` credentials.
+- **Internal Staff Only:** No public self-registration exists. Administrative employees (`Admin`) create `Employee` records and create, edit, deactivate, or remove their `User` credentials.
 - **Initial Bootstrap Account:** At least one initial `Admin` employee and linked `User` account are provisioned via an idempotent database seeder on first startup (credentials injected via environment variables / user secrets, never hardcoded).
-- **Single Source of Truth for Roles:** The employee's role (`Admin` or `RideOperator`) lives on `employees.role` rather than being duplicated on `users`. JWT role claims are issued from `employees.role` during login, preventing role drift between the two tables.
-- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`. Deactivating a `User` (`is_active = false`) blocks login immediately without deleting historical sales or check-ins linked to the employee. Removing an employee soft-deletes the linked `User` account.
-- **Password Security:** Passwords are stored exclusively as salted hashes (`BCrypt`) and never returned in DTOs or logs.
+- **Single Source of Truth for Roles:** The employee's role (`Admin` or `RideOperator`) lives on `employees.role` rather than being duplicated on `users`. JWT role claims are issued from `employees.role` during login, and every authenticated request re-reads the linked employee to project the current name/role, so role changes take effect immediately.
+- **Account Lifecycle:** An `Employee` may exist without a `User` account (`1` to `0..1`), but every `User` must belong to exactly one `Employee`, and an employee has at most one active account. Usernames are stored trimmed and are unique ignoring case among non-deleted accounts; deactivated accounts keep their username, while removing an account frees both the username and the employee for a new account without deleting the employee. Deactivating an account blocks login immediately and invalidates existing sessions on the next authenticated request; removing an employee soft-deletes the linked `User` account. Admins cannot deactivate or remove their own signed-in account.
+- **Per-Request Session Validation:** JWT validation re-checks that the token's `userId` still maps to an active `User` whose linked `Employee` is not soft-deleted. Invalid sessions return `401`; valid sessions receive the employee's current name and role. Deactivation, removal, and employee removal therefore revoke existing tokens without a token blocklist or refresh-token store.
+- **Password Security:** Passwords are stored exclusively as salted hashes (`BCrypt`) and never returned in DTOs or logs. Passwords must be 8–128 characters and include at least one uppercase letter, one lowercase letter, one digit, and one special character; on edit a blank password keeps the current hash.
 
 ---
 

@@ -109,7 +109,7 @@ classDiagram
 
 ## Key Relationship Notes
 
-- **`Employee` ↔ `User` (`1` to `0..1`):** Administrative staff can register an employee first and assign a login account later. Every `User` maps to exactly one `Employee`.
+- **`Employee` ↔ `User` (`1` to `0..1`):** Administrative staff can register an employee first and assign a login account later. Every `User` maps to exactly one `Employee`, an employee has at most one active account, usernames are unique ignoring case, and removing an account frees the username and employee for a replacement without deleting the employee.
 - **`Employee` ↔ `Ride` via `EmployeeRide` (`0..*` to `0..*`):** Each `RideOperator` can be assigned to one or more rides (or temporarily none before assignment), and each `Ride` can have one or more assigned `RideOperator` employees. `Admin` employees never have `EmployeeRide` assignments.
 - **`Ride` ◆— `RideSchedule` (`1` to `0..*`):** Operating time windows belong exclusively to a ride (`0..*` upon ride creation by an `Admin` before a `RideOperator` configures schedules; rides require active schedules before selling tickets). `DayOfWeek = null` represents a daily schedule, and each block defines `SlotDurationMinutes` and `SlotCapacity`.
 - **`Sale` ◆— `Ticket` (`1` to `1..*`):** A sale groups one or more tickets purchased in a single transaction by one `Buyer` and registered by one `RideOperator` for their assigned active rides. Each `Ticket` tracks single-time rescheduling (`RescheduleCount <= 1`) and ride entry validation (`CheckedInAt`, `CheckedInByEmployeeId`).
