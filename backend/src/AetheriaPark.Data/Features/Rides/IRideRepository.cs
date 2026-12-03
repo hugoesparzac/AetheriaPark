@@ -4,6 +4,11 @@ public interface IRideRepository
 {
     Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken);
 
+    Task<Ride?> FindAssignedByIdAsync(
+        Guid rideId,
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
     Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken);
 
     Task<List<Ride>> GetAssignedAsync(Guid employeeId, CancellationToken cancellationToken);

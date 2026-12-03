@@ -10,6 +10,17 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
     public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
         dbContext.Rides.SingleOrDefaultAsync(ride => ride.Id == rideId, cancellationToken);
 
+    public Task<Ride?> FindAssignedByIdAsync(
+        Guid rideId,
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment =>
+                assignment.EmployeeId == employeeId && assignment.RideId == rideId)
+            .Select(assignment => assignment.Ride)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
         dbContext.Rides
             .AsNoTracking()

@@ -28,8 +28,9 @@ public sealed class RidesController(
     }
 
     [HttpGet("{id:guid}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RideResponse>> GetRide(
         Guid id,
@@ -37,8 +38,18 @@ public sealed class RidesController(
     {
         try
         {
-            RideResponse ride = await rideService.GetByIdAsync(id, cancellationToken);
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            RideResponse ride = await rideService.GetByIdAsync(
+                id,
+                role,
+                employeeId,
+                cancellationToken);
             return Ok(ride);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
         }
         catch (RideNotFoundException exception)
         {

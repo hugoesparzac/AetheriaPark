@@ -52,10 +52,26 @@ public sealed class RideService(IRideRepository rideRepository)
 
     public async Task<RideResponse> GetByIdAsync(
         Guid rideId,
+        string role,
+        Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            ?? throw new RideNotFoundException("La atracción no existe.");
+        bool isAdmin = string.Equals(role, "Admin", StringComparison.Ordinal);
+        Ride? ride = isAdmin
+            ? await rideRepository.FindByIdAsync(rideId, cancellationToken)
+            : await rideRepository.FindAssignedByIdAsync(
+                rideId,
+                actorEmployeeId,
+                cancellationToken);
+        if (ride is null)
+        {
+            if (!isAdmin)
+            {
+                throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            }
+
+            throw new RideNotFoundException("La atracción no existe.");
+        }
 
         return ToResponse(ride);
     }

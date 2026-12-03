@@ -255,6 +255,14 @@ public sealed class RideServiceTests
         public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
             Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
 
+        public Task<Ride?> FindAssignedByIdAsync(
+            Guid rideId,
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Rides.SingleOrDefault(ride =>
+                    ride.Id == rideId && AssignedRideIds.Contains(ride.Id)));
+
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
 

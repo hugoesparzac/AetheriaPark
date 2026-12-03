@@ -728,6 +728,12 @@ public sealed class EmployeeServiceTests
         public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
             Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
 
+        public Task<Ride?> FindAssignedByIdAsync(
+            Guid rideId,
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Ride?>(null);
+
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
 
