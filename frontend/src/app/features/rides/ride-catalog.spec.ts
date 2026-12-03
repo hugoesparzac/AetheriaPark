@@ -1,11 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 import { AuthService } from '../../core/auth/auth.service';
 import { RideCatalog } from './ride-catalog';
 
 describe('RideCatalog', () => {
+  beforeEach(() => localStorage.clear());
+
   it('rideCatalog_rideOperator_showsMisAtraccionesAndSpanishEmptyState', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -31,6 +33,44 @@ describe('RideCatalog', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Mis atracciones');
     expect(text).toContain('No tienes atracciones asignadas.');
+    httpMock.verify();
+  });
+
+  it('rideCatalog_rideOperator_hidesCreateAndDeleteControls', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('form')).toBeNull();
+    expect(element.querySelectorAll('[data-testid="delete-ride"]').length).toBe(0);
+    expect(element.querySelectorAll('[data-testid="edit-ride"]').length).toBe(1);
+    expect(element.textContent).toContain('Montaña Rusa');
     httpMock.verify();
   });
 
