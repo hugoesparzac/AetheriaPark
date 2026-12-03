@@ -387,9 +387,62 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(persisted.DeletedAt);
     }
 
+    [Fact]
+    public async Task GetRides_RideOperator_ReturnsOnlyAssignedRides()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid assignedId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride assigned = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            Ride unassigned = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Carrusel",
+                TicketPrice = 80m,
+                IsActive = true,
+            };
+            db.Rides.AddRange(assigned, unassigned);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = assigned.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            assignedId = assigned.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        RideResponse[]? rides = await response.Content.ReadFromJsonAsync<RideResponse[]>();
+        Assert.NotNull(rides);
+        RideResponse ride = Assert.Single(rides);
+        Assert.Equal(assignedId, ride.Id);
+        Assert.Equal("Montaña Rusa", ride.Name);
+    }
+
     [Theory]
     [InlineData("GET", null, HttpStatusCode.Unauthorized)]
-    [InlineData("GET", "RideOperator", HttpStatusCode.Forbidden)]
+    [InlineData("GET", "RideOperator", HttpStatusCode.OK)]
     [InlineData("GET_ID", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET_ID", "RideOperator", HttpStatusCode.Forbidden)]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
@@ -398,7 +451,7 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     [InlineData("PUT", "RideOperator", HttpStatusCode.Forbidden)]
     [InlineData("DELETE", null, HttpStatusCode.Unauthorized)]
     [InlineData("DELETE", "RideOperator", HttpStatusCode.Forbidden)]
-    public async Task RidesEndpoints_ReturnUnauthorizedWithoutToken_AndForbiddenForRideOperator(
+    public async Task RidesEndpoints_ReturnUnauthorizedWithoutToken_AndRestrictRideOperator(
         string method,
         string? role,
         HttpStatusCode expectedStatus)
