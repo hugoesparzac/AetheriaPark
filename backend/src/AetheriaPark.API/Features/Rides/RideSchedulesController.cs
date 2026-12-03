@@ -83,6 +83,84 @@ public sealed class RideSchedulesController(
         }
     }
 
+    [HttpPut("{scheduleId:guid}")]
+    [Authorize(Roles = "Admin,RideOperator")]
+    [ProducesResponseType<RideScheduleResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RideScheduleResponse>> UpdateSchedule(
+        Guid rideId,
+        Guid scheduleId,
+        [FromBody] RideScheduleRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        ValidationResult validation = await rideScheduleRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        try
+        {
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            RideScheduleResponse response = await rideScheduleService.UpdateAsync(
+                rideId,
+                scheduleId,
+                role,
+                employeeId,
+                request,
+                cancellationToken);
+            return Ok(response);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (RideScheduleNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Franja no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (RideScheduleOverlapException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Horario superpuesto",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+    }
+
     private Guid? GetActorEmployeeId() =>
         Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
             ? employeeId

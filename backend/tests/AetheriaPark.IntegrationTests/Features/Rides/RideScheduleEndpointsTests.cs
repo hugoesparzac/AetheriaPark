@@ -151,6 +151,80 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(0, await dbAssert.RideSchedules.CountAsync());
     }
 
+    [Fact]
+    public async Task PutSchedule_RideOperatorAssignedRide_PersistsWithActorAudit()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        Guid scheduleId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+            scheduleId = schedule.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/rides/{rideId}/schedules/{scheduleId}",
+            new
+            {
+                DayOfWeek = (short)2,
+                StartTime = "15:00:00",
+                EndTime = "17:00:00",
+                SlotDurationMinutes = 60,
+                SlotCapacity = 40,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        RideScheduleResponse? updated =
+            await response.Content.ReadFromJsonAsync<RideScheduleResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal((short)2, updated.DayOfWeek);
+        Assert.Equal(new TimeOnly(15, 0), updated.StartTime);
+        Assert.Equal(60, updated.SlotDurationMinutes);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        RideSchedule persisted = await dbAssert.RideSchedules
+            .SingleAsync(schedule => schedule.Id == scheduleId);
+        Assert.Equal((short)2, persisted.DayOfWeek);
+        Assert.Equal(new TimeOnly(17, 0), persisted.EndTime);
+        Assert.Equal(40, persisted.SlotCapacity);
+        Assert.Equal(userId, persisted.UpdatedBy);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
