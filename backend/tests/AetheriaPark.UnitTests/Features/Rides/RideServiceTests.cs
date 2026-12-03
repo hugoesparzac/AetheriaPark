@@ -182,6 +182,40 @@ public sealed class RideServiceTests
     }
 
     [Fact]
+    public async Task DeleteAsync_ClearsActiveSchedules()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        };
+        repository.Rides.Add(ride);
+        repository.Schedules.Add(schedule);
+        RideService service = new(repository);
+
+        // Act
+        await service.DeleteAsync(ride.Id, CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(schedule.DeletedAt);
+        Assert.Equal(1, repository.SaveChangesCount);
+    }
+
+    [Fact]
     public async Task DeleteAsync_ReturnsNotFound_WhenRideDoesNotExist()
     {
         // Arrange
@@ -256,6 +290,8 @@ public sealed class RideServiceTests
 
         public List<Ride> Rides { get; } = [];
 
+        public List<RideSchedule> Schedules { get; } = [];
+
         public List<string> ExistingNames { get; } = [];
 
         public HashSet<Guid> AssignedRideIds { get; } = [];
@@ -311,6 +347,19 @@ public sealed class RideServiceTests
             Guid rideId,
             CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task ClearActiveSchedulesAsync(
+            Guid rideId,
+            CancellationToken cancellationToken)
+        {
+            foreach (RideSchedule schedule in Schedules.Where(schedule =>
+                schedule.RideId == rideId))
+            {
+                schedule.DeletedAt = DateTimeOffset.UtcNow;
+            }
+
+            return Task.CompletedTask;
+        }
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {

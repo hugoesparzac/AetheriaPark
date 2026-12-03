@@ -761,6 +761,11 @@ public sealed class EmployeeServiceTests
             CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task ClearActiveSchedulesAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task SaveChangesAsync(CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }

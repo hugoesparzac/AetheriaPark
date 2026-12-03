@@ -22,6 +22,8 @@ public interface IRideRepository
 
     Task ClearActiveAssignmentsAsync(Guid rideId, CancellationToken cancellationToken);
 
+    Task ClearActiveSchedulesAsync(Guid rideId, CancellationToken cancellationToken);
+
     void Remove(Ride ride);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);

@@ -78,6 +78,25 @@ public sealed class RideScheduleService(
         return ToResponse(schedule);
     }
 
+    public async Task RemoveAsync(
+        Guid rideId,
+        Guid scheduleId,
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+
+        RideSchedule schedule = await scheduleRepository.FindByIdAsync(
+            scheduleId,
+            rideId,
+            cancellationToken)
+            ?? throw new RideScheduleNotFoundException("La franja no existe.");
+
+        scheduleRepository.Remove(schedule);
+        await scheduleRepository.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task EnsureRideAccessAsync(
         Guid rideId,
         string role,

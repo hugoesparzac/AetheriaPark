@@ -249,6 +249,60 @@ public sealed class RideScheduleServiceTests
         Assert.Equal(1, scheduleRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task RemoveAsync_SoftDeletesAndFreesWindow()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        FakeScheduleRepository scheduleRepository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        };
+        repository.Rides.Add(ride);
+        scheduleRepository.Schedules.Add(schedule);
+        RideScheduleService service = new(repository, scheduleRepository);
+        RideScheduleRequest request = new(
+            1,
+            new TimeOnly(10, 0),
+            new TimeOnly(12, 0),
+            30,
+            20);
+
+        // Act
+        await service.RemoveAsync(
+            ride.Id,
+            schedule.Id,
+            "Admin",
+            Guid.Empty,
+            CancellationToken.None);
+        RideScheduleResponse created = await service.AddAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(schedule.DeletedAt);
+        _ = Assert.Single(scheduleRepository.AddedSchedules);
+        Assert.Equal(2, scheduleRepository.SaveChangesCount);
+        Assert.Equal(ride.Id, created.RideId);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Rides { get; } = [];
@@ -289,6 +343,11 @@ public sealed class RideScheduleServiceTests
             CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
+        public Task ClearActiveSchedulesAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
         public Task SaveChangesAsync(CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
@@ -305,7 +364,8 @@ public sealed class RideScheduleServiceTests
             Guid rideId,
             CancellationToken cancellationToken) =>
             Task.FromResult(
-                Schedules.Where(schedule => schedule.RideId == rideId).ToList());
+                Schedules.Where(schedule =>
+                    schedule.RideId == rideId && schedule.DeletedAt == null).ToList());
 
         public Task<RideSchedule?> FindByIdAsync(
             Guid scheduleId,
@@ -318,8 +378,11 @@ public sealed class RideScheduleServiceTests
         public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
         {
             AddedSchedules.Add(schedule);
+            Schedules.Add(schedule);
             return Task.CompletedTask;
         }
+
+        public void Remove(RideSchedule schedule) => schedule.DeletedAt = DateTimeOffset.UtcNow;
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {

@@ -13,5 +13,7 @@ public interface IRideScheduleRepository
 
     Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken);
 
+    void Remove(RideSchedule schedule);
+
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

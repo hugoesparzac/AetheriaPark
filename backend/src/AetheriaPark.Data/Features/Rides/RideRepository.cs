@@ -69,6 +69,19 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         }
     }
 
+    public async Task ClearActiveSchedulesAsync(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        List<RideSchedule> schedules = await dbContext.RideSchedules
+            .Where(schedule => schedule.RideId == rideId)
+            .ToListAsync(cancellationToken);
+        foreach (RideSchedule schedule in schedules)
+        {
+            _ = dbContext.RideSchedules.Remove(schedule);
+        }
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         try

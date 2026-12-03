@@ -28,6 +28,9 @@ public sealed class RideScheduleRepository(AetheriaParkDbContext dbContext)
         return Task.CompletedTask;
     }
 
+    public void Remove(RideSchedule schedule) =>
+        _ = dbContext.RideSchedules.Remove(schedule);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken) =>
         dbContext.SaveChangesAsync(cancellationToken);
 }
