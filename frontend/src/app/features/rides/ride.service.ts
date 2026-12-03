@@ -70,4 +70,8 @@ export class RideService {
   ): Observable<RideSchedule> {
     return this.http.put<RideSchedule>(`/api/rides/${rideId}/schedules/${scheduleId}`, input);
   }
+
+  removeSchedule(rideId: string, scheduleId: string): Observable<void> {
+    return this.http.delete<void>(`/api/rides/${rideId}/schedules/${scheduleId}`);
+  }
 }

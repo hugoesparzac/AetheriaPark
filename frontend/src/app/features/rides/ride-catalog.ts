@@ -150,6 +150,28 @@ export class RideCatalog {
     });
   }
 
+  protected removeSchedule(schedule: RideSchedule): void {
+    const rideId = this.editingId();
+    if (
+      rideId === null ||
+      !window.confirm(`¿Eliminar el horario de ${this.dayLabel(schedule.dayOfWeek)}?`)
+    ) {
+      return;
+    }
+
+    this.scheduleError.set(null);
+    this.rideService.removeSchedule(rideId, schedule.id).subscribe({
+      next: () => {
+        if (this.editingScheduleId() === schedule.id) {
+          this.resetScheduleForm();
+        }
+
+        this.loadSchedules(rideId);
+      },
+      error: (error: unknown) => this.scheduleError.set(scheduleErrorMessage(error)),
+    });
+  }
+
   protected cancelScheduleEdit(): void {
     this.editingScheduleId.set(null);
     this.scheduleError.set(null);

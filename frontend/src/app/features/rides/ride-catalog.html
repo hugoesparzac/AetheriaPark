@@ -214,6 +214,14 @@
                   >
                     Editar
                   </button>
+                  <button
+                    type="button"
+                    data-testid="remove-schedule"
+                    [attr.aria-label]="'Eliminar horario de ' + dayLabel(schedule.dayOfWeek)"
+                    (click)="removeSchedule(schedule)"
+                  >
+                    Eliminar
+                  </button>
                 </td>
               </tr>
             } @empty {

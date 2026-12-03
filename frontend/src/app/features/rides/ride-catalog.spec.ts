@@ -366,6 +366,72 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_removesSchedule_afterConfirmation', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editRideButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-ride"]'
+    ) as HTMLButtonElement;
+    editRideButton.click();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([
+      {
+        id: 'schedule-1',
+        rideId: 'ride-1',
+        dayOfWeek: 1,
+        startTime: '10:00:00',
+        endTime: '12:00:00',
+        slotDurationMinutes: 30,
+        slotCapacity: 20,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    // Act
+    const removeButton = fixture.nativeElement.querySelector(
+      '[data-testid="remove-schedule"]'
+    ) as HTMLButtonElement;
+    removeButton.click();
+    await fixture.whenStable();
+    const deleteRequest = httpMock.expectOne('/api/rides/ride-1/schedules/schedule-1');
+    deleteRequest.flush(null);
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar el horario de Lunes?');
+    expect(deleteRequest.request.method).toBe('DELETE');
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="schedule-row"]').length).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain('Sin horarios configurados.');
+    httpMock.verify();
+  });
+
   it('rideCatalog_loadsAndDisplaysRides_withPriceAndSpanishStatus', async () => {
     // Arrange
     TestBed.configureTestingModule({
