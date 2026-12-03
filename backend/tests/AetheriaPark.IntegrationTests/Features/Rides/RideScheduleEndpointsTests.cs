@@ -297,6 +297,93 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
     }
 
+    [Fact]
+    public async Task GetSchedules_RideOperatorAssignedRide_ReturnsActiveSchedules()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        Guid activeScheduleId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            Ride otherRide = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Carrusel",
+                TicketPrice = 80m,
+                IsActive = true,
+            };
+            RideSchedule active = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            RideSchedule removed = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 2,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+                DeletedAt = DateTimeOffset.UtcNow,
+            };
+            RideSchedule foreign = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = otherRide.Id,
+                DayOfWeek = 3,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            db.Rides.AddRange(ride, otherRide);
+            db.RideSchedules.AddRange(active, removed, foreign);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+            activeScheduleId = active.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/rides/{rideId}/schedules", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        RideScheduleResponse[]? schedules =
+            await response.Content.ReadFromJsonAsync<RideScheduleResponse[]>();
+        Assert.NotNull(schedules);
+        RideScheduleResponse schedule = Assert.Single(schedules);
+        Assert.Equal(activeScheduleId, schedule.Id);
+        Assert.Equal(rideId, schedule.RideId);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];

@@ -12,6 +12,41 @@ public sealed class RideSchedulesController(
     RideScheduleService rideScheduleService,
     RideScheduleRequestValidator rideScheduleRequestValidator) : ControllerBase
 {
+    [HttpGet]
+    [Authorize(Roles = "Admin,RideOperator")]
+    [ProducesResponseType<RideScheduleResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<RideScheduleResponse>>> GetSchedules(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            List<RideScheduleResponse> schedules = await rideScheduleService.GetByRideAsync(
+                rideId,
+                role,
+                employeeId,
+                cancellationToken);
+            return Ok(schedules);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     [HttpPost]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideScheduleResponse>(StatusCodes.Status201Created)]

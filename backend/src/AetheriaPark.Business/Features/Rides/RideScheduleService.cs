@@ -41,6 +41,24 @@ public sealed class RideScheduleService(
         return ToResponse(schedule);
     }
 
+    public async Task<List<RideScheduleResponse>> GetByRideAsync(
+        Guid rideId,
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+
+        List<RideSchedule> schedules = await scheduleRepository.GetActiveSchedulesAsync(
+            rideId,
+            cancellationToken);
+        return schedules
+            .OrderBy(schedule => schedule.DayOfWeek)
+            .ThenBy(schedule => schedule.StartTime)
+            .Select(ToResponse)
+            .ToList();
+    }
+
     public async Task<RideScheduleResponse> UpdateAsync(
         Guid rideId,
         Guid scheduleId,
