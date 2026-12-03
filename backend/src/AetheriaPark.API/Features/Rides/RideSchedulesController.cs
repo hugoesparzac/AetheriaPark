@@ -161,6 +161,52 @@ public sealed class RideSchedulesController(
         }
     }
 
+    [HttpDelete("{scheduleId:guid}")]
+    [Authorize(Roles = "Admin,RideOperator")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RemoveSchedule(
+        Guid rideId,
+        Guid scheduleId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            await rideScheduleService.RemoveAsync(
+                rideId,
+                scheduleId,
+                role,
+                employeeId,
+                cancellationToken);
+            return NoContent();
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
+        }
+        catch (RideNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Atracción no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+        catch (RideScheduleNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Franja no encontrada",
+                Detail = exception.Message,
+                Status = StatusCodes.Status404NotFound,
+            });
+        }
+    }
+
     private Guid? GetActorEmployeeId() =>
         Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
             ? employeeId

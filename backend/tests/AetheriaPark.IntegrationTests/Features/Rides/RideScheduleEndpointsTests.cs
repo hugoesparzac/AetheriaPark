@@ -225,6 +225,78 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(userId, persisted.UpdatedBy);
     }
 
+    [Fact]
+    public async Task DeleteSchedule_SoftDeletesAndWindowReusable()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        Guid scheduleId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+            scheduleId = schedule.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri(
+                $"/api/rides/{rideId}/schedules/{scheduleId}",
+                UriKind.Relative));
+        HttpResponseMessage recreateResponse = await client.PostAsJsonAsync(
+            $"/api/rides/{rideId}/schedules",
+            new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "10:00:00",
+                EndTime = "12:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        RideSchedule removed = await dbAssert.RideSchedules
+            .IgnoreQueryFilters()
+            .SingleAsync(schedule => schedule.Id == scheduleId);
+        Assert.NotNull(removed.DeletedAt);
+        Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
