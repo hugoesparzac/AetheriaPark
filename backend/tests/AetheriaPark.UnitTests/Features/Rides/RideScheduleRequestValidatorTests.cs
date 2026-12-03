@@ -95,4 +95,58 @@ public sealed class RideScheduleRequestValidatorTests
         result.ShouldHaveValidationErrorFor(r => r.SlotCapacity)
             .WithErrorMessage("La capacidad por franja debe ser mayor que cero.");
     }
+
+    [Theory]
+    [InlineData(10, 0, 10, 15, 30)]
+    [InlineData(10, 0, 11, 15, 30)]
+    [InlineData(10, 0, 12, 10, 60)]
+    public void Validate_WindowNotExactMultipleOfSlotDuration_ReturnsSpanishError(
+        int startHour,
+        int startMinute,
+        int endHour,
+        int endMinute,
+        int slotDurationMinutes)
+    {
+        // Arrange
+        RideScheduleRequest request = new(
+            null,
+            new TimeOnly(startHour, startMinute),
+            new TimeOnly(endHour, endMinute),
+            slotDurationMinutes,
+            20);
+
+        // Act
+        TestValidationResult<RideScheduleRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(r => r.EndTime)
+            .WithErrorMessage(
+                "La duración de la ventana debe ser al menos una franja "
+                + "y múltiplo exacto de la duración de la franja.");
+    }
+
+    [Theory]
+    [InlineData(10, 0, 11, 0, 30)]
+    [InlineData(10, 0, 12, 0, 60)]
+    public void Validate_WindowExactMultipleOfSlotDuration_HasNoErrors(
+        int startHour,
+        int startMinute,
+        int endHour,
+        int endMinute,
+        int slotDurationMinutes)
+    {
+        // Arrange
+        RideScheduleRequest request = new(
+            null,
+            new TimeOnly(startHour, startMinute),
+            new TimeOnly(endHour, endMinute),
+            slotDurationMinutes,
+            20);
+
+        // Act
+        TestValidationResult<RideScheduleRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldNotHaveAnyValidationErrors();
+    }
 }

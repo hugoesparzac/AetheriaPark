@@ -21,5 +21,27 @@ public sealed class RideScheduleRequestValidator : AbstractValidator<RideSchedul
         _ = RuleFor(request => request.EndTime)
             .Must((request, endTime) => endTime > request.StartTime)
             .WithMessage("La hora de cierre debe ser posterior a la hora de apertura.");
+
+        _ = RuleFor(request => request.EndTime)
+            .Must((request, endTime) => IsWindowAligned(
+                request.StartTime,
+                endTime,
+                request.SlotDurationMinutes))
+            .When(request =>
+                request.EndTime > request.StartTime
+                && request.SlotDurationMinutes > 0)
+            .WithMessage(
+                "La duración de la ventana debe ser al menos una franja "
+                + "y múltiplo exacto de la duración de la franja.");
+    }
+
+    private static bool IsWindowAligned(
+        TimeOnly startTime,
+        TimeOnly endTime,
+        int slotDurationMinutes)
+    {
+        TimeSpan window = endTime - startTime;
+        return window.TotalMinutes >= slotDurationMinutes
+            && window.TotalMinutes % slotDurationMinutes == 0;
     }
 }
