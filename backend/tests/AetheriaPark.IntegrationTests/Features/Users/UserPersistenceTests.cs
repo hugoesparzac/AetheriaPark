@@ -15,14 +15,14 @@ public sealed class UserPersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
             .UseNpgsql(fixture.ConnectionString)
             .Options;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await using AetheriaParkDbContext db = new(_options);
         _ = await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Database_EnforcesCaseInsensitiveUsername_AmongNonDeletedAccounts()
