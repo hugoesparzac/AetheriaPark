@@ -6,6 +6,11 @@ public interface IRideScheduleRepository
         Guid rideId,
         CancellationToken cancellationToken);
 
+    Task<RideSchedule?> FindByIdAsync(
+        Guid scheduleId,
+        Guid rideId,
+        CancellationToken cancellationToken);
+
     Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);

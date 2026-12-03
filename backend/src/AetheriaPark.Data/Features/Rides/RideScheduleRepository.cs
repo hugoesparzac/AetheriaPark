@@ -14,6 +14,14 @@ public sealed class RideScheduleRepository(AetheriaParkDbContext dbContext)
             .Where(schedule => schedule.RideId == rideId)
             .ToListAsync(cancellationToken);
 
+    public Task<RideSchedule?> FindByIdAsync(
+        Guid scheduleId,
+        Guid rideId,
+        CancellationToken cancellationToken) =>
+        dbContext.RideSchedules.SingleOrDefaultAsync(
+            schedule => schedule.Id == scheduleId && schedule.RideId == rideId,
+            cancellationToken);
+
     public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
     {
         _ = dbContext.RideSchedules.Add(schedule);

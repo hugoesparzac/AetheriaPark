@@ -41,6 +41,43 @@ public sealed class RideScheduleService(
         return ToResponse(schedule);
     }
 
+    public async Task<RideScheduleResponse> UpdateAsync(
+        Guid rideId,
+        Guid scheduleId,
+        string role,
+        Guid actorEmployeeId,
+        RideScheduleRequest request,
+        CancellationToken cancellationToken)
+    {
+        await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
+
+        RideSchedule schedule = await scheduleRepository.FindByIdAsync(
+            scheduleId,
+            rideId,
+            cancellationToken)
+            ?? throw new RideScheduleNotFoundException("La franja no existe.");
+
+        List<RideSchedule> schedules = await scheduleRepository.GetActiveSchedulesAsync(
+            rideId,
+            cancellationToken);
+        if (schedules.Any(existing =>
+            existing.Id != schedule.Id && Overlaps(existing, request)))
+        {
+            throw new RideScheduleOverlapException(
+                "La franja se superpone con otro horario activo de la atracción.");
+        }
+
+        schedule.DayOfWeek = request.DayOfWeek;
+        schedule.StartTime = request.StartTime;
+        schedule.EndTime = request.EndTime;
+        schedule.SlotDurationMinutes = request.SlotDurationMinutes;
+        schedule.SlotCapacity = request.SlotCapacity;
+
+        await scheduleRepository.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(schedule);
+    }
+
     private async Task EnsureRideAccessAsync(
         Guid rideId,
         string role,

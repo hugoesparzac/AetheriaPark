@@ -197,6 +197,58 @@ public sealed class RideScheduleServiceTests
         Assert.Equal(1, scheduleRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UpdateAsync_ValidValues_Persists()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        FakeScheduleRepository scheduleRepository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        };
+        repository.Rides.Add(ride);
+        scheduleRepository.Schedules.Add(schedule);
+        RideScheduleService service = new(repository, scheduleRepository);
+        RideScheduleRequest request = new(
+            3,
+            new TimeOnly(15, 0),
+            new TimeOnly(17, 0),
+            60,
+            40);
+
+        // Act
+        RideScheduleResponse updated = await service.UpdateAsync(
+            ride.Id,
+            schedule.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal((short)3, schedule.DayOfWeek);
+        Assert.Equal(new TimeOnly(15, 0), schedule.StartTime);
+        Assert.Equal(new TimeOnly(17, 0), schedule.EndTime);
+        Assert.Equal(60, schedule.SlotDurationMinutes);
+        Assert.Equal(40, schedule.SlotCapacity);
+        Assert.Equal(schedule.Id, updated.Id);
+        Assert.Equal(1, scheduleRepository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Rides { get; } = [];
@@ -254,6 +306,14 @@ public sealed class RideScheduleServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult(
                 Schedules.Where(schedule => schedule.RideId == rideId).ToList());
+
+        public Task<RideSchedule?> FindByIdAsync(
+            Guid scheduleId,
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Schedules.SingleOrDefault(schedule =>
+                    schedule.Id == scheduleId && schedule.RideId == rideId));
 
         public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
         {
