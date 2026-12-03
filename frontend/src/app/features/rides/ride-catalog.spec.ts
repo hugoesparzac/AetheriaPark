@@ -200,6 +200,72 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_invalidSchedule_showsSpanishErrorsWithoutRequest', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Montaña Rusa',
+        description: 'Clásica',
+        ticketPrice: 150,
+        isActive: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-ride"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/rides/ride-1/schedules').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const scheduleForm = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-form"]'
+    ) as HTMLFormElement;
+
+    // Act
+    setInputValue(fixture.nativeElement, '#schedule-start', '11:00');
+    setInputValue(fixture.nativeElement, '#schedule-end', '10:00');
+    setInputValue(fixture.nativeElement, '#schedule-duration', '30');
+    setInputValue(fixture.nativeElement, '#schedule-capacity', '20');
+    scheduleForm.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const closingErrorText = fixture.nativeElement.textContent as string;
+
+    setInputValue(fixture.nativeElement, '#schedule-start', '10:00');
+    setInputValue(fixture.nativeElement, '#schedule-end', '11:15');
+    scheduleForm.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const alignmentErrorText = fixture.nativeElement.textContent as string;
+
+    // Assert
+    expect(closingErrorText).toContain(
+      'La hora de cierre debe ser posterior a la hora de apertura.'
+    );
+    expect(alignmentErrorText).toContain(
+      'La duración de la ventana debe ser al menos una franja y múltiplo exacto de la duración de la franja.'
+    );
+    httpMock.expectNone('/api/rides/ride-1/schedules');
+    httpMock.verify();
+  });
+
   it('rideCatalog_loadsAndDisplaysRides_withPriceAndSpanishStatus', async () => {
     // Arrange
     TestBed.configureTestingModule({

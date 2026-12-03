@@ -51,13 +51,16 @@ export class RideCatalog {
     ],
     isActive: [true],
   });
-  protected readonly scheduleForm = this.formBuilder.group({
-    dayOfWeek: ['daily'],
-    startTime: ['10:00', Validators.required],
-    endTime: ['12:00', Validators.required],
-    slotDurationMinutes: [30, [Validators.required, Validators.min(1)]],
-    slotCapacity: [20, [Validators.required, Validators.min(1)]],
-  });
+  protected readonly scheduleForm = this.formBuilder.group(
+    {
+      dayOfWeek: ['daily'],
+      startTime: ['10:00', Validators.required],
+      endTime: ['12:00', Validators.required],
+      slotDurationMinutes: [30, [Validators.required, Validators.min(1)]],
+      slotCapacity: [20, [Validators.required, Validators.min(1)]],
+    },
+    { validators: scheduleWindowValidator }
+  );
 
   constructor() {
     this.loadRides();
@@ -221,6 +224,29 @@ function trimmedMaxLength(maxLength: number) {
 function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {
   const value = control.value as number;
   return Number.isFinite(value) && Number(value.toFixed(2)) === value ? null : { decimals: true };
+}
+
+function scheduleWindowValidator(control: AbstractControl): ValidationErrors | null {
+  const start = timeToMinutes(control.get('startTime')?.value as string);
+  const end = timeToMinutes(control.get('endTime')?.value as string);
+  const duration = Number(control.get('slotDurationMinutes')?.value);
+  if (start === null || end === null || !Number.isFinite(duration) || duration <= 0) {
+    return null;
+  }
+
+  if (end <= start) {
+    return { windowOrder: true };
+  }
+
+  const windowMinutes = end - start;
+  return windowMinutes >= duration && windowMinutes % duration === 0
+    ? null
+    : { windowAlignment: true };
+}
+
+function timeToMinutes(value: string): number | null {
+  const [hours, minutes] = value.split(':').map(Number);
+  return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
 }
 
 function scheduleErrorMessage(error: unknown): string {

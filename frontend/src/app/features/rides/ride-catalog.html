@@ -134,6 +134,16 @@
         <div class="field">
           <label for="schedule-end">Cierre</label>
           <input id="schedule-end" type="time" formControlName="endTime" />
+          @if (scheduleForm.hasError('windowOrder') && scheduleForm.controls.endTime.touched) {
+            <p class="field-error">La hora de cierre debe ser posterior a la hora de apertura.</p>
+          } @else if (
+            scheduleForm.hasError('windowAlignment') && scheduleForm.controls.endTime.touched
+          ) {
+            <p class="field-error">
+              La duración de la ventana debe ser al menos una franja y múltiplo exacto de la
+              duración de la franja.
+            </p>
+          }
         </div>
 
         <div class="field">
@@ -144,11 +154,22 @@
             min="1"
             formControlName="slotDurationMinutes"
           />
+          @if (
+            scheduleForm.controls.slotDurationMinutes.touched &&
+            scheduleForm.controls.slotDurationMinutes.invalid
+          ) {
+            <p class="field-error">La duración de la franja debe ser mayor que cero.</p>
+          }
         </div>
 
         <div class="field">
           <label for="schedule-capacity">Capacidad</label>
           <input id="schedule-capacity" type="number" min="1" formControlName="slotCapacity" />
+          @if (
+            scheduleForm.controls.slotCapacity.touched && scheduleForm.controls.slotCapacity.invalid
+          ) {
+            <p class="field-error">La capacidad por franja debe ser mayor que cero.</p>
+          }
         </div>
 
         <button type="submit">Agregar horario</button>
