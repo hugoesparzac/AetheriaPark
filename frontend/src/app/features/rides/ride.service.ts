@@ -62,4 +62,12 @@ export class RideService {
   createSchedule(rideId: string, input: RideScheduleInput): Observable<RideSchedule> {
     return this.http.post<RideSchedule>(`/api/rides/${rideId}/schedules`, input);
   }
+
+  updateSchedule(
+    rideId: string,
+    scheduleId: string,
+    input: RideScheduleInput
+  ): Observable<RideSchedule> {
+    return this.http.put<RideSchedule>(`/api/rides/${rideId}/schedules/${scheduleId}`, input);
+  }
 }

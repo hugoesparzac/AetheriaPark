@@ -28,6 +28,7 @@ export class RideCatalog {
   protected readonly rides = signal<Ride[]>([]);
   protected readonly schedules = signal<RideSchedule[]>([]);
   protected readonly editingId = signal<string | null>(null);
+  protected readonly editingScheduleId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly scheduleError = signal<string | null>(null);
   protected readonly editingRide = computed(
@@ -137,6 +138,24 @@ export class RideCatalog {
     });
   }
 
+  protected editSchedule(schedule: RideSchedule): void {
+    this.editingScheduleId.set(schedule.id);
+    this.scheduleError.set(null);
+    this.scheduleForm.setValue({
+      dayOfWeek: schedule.dayOfWeek === null ? 'daily' : String(schedule.dayOfWeek),
+      startTime: this.formatTime(schedule.startTime),
+      endTime: this.formatTime(schedule.endTime),
+      slotDurationMinutes: schedule.slotDurationMinutes,
+      slotCapacity: schedule.slotCapacity,
+    });
+  }
+
+  protected cancelScheduleEdit(): void {
+    this.editingScheduleId.set(null);
+    this.scheduleError.set(null);
+    this.resetScheduleForm();
+  }
+
   protected submitSchedule(): void {
     if (this.scheduleForm.invalid) {
       this.scheduleForm.markAllAsTouched();
@@ -157,8 +176,14 @@ export class RideCatalog {
       slotCapacity: value.slotCapacity,
     };
 
+    const editingScheduleId = this.editingScheduleId();
+    const request =
+      editingScheduleId === null
+        ? this.rideService.createSchedule(rideId, input)
+        : this.rideService.updateSchedule(rideId, editingScheduleId, input);
+
     this.scheduleError.set(null);
-    this.rideService.createSchedule(rideId, input).subscribe({
+    request.subscribe({
       next: () => {
         this.resetScheduleForm();
         this.loadSchedules(rideId);
@@ -187,6 +212,7 @@ export class RideCatalog {
   }
 
   private resetScheduleForm(): void {
+    this.editingScheduleId.set(null);
     this.scheduleForm.reset({
       dayOfWeek: 'daily',
       startTime: '10:00',

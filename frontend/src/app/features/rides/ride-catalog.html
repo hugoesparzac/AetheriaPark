@@ -172,7 +172,12 @@
           }
         </div>
 
-        <button type="submit">Agregar horario</button>
+        <button type="submit">
+          {{ editingScheduleId() ? 'Guardar horario' : 'Agregar horario' }}
+        </button>
+        @if (editingScheduleId()) {
+          <button type="button" class="secondary" (click)="cancelScheduleEdit()">Cancelar</button>
+        }
       </form>
 
       @if (scheduleError()) {
@@ -190,6 +195,7 @@
               <th scope="col">Horario</th>
               <th scope="col">Franja</th>
               <th scope="col">Capacidad</th>
+              <th scope="col">Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -199,10 +205,20 @@
                 <td>{{ formatTime(schedule.startTime) }}–{{ formatTime(schedule.endTime) }}</td>
                 <td>{{ schedule.slotDurationMinutes }} min</td>
                 <td>{{ schedule.slotCapacity }}</td>
+                <td class="actions">
+                  <button
+                    type="button"
+                    data-testid="edit-schedule"
+                    [attr.aria-label]="'Editar horario de ' + dayLabel(schedule.dayOfWeek)"
+                    (click)="editSchedule(schedule)"
+                  >
+                    Editar
+                  </button>
+                </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="4">Sin horarios configurados.</td>
+                <td colspan="5">Sin horarios configurados.</td>
               </tr>
             }
           </tbody>
