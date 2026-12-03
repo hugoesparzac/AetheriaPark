@@ -10,6 +10,17 @@ public sealed class RideService(IRideRepository rideRepository)
         return rides.Select(ToResponse).ToList();
     }
 
+    public async Task<List<RideResponse>> GetAllAsync(
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
+    {
+        List<Ride> rides = string.Equals(role, "Admin", StringComparison.Ordinal)
+            ? await rideRepository.GetAllAsync(cancellationToken)
+            : await rideRepository.GetAssignedAsync(actorEmployeeId, cancellationToken);
+        return rides.Select(ToResponse).ToList();
+    }
+
     public async Task<RideResponse> CreateAsync(
         RideRequest request,
         CancellationToken cancellationToken)

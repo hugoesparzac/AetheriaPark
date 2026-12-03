@@ -731,6 +731,11 @@ public sealed class EmployeeServiceTests
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
 
+        public Task<List<Ride>> GetAssignedAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<Ride>>([]);
+
         public Task<bool> ExistsByNameAsync(
             string name,
             Guid? excludeRideId,

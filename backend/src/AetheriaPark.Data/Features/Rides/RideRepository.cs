@@ -16,6 +16,16 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
             .OrderBy(ride => ride.Name)
             .ToListAsync(cancellationToken);
 
+    public Task<List<Ride>> GetAssignedAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment => assignment.EmployeeId == employeeId)
+            .Select(assignment => assignment.Ride)
+            .OrderBy(ride => ride.Name)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> ExistsByNameAsync(
         string name,
         Guid? excludeRideId,

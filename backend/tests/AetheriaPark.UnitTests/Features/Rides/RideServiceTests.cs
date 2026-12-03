@@ -6,6 +6,42 @@ namespace AetheriaPark.UnitTests.Features.Rides;
 public sealed class RideServiceTests
 {
     [Fact]
+    public async Task GetAllAsync_RideOperator_ReturnsOnlyAssignedRides()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride assigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        Ride other = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        repository.Rides.AddRange([assigned, other]);
+        repository.AssignedRideIds.Add(assigned.Id);
+        RideService service = new(repository);
+        var employeeId = Guid.CreateVersion7();
+
+        // Act
+        List<RideResponse> rides = await service.GetAllAsync(
+            "RideOperator",
+            employeeId,
+            CancellationToken.None);
+
+        // Assert
+        RideResponse ride = Assert.Single(rides);
+        Assert.Equal(assigned.Id, ride.Id);
+        Assert.Equal("Montaña Rusa", ride.Name);
+    }
+
+    [Fact]
     public async Task CreateAsync_TrimsNameAndStoresBlankDescriptionAsNull()
     {
         // Arrange
@@ -208,6 +244,8 @@ public sealed class RideServiceTests
 
         public List<string> ExistingNames { get; } = [];
 
+        public HashSet<Guid> AssignedRideIds { get; } = [];
+
         public bool ThrowUniqueViolationOnSave { get; init; }
 
         public bool ThrowConcurrencyConflictOnSave { get; init; }
@@ -219,6 +257,14 @@ public sealed class RideServiceTests
 
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
+
+        public Task<List<Ride>> GetAssignedAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Rides.Where(ride => AssignedRideIds.Contains(ride.Id))
+                    .OrderBy(ride => ride.Name, StringComparer.Ordinal)
+                    .ToList());
 
         public Task<bool> ExistsByNameAsync(
             string name,
