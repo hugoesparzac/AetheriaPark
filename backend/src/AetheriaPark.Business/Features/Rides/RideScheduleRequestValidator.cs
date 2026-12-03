@@ -10,6 +10,14 @@ public sealed class RideScheduleRequestValidator : AbstractValidator<RideSchedul
             .Must(dayOfWeek => dayOfWeek is null or >= 0 and <= 6)
             .WithMessage("El día de la semana debe estar entre domingo (0) y sábado (6).");
 
+        _ = RuleFor(request => request.SlotDurationMinutes)
+            .GreaterThan(0)
+            .WithMessage("La duración de la franja debe ser mayor que cero.");
+
+        _ = RuleFor(request => request.SlotCapacity)
+            .GreaterThan(0)
+            .WithMessage("La capacidad por franja debe ser mayor que cero.");
+
         _ = RuleFor(request => request.EndTime)
             .Must((request, endTime) => endTime > request.StartTime)
             .WithMessage("La hora de cierre debe ser posterior a la hora de apertura.");
