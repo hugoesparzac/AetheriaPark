@@ -21,6 +21,7 @@ export class RideCatalog {
   private readonly rideService = inject(RideService);
   private readonly authService = inject(AuthService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private schedulesRequestId = 0;
 
   protected readonly isRideOperator = computed(
     () => this.authService.session()?.role === 'RideOperator'
@@ -57,8 +58,8 @@ export class RideCatalog {
       dayOfWeek: ['daily'],
       startTime: ['10:00', Validators.required],
       endTime: ['12:00', Validators.required],
-      slotDurationMinutes: [30, [Validators.required, Validators.min(1)]],
-      slotCapacity: [20, [Validators.required, Validators.min(1)]],
+      slotDurationMinutes: [30, [Validators.required, Validators.min(1), integer]],
+      slotCapacity: [20, [Validators.required, Validators.min(1), integer]],
     },
     { validators: scheduleWindowValidator }
   );
@@ -83,6 +84,7 @@ export class RideCatalog {
 
   protected cancelEdit(): void {
     this.editingId.set(null);
+    this.schedulesRequestId++;
     this.schedules.set([]);
     this.errorMessage.set(null);
     this.scheduleError.set(null);
@@ -227,9 +229,20 @@ export class RideCatalog {
   }
 
   private loadSchedules(rideId: string): void {
+    const requestId = ++this.schedulesRequestId;
+    this.schedules.set([]);
+    this.scheduleError.set(null);
     this.rideService.listSchedules(rideId).subscribe({
-      next: (schedules) => this.schedules.set(schedules),
-      error: () => this.scheduleError.set('No se pudieron cargar los horarios.'),
+      next: (schedules) => {
+        if (requestId === this.schedulesRequestId) {
+          this.schedules.set(schedules);
+        }
+      },
+      error: () => {
+        if (requestId === this.schedulesRequestId) {
+          this.scheduleError.set('No se pudieron cargar los horarios.');
+        }
+      },
     });
   }
 
@@ -274,6 +287,11 @@ function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {
   return Number.isFinite(value) && Number(value.toFixed(2)) === value ? null : { decimals: true };
 }
 
+function integer(control: AbstractControl): ValidationErrors | null {
+  const value = Number(control.value);
+  return Number.isInteger(value) ? null : { integer: true };
+}
+
 function scheduleWindowValidator(control: AbstractControl): ValidationErrors | null {
   const start = timeToMinutes(control.get('startTime')?.value as string);
   const end = timeToMinutes(control.get('endTime')?.value as string);
@@ -300,6 +318,10 @@ function timeToMinutes(value: string): number | null {
 function scheduleErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const detail = (error.error as { detail?: string } | null)?.detail;
+    if (error.status === 403) {
+      return 'No tienes permiso para modificar los horarios de esta atracción.';
+    }
+
     if (error.status === 409) {
       return detail ?? 'El horario se superpone con otro existente.';
     }
