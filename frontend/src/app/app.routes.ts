@@ -8,6 +8,7 @@ import { Login } from './features/login/login';
 import { PortalPlaceholder } from './features/portal/portal-placeholder';
 import { PortalShell } from './features/portal/portal-shell';
 import { RideCatalog } from './features/rides/ride-catalog';
+import { UserDirectory } from './features/users/user-directory';
 
 export const routes: Routes = [
   { path: 'login', component: Login, canActivate: [guestGuard] },
@@ -31,7 +32,7 @@ export const routes: Routes = [
       },
       {
         path: 'users',
-        component: PortalPlaceholder,
+        component: UserDirectory,
         canActivate: [adminGuard],
         data: { title: 'Usuarios' },
       },

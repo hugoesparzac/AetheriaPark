@@ -1,0 +1,234 @@
+<section class="user-directory">
+  <header class="directory-header">
+    <div>
+      <p class="eyebrow">Accesos</p>
+      <h2>Usuarios</h2>
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  @if (statusMessage()) {
+    <p class="form-success" role="status">{{ statusMessage() }}</p>
+  }
+
+  <form class="user-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <h3 #formTitle class="form-title" tabindex="-1">
+      {{ editingId() ? 'Editar cuenta: ' + editingName() : 'Registrar cuenta de acceso' }}
+    </h3>
+
+    @if (editingId()) {
+      <div class="field" role="group" aria-labelledby="user-fixed-employee-label">
+        <span id="user-fixed-employee-label" class="field-label">Empleado</span>
+        <p class="fixed-value" data-testid="fixed-employee">{{ editingName() }}</p>
+      </div>
+    } @else {
+      <div class="field">
+        @if (employeesError()) {
+          <p class="field-error" role="status">{{ employeesError() }}</p>
+        } @else if (loading() || refreshing() || employeesLoading()) {
+          <p class="hint">Cargando empleados…</p>
+        } @else {
+          <label for="user-employee">Empleado</label>
+          <select
+            id="user-employee"
+            formControlName="employeeId"
+            required
+            [attr.aria-invalid]="
+              form.controls.employeeId.touched && form.controls.employeeId.invalid
+            "
+            [attr.aria-describedby]="
+              form.controls.employeeId.touched && form.controls.employeeId.invalid
+                ? 'user-employee-error'
+                : null
+            "
+          >
+            <option value="">Selecciona un empleado</option>
+            @for (employee of eligibleEmployees(); track employee.id) {
+              <option [value]="employee.id">
+                {{ employee.firstName }} {{ employee.lastName }}
+              </option>
+            }
+          </select>
+          @if (eligibleEmployees().length === 0) {
+            <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
+          }
+          @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
+            <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
+          }
+        }
+      </div>
+    }
+
+    <div class="field">
+      <label for="user-username">Nombre de usuario</label>
+      <input
+        id="user-username"
+        #usernameInput
+        type="text"
+        formControlName="username"
+        required
+        autocomplete="off"
+        [attr.aria-invalid]="form.controls.username.touched && form.controls.username.invalid"
+        [attr.aria-describedby]="
+          form.controls.username.touched && form.controls.username.invalid
+            ? 'user-username-error'
+            : null
+        "
+      />
+      @if (form.controls.username.touched && form.controls.username.invalid) {
+        <p id="user-username-error" class="field-error">
+          @if (form.controls.username.hasError('required')) {
+            Ingresa el nombre de usuario.
+          } @else {
+            El nombre de usuario no debe superar 50 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="user-password">Contraseña</label>
+      <input
+        id="user-password"
+        type="password"
+        formControlName="password"
+        [attr.required]="editingId() ? null : true"
+        autocomplete="new-password"
+        [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
+        [attr.aria-describedby]="
+          form.controls.password.touched && form.controls.password.invalid
+            ? 'user-password-error'
+            : null
+        "
+      />
+      @if (form.controls.password.touched && form.controls.password.invalid) {
+        <p id="user-password-error" class="field-error">
+          @if (form.controls.password.hasError('required')) {
+            La contraseña es obligatoria.
+          } @else if (form.controls.password.hasError('minlength')) {
+            La contraseña debe tener al menos 8 caracteres.
+          } @else if (form.controls.password.hasError('maxlength')) {
+            La contraseña no debe superar 128 caracteres.
+          } @else if (form.controls.password.hasError('uppercase')) {
+            La contraseña debe incluir al menos una letra mayúscula.
+          } @else if (form.controls.password.hasError('lowercase')) {
+            La contraseña debe incluir al menos una letra minúscula.
+          } @else if (form.controls.password.hasError('digit')) {
+            La contraseña debe incluir al menos un número.
+          } @else {
+            La contraseña debe incluir al menos un carácter especial.
+          }
+        </p>
+      }
+      @if (editingId()) {
+        <p class="hint">Deja la contraseña en blanco para conservarla.</p>
+      }
+    </div>
+
+    <label class="checkbox-field">
+      <input type="checkbox" formControlName="isActive" />
+      Cuenta activa
+    </label>
+
+    @if (editingId()) {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="cancelEdit()">
+        Cancelar
+      </button>
+    }
+
+    <button type="submit" [disabled]="busy()">
+      {{ saving() ? 'Guardando…' : editingId() ? 'Guardar cambios' : 'Guardar cuenta' }}
+    </button>
+  </form>
+
+  @if (refreshing()) {
+    <p class="hint" role="status">Actualizando cuentas de acceso…</p>
+  }
+
+  <div class="table-scroll" role="region" aria-label="Directorio de usuarios" tabindex="0">
+    <table>
+      <caption class="sr-only">
+        Directorio de cuentas de acceso
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Empleado</th>
+          <th scope="col">Rol</th>
+          <th scope="col">Usuario</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Último ingreso</th>
+          <th scope="col">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (usersError()) {
+          <tr>
+            <td colspan="6">
+              <p class="field-error" role="status">{{ usersError() }}</p>
+            </td>
+          </tr>
+        } @else if (loading()) {
+          <tr>
+            <td colspan="6">Cargando cuentas de acceso…</td>
+          </tr>
+        } @else {
+          @for (user of users(); track user.id) {
+            <tr data-testid="user-row">
+              <td class="user-name">{{ user.employeeName }}</td>
+              <td>
+                <span class="role" [class.admin]="user.role === 'Admin'">
+                  {{ roleLabel(user.role) }}
+                </span>
+              </td>
+              <td>{{ user.username }}</td>
+              <td>
+                <span class="status" [class.inactive]="!user.isActive">
+                  {{ user.isActive ? 'Activa' : 'Inactiva' }}
+                </span>
+              </td>
+              <td class="last-login">{{ lastLoginLabel(user) }}</td>
+              <td class="actions">
+                <button
+                  type="button"
+                  data-testid="edit-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Editar ' + user.employeeName"
+                  (click)="editUser(user)"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  data-testid="toggle-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="
+                    (user.isActive ? 'Desactivar ' : 'Activar ') + user.employeeName
+                  "
+                  (click)="toggleStatus(user)"
+                >
+                  {{ user.isActive ? 'Desactivar' : 'Activar' }}
+                </button>
+                <button
+                  type="button"
+                  data-testid="delete-user"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Eliminar ' + user.employeeName"
+                  (click)="deleteUser(user)"
+                >
+                  Eliminar
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="6">No hay cuentas de acceso registradas.</td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

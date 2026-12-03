@@ -673,11 +673,26 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             });
         }
 
+        Guid? userId = null;
+        Guid? employeeId = null;
         if (role is not null)
         {
+            (Guid createdUserId, Guid createdEmployeeId) = await CreateRideOperatorUserAsync();
+            userId = createdUserId;
+            employeeId = createdEmployeeId;
             request.Headers.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                CreateTokenForRole(role));
+                CreateTokenForRole(role, userId.Value, employeeId.Value));
+        }
+
+        int employeesBefore;
+        int rideAssignmentsBefore;
+        int usersBefore;
+        await using (AetheriaParkDbContext beforeDb = new(_options))
+        {
+            employeesBefore = await beforeDb.Employees.CountAsync();
+            rideAssignmentsBefore = await beforeDb.EmployeeRides.CountAsync();
+            usersBefore = await beforeDb.Users.CountAsync();
         }
 
         // Act
@@ -686,8 +701,38 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         // Assert
         Assert.Equal(expectedStatus, response.StatusCode);
         await using AetheriaParkDbContext db = new(_options);
-        Assert.Equal(1, await db.Employees.CountAsync());
-        Assert.Equal(0, await db.EmployeeRides.CountAsync());
+        Assert.Equal(employeesBefore, await db.Employees.CountAsync());
+        Assert.Equal(rideAssignmentsBefore, await db.EmployeeRides.CountAsync());
+        Assert.Equal(usersBefore, await db.Users.CountAsync());
+    }
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
+    {
+        string suffix = Guid.CreateVersion7().ToString("N")[..20];
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = $"OP-{suffix}",
+            Email = $"{suffix}@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        User user = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            Employee = employee,
+            Username = $"operator-{suffix}",
+            PasswordHash = "hash",
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Users.Add(user);
+        _ = await db.SaveChangesAsync();
+        return (user.Id, employee.Id);
     }
 
     [Fact]
@@ -1139,7 +1184,7 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             new AuthenticationHeaderValue("Bearer", login.Token);
     }
 
-    private static string CreateTokenForRole(string role)
+    private static string CreateTokenForRole(string role, Guid userId, Guid employeeId)
     {
         SymmetricSecurityKey signingKey = new(
             Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
@@ -1150,10 +1195,10 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             Expires = DateTime.UtcNow.AddMinutes(5),
             Subject = new ClaimsIdentity(
             [
-                new Claim("sub", Guid.NewGuid().ToString()),
+                new Claim("sub", employeeId.ToString()),
                 new Claim("name", "Grace Hopper"),
                 new Claim("role", role),
-                new Claim("userId", Guid.NewGuid().ToString()),
+                new Claim("userId", userId.ToString()),
             ]),
             SigningCredentials = new SigningCredentials(
                 signingKey,

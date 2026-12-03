@@ -22,7 +22,14 @@ public sealed class AuthenticationService(IUserRepository userRepository)
         }
 
         user.LastLoginAt = DateTimeOffset.UtcNow;
-        await userRepository.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await userRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (UserUpdateConflictException)
+        {
+            // Authentication remains valid; the last-login timestamp is best effort.
+        }
 
         return new AuthenticatedUser(
             user.EmployeeId,

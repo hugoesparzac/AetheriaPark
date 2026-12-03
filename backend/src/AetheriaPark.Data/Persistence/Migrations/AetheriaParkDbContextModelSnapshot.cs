@@ -284,11 +284,6 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         .HasDatabaseName("ux_users_employee_id_active")
                         .HasFilter("deleted_at IS NULL");
 
-                    b.HasIndex("Username")
-                        .IsUnique()
-                        .HasDatabaseName("ux_users_username_active")
-                        .HasFilter("deleted_at IS NULL");
-
                     b.ToTable("users", (string)null);
                 });
 

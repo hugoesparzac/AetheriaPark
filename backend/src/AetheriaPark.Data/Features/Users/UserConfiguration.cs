@@ -38,9 +38,5 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .IsUnique()
             .HasFilter("deleted_at IS NULL")
             .HasDatabaseName("ux_users_employee_id_active");
-        _ = builder.HasIndex(user => user.Username)
-            .IsUnique()
-            .HasFilter("deleted_at IS NULL")
-            .HasDatabaseName("ux_users_username_active");
     }
 }

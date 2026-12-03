@@ -16,7 +16,10 @@ public sealed class BootstrapAdminSeeder(
             throw new InvalidOperationException("Bootstrap admin credentials are not configured.");
         }
 
-        if (await userRepository.ExistsByUsernameAsync(admin.Username, cancellationToken))
+        if (await userRepository.ExistsByUsernameAsync(
+            admin.Username,
+            excludeUserId: null,
+            cancellationToken))
         {
             return;
         }
