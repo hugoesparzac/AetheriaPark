@@ -6,6 +6,42 @@ namespace AetheriaPark.UnitTests.Features.Rides;
 public sealed class RideServiceTests
 {
     [Fact]
+    public async Task GetAllAsync_RideOperator_ReturnsOnlyAssignedRides()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride assigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        Ride other = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 80m,
+            IsActive = true,
+        };
+        repository.Rides.AddRange([assigned, other]);
+        repository.AssignedRideIds.Add(assigned.Id);
+        RideService service = new(repository);
+        var employeeId = Guid.CreateVersion7();
+
+        // Act
+        List<RideResponse> rides = await service.GetAllAsync(
+            "RideOperator",
+            employeeId,
+            CancellationToken.None);
+
+        // Assert
+        RideResponse ride = Assert.Single(rides);
+        Assert.Equal(assigned.Id, ride.Id);
+        Assert.Equal("Montaña Rusa", ride.Name);
+    }
+
+    [Fact]
     public async Task CreateAsync_TrimsNameAndStoresBlankDescriptionAsNull()
     {
         // Arrange
@@ -69,6 +105,8 @@ public sealed class RideServiceTests
         // Act
         RideResponse updated = await service.UpdateAsync(
             existing.Id,
+            "Admin",
+            Guid.Empty,
             request,
             CancellationToken.None);
 
@@ -106,7 +144,12 @@ public sealed class RideServiceTests
         RideRequest request = new(" montaña rusa ", null, 80m, true);
 
         // Act
-        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+        Func<Task> act = () => service.UpdateAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
 
         // Assert
         RideNameConflictException exception =
@@ -127,6 +170,8 @@ public sealed class RideServiceTests
         // Act
         Func<Task> act = () => service.UpdateAsync(
             Guid.CreateVersion7(),
+            "Admin",
+            Guid.Empty,
             request,
             CancellationToken.None);
 
@@ -134,6 +179,40 @@ public sealed class RideServiceTests
         RideNotFoundException exception = await Assert.ThrowsAsync<RideNotFoundException>(act);
         Assert.Equal("La atracción no existe.", exception.Message);
         Assert.Equal(0, repository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ClearsActiveSchedules()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        };
+        repository.Rides.Add(ride);
+        repository.Schedules.Add(schedule);
+        RideService service = new(repository);
+
+        // Act
+        await service.DeleteAsync(ride.Id, CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(schedule.DeletedAt);
+        Assert.Equal(1, repository.SaveChangesCount);
     }
 
     [Fact]
@@ -189,7 +268,12 @@ public sealed class RideServiceTests
         RideRequest request = new("Montaña Rusa Extrema", null, 150m);
 
         // Act
-        Func<Task> act = () => service.UpdateAsync(ride.Id, request, CancellationToken.None);
+        Func<Task> act = () => service.UpdateAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
 
         // Assert
         RideConcurrencyConflictException exception =
@@ -206,7 +290,11 @@ public sealed class RideServiceTests
 
         public List<Ride> Rides { get; } = [];
 
+        public List<RideSchedule> Schedules { get; } = [];
+
         public List<string> ExistingNames { get; } = [];
+
+        public HashSet<Guid> AssignedRideIds { get; } = [];
 
         public bool ThrowUniqueViolationOnSave { get; init; }
 
@@ -217,8 +305,24 @@ public sealed class RideServiceTests
         public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
             Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
 
+        public Task<Ride?> FindAssignedByIdAsync(
+            Guid rideId,
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Rides.SingleOrDefault(ride =>
+                    ride.Id == rideId && AssignedRideIds.Contains(ride.Id)));
+
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
+
+        public Task<List<Ride>> GetAssignedAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                Rides.Where(ride => AssignedRideIds.Contains(ride.Id))
+                    .OrderBy(ride => ride.Name, StringComparer.Ordinal)
+                    .ToList());
 
         public Task<bool> ExistsByNameAsync(
             string name,
@@ -243,6 +347,19 @@ public sealed class RideServiceTests
             Guid rideId,
             CancellationToken cancellationToken) =>
             Task.CompletedTask;
+
+        public Task ClearActiveSchedulesAsync(
+            Guid rideId,
+            CancellationToken cancellationToken)
+        {
+            foreach (RideSchedule schedule in Schedules.Where(schedule =>
+                schedule.RideId == rideId))
+            {
+                schedule.DeletedAt = DateTimeOffset.UtcNow;
+            }
+
+            return Task.CompletedTask;
+        }
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {

@@ -10,9 +10,29 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
     public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
         dbContext.Rides.SingleOrDefaultAsync(ride => ride.Id == rideId, cancellationToken);
 
+    public Task<Ride?> FindAssignedByIdAsync(
+        Guid rideId,
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .Where(assignment =>
+                assignment.EmployeeId == employeeId && assignment.RideId == rideId)
+            .Select(assignment => assignment.Ride)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
         dbContext.Rides
             .AsNoTracking()
+            .OrderBy(ride => ride.Name)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<Ride>> GetAssignedAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment => assignment.EmployeeId == employeeId)
+            .Select(assignment => assignment.Ride)
             .OrderBy(ride => ride.Name)
             .ToListAsync(cancellationToken);
 
@@ -46,6 +66,19 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         foreach (EmployeeRide assignment in assignments)
         {
             _ = dbContext.EmployeeRides.Remove(assignment);
+        }
+    }
+
+    public async Task ClearActiveSchedulesAsync(
+        Guid rideId,
+        CancellationToken cancellationToken)
+    {
+        List<RideSchedule> schedules = await dbContext.RideSchedules
+            .Where(schedule => schedule.RideId == rideId)
+            .ToListAsync(cancellationToken);
+        foreach (RideSchedule schedule in schedules)
+        {
+            _ = dbContext.RideSchedules.Remove(schedule);
         }
     }
 

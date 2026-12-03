@@ -17,6 +17,24 @@ export interface RideInput {
   isActive: boolean;
 }
 
+export interface RideSchedule {
+  id: string;
+  rideId: string;
+  dayOfWeek: number | null;
+  startTime: string;
+  endTime: string;
+  slotDurationMinutes: number;
+  slotCapacity: number;
+}
+
+export interface RideScheduleInput {
+  dayOfWeek: number | null;
+  startTime: string;
+  endTime: string;
+  slotDurationMinutes: number;
+  slotCapacity: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class RideService {
   private readonly http = inject(HttpClient);
@@ -35,5 +53,25 @@ export class RideService {
 
   remove(id: string): Observable<void> {
     return this.http.delete<void>(`/api/rides/${id}`);
+  }
+
+  listSchedules(rideId: string): Observable<RideSchedule[]> {
+    return this.http.get<RideSchedule[]>(`/api/rides/${rideId}/schedules`);
+  }
+
+  createSchedule(rideId: string, input: RideScheduleInput): Observable<RideSchedule> {
+    return this.http.post<RideSchedule>(`/api/rides/${rideId}/schedules`, input);
+  }
+
+  updateSchedule(
+    rideId: string,
+    scheduleId: string,
+    input: RideScheduleInput
+  ): Observable<RideSchedule> {
+    return this.http.put<RideSchedule>(`/api/rides/${rideId}/schedules/${scheduleId}`, input);
+  }
+
+  removeSchedule(rideId: string, scheduleId: string): Observable<void> {
+    return this.http.delete<void>(`/api/rides/${rideId}/schedules/${scheduleId}`);
   }
 }

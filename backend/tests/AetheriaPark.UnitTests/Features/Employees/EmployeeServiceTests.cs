@@ -728,8 +728,19 @@ public sealed class EmployeeServiceTests
         public Task<Ride?> FindByIdAsync(Guid rideId, CancellationToken cancellationToken) =>
             Task.FromResult(Rides.SingleOrDefault(ride => ride.Id == rideId));
 
+        public Task<Ride?> FindAssignedByIdAsync(
+            Guid rideId,
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Ride?>(null);
+
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
+
+        public Task<List<Ride>> GetAssignedAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<Ride>>([]);
 
         public Task<bool> ExistsByNameAsync(
             string name,
@@ -746,6 +757,11 @@ public sealed class EmployeeServiceTests
         public void Remove(Ride ride) => Rides.Remove(ride);
 
         public Task ClearActiveAssignmentsAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task ClearActiveSchedulesAsync(
             Guid rideId,
             CancellationToken cancellationToken) =>
             Task.CompletedTask;

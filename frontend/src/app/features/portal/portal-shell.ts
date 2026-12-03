@@ -38,6 +38,7 @@ export class PortalShell {
 
     return [
       { path: '/portal/overview', label: 'Resumen' },
+      { path: '/portal/rides', label: 'Mis atracciones' },
       { path: '/portal/buyers', label: 'Compradores' },
       { path: '/portal/sales', label: 'Ventas' },
       { path: '/portal/check-in', label: 'Check-in' },

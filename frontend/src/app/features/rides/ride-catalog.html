@@ -2,101 +2,262 @@
   <header class="catalog-header">
     <div>
       <p class="eyebrow">Catálogo</p>
-      <h2>Atracciones</h2>
+      <h2>{{ isRideOperator() ? 'Mis atracciones' : 'Atracciones' }}</h2>
     </div>
   </header>
 
-  <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <div class="field">
-      <label for="ride-name">Nombre</label>
-      <input
-        id="ride-name"
-        type="text"
-        formControlName="name"
-        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
-        [attr.aria-describedby]="
-          form.controls.name.touched && form.controls.name.invalid ? 'ride-name-error' : null
-        "
-      />
-      @if (form.controls.name.touched && form.controls.name.invalid) {
-        @if (form.controls.name.hasError('required') || form.controls.name.hasError('blank')) {
-          <p id="ride-name-error" class="field-error">Ingresa el nombre de la atracción.</p>
-        } @else {
-          <p id="ride-name-error" class="field-error">El nombre no debe superar 100 caracteres.</p>
+  @if (!isRideOperator() || editingId()) {
+    <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="field">
+        <label for="ride-name">Nombre</label>
+        <input
+          id="ride-name"
+          type="text"
+          formControlName="name"
+          [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+          [attr.aria-describedby]="
+            form.controls.name.touched && form.controls.name.invalid ? 'ride-name-error' : null
+          "
+        />
+        @if (form.controls.name.touched && form.controls.name.invalid) {
+          @if (form.controls.name.hasError('required') || form.controls.name.hasError('blank')) {
+            <p id="ride-name-error" class="field-error">Ingresa el nombre de la atracción.</p>
+          } @else {
+            <p id="ride-name-error" class="field-error">
+              El nombre no debe superar 100 caracteres.
+            </p>
+          }
         }
-      }
-    </div>
+      </div>
 
-    <div class="field">
-      <label for="ride-description">Descripción</label>
-      <textarea
-        id="ride-description"
-        formControlName="description"
-        rows="2"
-        [attr.aria-invalid]="form.controls.description.touched && form.controls.description.invalid"
-        [attr.aria-describedby]="
-          form.controls.description.touched && form.controls.description.invalid
-            ? 'ride-description-error'
-            : null
-        "
-      ></textarea>
-      @if (form.controls.description.touched && form.controls.description.invalid) {
-        <p id="ride-description-error" class="field-error">
-          La descripción no debe superar 500 caracteres.
-        </p>
-      }
-    </div>
-
-    <div class="field">
-      <label for="ride-price">Precio</label>
-      <input
-        id="ride-price"
-        type="number"
-        formControlName="ticketPrice"
-        min="0.01"
-        step="0.01"
-        [attr.aria-invalid]="form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid"
-        [attr.aria-describedby]="
-          form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid
-            ? 'ride-price-error'
-            : null
-        "
-      />
-      @if (form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid) {
-        @if (
-          form.controls.ticketPrice.hasError('min') ||
-          form.controls.ticketPrice.hasError('required')
-        ) {
-          <p id="ride-price-error" class="field-error">Ingresa un precio mayor que cero.</p>
-        } @else if (form.controls.ticketPrice.hasError('max')) {
-          <p id="ride-price-error" class="field-error">El precio es demasiado alto.</p>
-        } @else {
-          <p id="ride-price-error" class="field-error">
-            El precio debe tener como máximo dos decimales.
+      <div class="field">
+        <label for="ride-description">Descripción</label>
+        <textarea
+          id="ride-description"
+          formControlName="description"
+          rows="2"
+          [attr.aria-invalid]="
+            form.controls.description.touched && form.controls.description.invalid
+          "
+          [attr.aria-describedby]="
+            form.controls.description.touched && form.controls.description.invalid
+              ? 'ride-description-error'
+              : null
+          "
+        ></textarea>
+        @if (form.controls.description.touched && form.controls.description.invalid) {
+          <p id="ride-description-error" class="field-error">
+            La descripción no debe superar 500 caracteres.
           </p>
         }
+      </div>
+
+      <div class="field">
+        <label for="ride-price">Precio</label>
+        <input
+          id="ride-price"
+          type="number"
+          formControlName="ticketPrice"
+          min="0.01"
+          step="0.01"
+          [attr.aria-invalid]="
+            form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid
+          "
+          [attr.aria-describedby]="
+            form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid
+              ? 'ride-price-error'
+              : null
+          "
+        />
+        @if (form.controls.ticketPrice.touched && form.controls.ticketPrice.invalid) {
+          @if (
+            form.controls.ticketPrice.hasError('min') ||
+            form.controls.ticketPrice.hasError('required')
+          ) {
+            <p id="ride-price-error" class="field-error">Ingresa un precio mayor que cero.</p>
+          } @else if (form.controls.ticketPrice.hasError('max')) {
+            <p id="ride-price-error" class="field-error">El precio es demasiado alto.</p>
+          } @else {
+            <p id="ride-price-error" class="field-error">
+              El precio debe tener como máximo dos decimales.
+            </p>
+          }
+        }
+      </div>
+
+      <div class="field field-check">
+        <label for="ride-active">
+          <input id="ride-active" type="checkbox" formControlName="isActive" />
+          Activa
+        </label>
+      </div>
+
+      @if (errorMessage()) {
+        <p class="form-error" role="alert">{{ errorMessage() }}</p>
       }
-    </div>
 
-    <div class="field field-check">
-      <label for="ride-active">
-        <input id="ride-active" type="checkbox" formControlName="isActive" />
-        Activa
-      </label>
-    </div>
+      @if (editingId()) {
+        <button type="button" class="secondary" (click)="cancelEdit()">Cancelar</button>
+      }
 
-    @if (errorMessage()) {
-      <p class="form-error" role="alert">{{ errorMessage() }}</p>
-    }
+      <button type="submit">
+        {{ editingId() ? 'Guardar cambios' : 'Guardar atracción' }}
+      </button>
+    </form>
+  }
 
-    @if (editingId()) {
-      <button type="button" class="secondary" (click)="cancelEdit()">Cancelar</button>
-    }
+  @if (editingId()) {
+    <section class="schedule-panel">
+      <h3>Horarios de {{ editingRide()?.name }}</h3>
+      <form
+        class="schedule-form"
+        data-testid="schedule-form"
+        [formGroup]="scheduleForm"
+        (ngSubmit)="submitSchedule()"
+        novalidate
+      >
+        <div class="field">
+          <label for="schedule-day">Día</label>
+          <select id="schedule-day" formControlName="dayOfWeek">
+            <option value="daily">Todos los días</option>
+            @for (day of weekDays; track day.value) {
+              <option [value]="day.value">{{ day.label }}</option>
+            }
+          </select>
+        </div>
 
-    <button type="submit">
-      {{ editingId() ? 'Guardar cambios' : 'Guardar atracción' }}
-    </button>
-  </form>
+        <div class="field">
+          <label for="schedule-start">Apertura</label>
+          <input id="schedule-start" type="time" formControlName="startTime" />
+          @if (
+            scheduleForm.controls.startTime.touched &&
+            scheduleForm.controls.startTime.hasError('required')
+          ) {
+            <p class="field-error">Ingresa la hora de apertura.</p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="schedule-end">Cierre</label>
+          <input id="schedule-end" type="time" formControlName="endTime" />
+          @if (
+            scheduleForm.controls.endTime.touched &&
+            scheduleForm.controls.endTime.hasError('required')
+          ) {
+            <p class="field-error">Ingresa la hora de cierre.</p>
+          }
+          @if (scheduleForm.hasError('windowOrder') && scheduleForm.controls.endTime.touched) {
+            <p class="field-error">La hora de cierre debe ser posterior a la hora de apertura.</p>
+          } @else if (
+            scheduleForm.hasError('windowAlignment') && scheduleForm.controls.endTime.touched
+          ) {
+            <p class="field-error">
+              La duración de la ventana debe ser al menos una franja y múltiplo exacto de la
+              duración de la franja.
+            </p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="schedule-duration">Duración (min)</label>
+          <input
+            id="schedule-duration"
+            type="number"
+            min="1"
+            formControlName="slotDurationMinutes"
+          />
+          @if (
+            scheduleForm.controls.slotDurationMinutes.touched &&
+            scheduleForm.controls.slotDurationMinutes.invalid
+          ) {
+            <p class="field-error">
+              {{
+                scheduleForm.controls.slotDurationMinutes.hasError('integer')
+                  ? 'La duración debe ser un número entero.'
+                  : 'La duración de la franja debe ser mayor que cero.'
+              }}
+            </p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="schedule-capacity">Capacidad</label>
+          <input id="schedule-capacity" type="number" min="1" formControlName="slotCapacity" />
+          @if (
+            scheduleForm.controls.slotCapacity.touched && scheduleForm.controls.slotCapacity.invalid
+          ) {
+            <p class="field-error">
+              {{
+                scheduleForm.controls.slotCapacity.hasError('integer')
+                  ? 'La capacidad debe ser un número entero.'
+                  : 'La capacidad por franja debe ser mayor que cero.'
+              }}
+            </p>
+          }
+        </div>
+
+        <button type="submit">
+          {{ editingScheduleId() ? 'Guardar horario' : 'Agregar horario' }}
+        </button>
+        @if (editingScheduleId()) {
+          <button type="button" class="secondary" (click)="cancelScheduleEdit()">Cancelar</button>
+        }
+      </form>
+
+      @if (scheduleError()) {
+        <p class="form-error" role="alert">{{ scheduleError() }}</p>
+      }
+
+      <div class="table-scroll">
+        <table>
+          <caption class="sr-only">
+            Horarios configurados
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Día</th>
+              <th scope="col">Horario</th>
+              <th scope="col">Franja</th>
+              <th scope="col">Capacidad</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (schedule of schedules(); track schedule.id) {
+              <tr data-testid="schedule-row">
+                <td>{{ dayLabel(schedule.dayOfWeek) }}</td>
+                <td>{{ formatTime(schedule.startTime) }}–{{ formatTime(schedule.endTime) }}</td>
+                <td>{{ schedule.slotDurationMinutes }} min</td>
+                <td>{{ schedule.slotCapacity }}</td>
+                <td class="actions">
+                  <button
+                    type="button"
+                    data-testid="edit-schedule"
+                    [attr.aria-label]="'Editar horario de ' + dayLabel(schedule.dayOfWeek)"
+                    (click)="editSchedule(schedule)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="remove-schedule"
+                    [attr.aria-label]="'Eliminar horario de ' + dayLabel(schedule.dayOfWeek)"
+                    (click)="removeSchedule(schedule)"
+                  >
+                    Eliminar
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">Sin horarios configurados.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
 
   <div class="table-scroll">
     <table>
@@ -132,19 +293,27 @@
               >
                 Editar
               </button>
-              <button
-                type="button"
-                data-testid="delete-ride"
-                [attr.aria-label]="'Eliminar ' + ride.name"
-                (click)="deleteRide(ride)"
-              >
-                Eliminar
-              </button>
+              @if (!isRideOperator()) {
+                <button
+                  type="button"
+                  data-testid="delete-ride"
+                  [attr.aria-label]="'Eliminar ' + ride.name"
+                  (click)="deleteRide(ride)"
+                >
+                  Eliminar
+                </button>
+              }
             </td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="5">No hay atracciones registradas.</td>
+            <td colspan="5">
+              {{
+                isRideOperator()
+                  ? 'No tienes atracciones asignadas.'
+                  : 'No hay atracciones registradas.'
+              }}
+            </td>
           </tr>
         }
       </tbody>

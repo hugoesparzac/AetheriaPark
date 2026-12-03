@@ -7,22 +7,30 @@ namespace AetheriaPark.API.Features.Rides;
 
 [ApiController]
 [Route("api/rides")]
-[Authorize(Roles = "Admin")]
+[Authorize]
 public sealed class RidesController(
     RideService rideService,
     RideRequestValidator rideRequestValidator) : ControllerBase
 {
     [HttpGet]
+    [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse[]>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<RideResponse>>> GetRides(
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<RideResponse> rides = await rideService.GetAllAsync(cancellationToken);
+        string role = User.FindFirst("role")?.Value ?? string.Empty;
+        Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+        IReadOnlyList<RideResponse> rides = await rideService.GetAllAsync(
+            role,
+            employeeId,
+            cancellationToken);
         return Ok(rides);
     }
 
     [HttpGet("{id:guid}")]
+    [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RideResponse>> GetRide(
         Guid id,
@@ -30,8 +38,18 @@ public sealed class RidesController(
     {
         try
         {
-            RideResponse ride = await rideService.GetByIdAsync(id, cancellationToken);
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            RideResponse ride = await rideService.GetByIdAsync(
+                id,
+                role,
+                employeeId,
+                cancellationToken);
             return Ok(ride);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
         }
         catch (RideNotFoundException exception)
         {
@@ -45,6 +63,7 @@ public sealed class RidesController(
     }
 
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -90,8 +109,10 @@ public sealed class RidesController(
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RideResponse>> UpdateRide(
@@ -120,8 +141,19 @@ public sealed class RidesController(
 
         try
         {
-            RideResponse response = await rideService.UpdateAsync(id, request, cancellationToken);
+            string role = User.FindFirst("role")?.Value ?? string.Empty;
+            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
+            RideResponse response = await rideService.UpdateAsync(
+                id,
+                role,
+                employeeId,
+                request,
+                cancellationToken);
             return Ok(response);
+        }
+        catch (RideAccessDeniedException)
+        {
+            return Forbid();
         }
         catch (RideNameConflictException exception)
         {
@@ -153,6 +185,7 @@ public sealed class RidesController(
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -184,6 +217,11 @@ public sealed class RidesController(
             });
         }
     }
+
+    private Guid? GetActorEmployeeId() =>
+        Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
+            ? employeeId
+            : null;
 
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)

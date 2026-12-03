@@ -10,7 +10,7 @@ import { UserDirectory } from './features/users/user-directory';
 describe('portal routes', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('portalRidesRoute_deniesRideOperator_andAllowsAdmin', async () => {
+  it('portalRidesRoute_allowsRideOperatorAndAdmin', async () => {
     // Arrange
     localStorage.clear();
     TestBed.configureTestingModule({
@@ -27,7 +27,7 @@ describe('portal routes', () => {
 
     // Act
     await router.navigateByUrl('/portal/rides');
-    const deniedPath = router.url;
+    const operatorPath = router.url;
     authService.signIn({
       token: createTokenWithExpiry(expiresAt),
       employeeName: 'Ada Lovelace',
@@ -37,7 +37,7 @@ describe('portal routes', () => {
     const allowedPath = router.url;
 
     // Assert
-    expect(deniedPath).toBe('/portal/overview');
+    expect(operatorPath).toBe('/portal/rides');
     expect(allowedPath).toBe('/portal/rides');
   });
 

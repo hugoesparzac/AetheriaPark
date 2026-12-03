@@ -4,9 +4,14 @@ namespace AetheriaPark.Business.Features.Rides;
 
 public sealed class RideService(IRideRepository rideRepository)
 {
-    public async Task<List<RideResponse>> GetAllAsync(CancellationToken cancellationToken)
+    public async Task<List<RideResponse>> GetAllAsync(
+        string role,
+        Guid actorEmployeeId,
+        CancellationToken cancellationToken)
     {
-        List<Ride> rides = await rideRepository.GetAllAsync(cancellationToken);
+        List<Ride> rides = string.Equals(role, "Admin", StringComparison.Ordinal)
+            ? await rideRepository.GetAllAsync(cancellationToken)
+            : await rideRepository.GetAssignedAsync(actorEmployeeId, cancellationToken);
         return rides.Select(ToResponse).ToList();
     }
 
@@ -41,21 +46,33 @@ public sealed class RideService(IRideRepository rideRepository)
 
     public async Task<RideResponse> GetByIdAsync(
         Guid rideId,
+        string role,
+        Guid actorEmployeeId,
         CancellationToken cancellationToken)
     {
-        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            ?? throw new RideNotFoundException("La atracción no existe.");
+        Ride ride = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
 
         return ToResponse(ride);
     }
 
     public async Task<RideResponse> UpdateAsync(
         Guid rideId,
+        string role,
+        Guid actorEmployeeId,
         RideRequest request,
         CancellationToken cancellationToken)
     {
-        Ride ride = await rideRepository.FindByIdAsync(rideId, cancellationToken)
-            ?? throw new RideNotFoundException("La atracción no existe.");
+        Ride ride = await RideAccessPolicy.EnsureVisibleAsync(
+            rideRepository,
+            rideId,
+            role,
+            actorEmployeeId,
+            cancellationToken);
         string name = request.Name.Trim();
         bool nameExists = await rideRepository.ExistsByNameAsync(
             name,
@@ -82,6 +99,7 @@ public sealed class RideService(IRideRepository rideRepository)
             ?? throw new RideNotFoundException("La atracción no existe.");
 
         await rideRepository.ClearActiveAssignmentsAsync(ride.Id, cancellationToken);
+        await rideRepository.ClearActiveSchedulesAsync(ride.Id, cancellationToken);
         rideRepository.Remove(ride);
         await SaveChangesAsync(cancellationToken);
     }
