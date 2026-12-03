@@ -15,14 +15,10 @@ public sealed class RideScheduleService(
     {
         await EnsureRideAccessAsync(rideId, role, actorEmployeeId, cancellationToken);
 
-        bool overlaps = await scheduleRepository.HasOverlapAsync(
+        List<RideSchedule> schedules = await scheduleRepository.GetActiveSchedulesAsync(
             rideId,
-            request.DayOfWeek,
-            request.StartTime,
-            request.EndTime,
-            null,
             cancellationToken);
-        if (overlaps)
+        if (schedules.Any(schedule => Overlaps(schedule, request)))
         {
             throw new RideScheduleOverlapException(
                 "La franja se superpone con otro horario activo de la atracción.");
@@ -70,6 +66,13 @@ public sealed class RideScheduleService(
 
         throw new RideNotFoundException("La atracción no existe.");
     }
+
+    private static bool Overlaps(RideSchedule existing, RideScheduleRequest request) =>
+        (existing.DayOfWeek == null
+            || request.DayOfWeek == null
+            || existing.DayOfWeek == request.DayOfWeek)
+        && existing.StartTime < request.EndTime
+        && existing.EndTime > request.StartTime;
 
     private static RideScheduleResponse ToResponse(RideSchedule schedule) =>
         new(

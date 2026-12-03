@@ -6,23 +6,13 @@ namespace AetheriaPark.Data.Features.Rides;
 public sealed class RideScheduleRepository(AetheriaParkDbContext dbContext)
     : IRideScheduleRepository
 {
-    public Task<bool> HasOverlapAsync(
+    public Task<List<RideSchedule>> GetActiveSchedulesAsync(
         Guid rideId,
-        short? dayOfWeek,
-        TimeOnly startTime,
-        TimeOnly endTime,
-        Guid? excludeScheduleId,
         CancellationToken cancellationToken) =>
-        dbContext.RideSchedules.AnyAsync(
-            schedule =>
-                schedule.RideId == rideId
-                && (schedule.DayOfWeek == null
-                    || dayOfWeek == null
-                    || schedule.DayOfWeek == dayOfWeek)
-                && schedule.StartTime < endTime
-                && schedule.EndTime > startTime
-                && (excludeScheduleId == null || schedule.Id != excludeScheduleId),
-            cancellationToken);
+        dbContext.RideSchedules
+            .AsNoTracking()
+            .Where(schedule => schedule.RideId == rideId)
+            .ToListAsync(cancellationToken);
 
     public Task AddAsync(RideSchedule schedule, CancellationToken cancellationToken)
     {
