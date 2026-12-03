@@ -104,6 +104,52 @@ public sealed class RideScheduleServiceTests
         Assert.Equal(0, scheduleRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task AddAsync_OverlapsSameWeekday_Throws()
+    {
+        // Arrange
+        FakeRideRepository repository = new();
+        FakeScheduleRepository scheduleRepository = new();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 150m,
+            IsActive = true,
+        };
+        repository.Rides.Add(ride);
+        scheduleRepository.Schedules.Add(new RideSchedule
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = 1,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 20,
+        });
+        RideScheduleService service = new(repository, scheduleRepository);
+        RideScheduleRequest request = new(
+            1,
+            new TimeOnly(11, 0),
+            new TimeOnly(13, 0),
+            30,
+            20);
+
+        // Act
+        Func<Task> act = () => service.AddAsync(
+            ride.Id,
+            "Admin",
+            Guid.Empty,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<RideScheduleOverlapException>(act);
+        Assert.Empty(scheduleRepository.AddedSchedules);
+        Assert.Equal(0, scheduleRepository.SaveChangesCount);
+    }
+
     private sealed class FakeRideRepository : IRideRepository
     {
         public List<Ride> Rides { get; } = [];
