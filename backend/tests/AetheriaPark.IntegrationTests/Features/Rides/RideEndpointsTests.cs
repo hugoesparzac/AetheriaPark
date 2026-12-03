@@ -580,6 +580,70 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(userId, persisted.UpdatedBy);
     }
 
+    [Fact]
+    public async Task UpdateRide_RideOperatorDuplicateName_Returns409AndLeavesUnchanged()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                Description = "Clásica",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            Ride other = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Carrusel",
+                TicketPrice = 80m,
+                IsActive = true,
+            };
+            db.Rides.AddRange(ride, other);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/rides/{rideId}",
+            new
+            {
+                Name = "  CARRUSEL  ",
+                Description = "Renovada",
+                TicketPrice = 200m,
+                IsActive = false,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Nombre duplicado", problem.Title);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Ride persisted = await dbAssert.Rides.SingleAsync(ride => ride.Id == rideId);
+        Assert.Equal("Montaña Rusa", persisted.Name);
+        Assert.Equal("Clásica", persisted.Description);
+        Assert.Equal(150m, persisted.TicketPrice);
+        Assert.True(persisted.IsActive);
+    }
+
     [Theory]
     [InlineData("GET", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET", "RideOperator", HttpStatusCode.OK)]
