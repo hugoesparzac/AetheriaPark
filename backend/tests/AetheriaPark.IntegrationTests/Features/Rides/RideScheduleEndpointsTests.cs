@@ -520,7 +520,62 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
     }
 
-    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
+    [Fact]
+    public async Task ScheduleEndpoints_AdminAnyRide_Succeeds()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            _ = db.Rides.Add(ride);
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            $"/api/rides/{rideId}/schedules",
+            new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "10:00:00",
+                EndTime = "12:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri($"/api/rides/{rideId}/schedules", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        RideScheduleResponse[]? schedules =
+            await listResponse.Content.ReadFromJsonAsync<RideScheduleResponse[]>();
+        Assert.NotNull(schedules);
+        _ = Assert.Single(schedules);
+    }
+
+    private Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync() =>
+        CreateUserAsync(EmployeeRole.RideOperator);
+
+    private Task<(Guid UserId, Guid EmployeeId)> CreateAdminUserAsync() =>
+        CreateUserAsync(EmployeeRole.Admin);
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateUserAsync(EmployeeRole role)
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
         await using AetheriaParkDbContext db = new(_options);
@@ -529,17 +584,17 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
             Id = Guid.CreateVersion7(),
             FirstName = "Grace",
             LastName = "Hopper",
-            DocumentNumber = $"OP-{suffix}",
+            DocumentNumber = $"EMP-{suffix}",
             Email = $"{suffix}@example.com",
             Phone = null,
-            Role = EmployeeRole.RideOperator,
+            Role = role,
         };
         User user = new()
         {
             Id = Guid.CreateVersion7(),
             EmployeeId = employee.Id,
             Employee = employee,
-            Username = $"operator-{suffix}",
+            Username = $"user-{suffix}",
             PasswordHash = "hash",
             IsActive = true,
         };
