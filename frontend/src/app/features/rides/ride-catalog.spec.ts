@@ -2,9 +2,38 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { AuthService } from '../../core/auth/auth.service';
 import { RideCatalog } from './ride-catalog';
 
 describe('RideCatalog', () => {
+  it('rideCatalog_rideOperator_showsMisAtraccionesAndSpanishEmptyState', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Mis atracciones');
+    expect(text).toContain('No tienes atracciones asignadas.');
+    httpMock.verify();
+  });
+
   it('rideCatalog_loadsAndDisplaysRides_withPriceAndSpanishStatus', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -418,6 +447,12 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 });
+
+function createValidToken(): string {
+  const exp = Math.floor(Date.now() / 1000) + 60;
+  const payload = btoa(JSON.stringify({ exp }));
+  return `header.${payload}.signature`;
+}
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
   const input = root.querySelector(selector) as HTMLInputElement;

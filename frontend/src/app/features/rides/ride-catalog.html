@@ -2,7 +2,7 @@
   <header class="catalog-header">
     <div>
       <p class="eyebrow">Catálogo</p>
-      <h2>Atracciones</h2>
+      <h2>{{ isRideOperator() ? 'Mis atracciones' : 'Atracciones' }}</h2>
     </div>
   </header>
 
@@ -144,7 +144,13 @@
           </tr>
         } @empty {
           <tr>
-            <td colspan="5">No hay atracciones registradas.</td>
+            <td colspan="5">
+              {{
+                isRideOperator()
+                  ? 'No tienes atracciones asignadas.'
+                  : 'No hay atracciones registradas.'
+              }}
+            </td>
           </tr>
         }
       </tbody>

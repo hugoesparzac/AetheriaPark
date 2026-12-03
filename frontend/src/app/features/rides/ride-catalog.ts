@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DecimalPipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import {
   AbstractControl,
   NonNullableFormBuilder,
@@ -8,6 +8,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
+import { AuthService } from '../../core/auth/auth.service';
 import { Ride, RideInput, RideService } from './ride.service';
 
 @Component({
@@ -18,8 +19,12 @@ import { Ride, RideInput, RideService } from './ride.service';
 })
 export class RideCatalog {
   private readonly rideService = inject(RideService);
+  private readonly authService = inject(AuthService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
 
+  protected readonly isRideOperator = computed(
+    () => this.authService.session()?.role === 'RideOperator'
+  );
   protected readonly rides = signal<Ride[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
