@@ -42,7 +42,7 @@ describe('PortalShell', () => {
     ]);
   });
 
-  it('portalShell_omitsRideCatalogLink_forRideOperator', () => {
+  it('portalShell_showsMisAtracciones_forRideOperator', () => {
     // Arrange
     localStorage.clear();
     TestBed.configureTestingModule({
@@ -65,7 +65,13 @@ describe('PortalShell', () => {
     const navigationLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
       link.textContent?.trim()
     );
-    expect(navigationLabels).toEqual(['Resumen', 'Compradores', 'Ventas', 'Check-in']);
+    expect(navigationLabels).toEqual([
+      'Resumen',
+      'Mis atracciones',
+      'Compradores',
+      'Ventas',
+      'Check-in',
+    ]);
   });
 
   it('portalShell_mobileMenu_listsNavigationAndSignsOut', async () => {
