@@ -11,6 +11,7 @@ public sealed class UserService(
         UserCreateRequest request,
         CancellationToken cancellationToken)
     {
+        bool isActive = RequireIsActive(request.IsActive);
         Employee employee = await employeeRepository.FindByIdAsync(
             request.EmployeeId,
             cancellationToken)
@@ -35,11 +36,11 @@ public sealed class UserService(
             EmployeeId = employee.Id,
             Username = username,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            IsActive = request.IsActive,
+            IsActive = isActive,
         };
 
         await userRepository.AddAsync(user, cancellationToken);
-        await userRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(user, employee);
     }
@@ -60,8 +61,9 @@ public sealed class UserService(
     {
         User user = await userRepository.FindByIdWithEmployeeAsync(userId, cancellationToken)
             ?? throw new UserNotFoundException("La cuenta de acceso no existe.");
+        bool isActive = RequireIsActive(request.IsActive);
 
-        if (actorUserId == user.Id && !request.IsActive)
+        if (actorUserId == user.Id && !isActive)
         {
             throw new UserSelfDeactivationException(
                 "No puedes desactivar tu propia cuenta de acceso.");
@@ -75,13 +77,13 @@ public sealed class UserService(
         }
 
         user.Username = username;
-        user.IsActive = request.IsActive;
+        user.IsActive = isActive;
         if (!string.IsNullOrWhiteSpace(request.Password))
         {
             user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
         }
 
-        await userRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(user, user.Employee);
     }
@@ -101,7 +103,7 @@ public sealed class UserService(
         }
 
         user.IsActive = isActive;
-        await userRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
 
         return ToResponse(user, user.Employee);
     }
@@ -120,7 +122,37 @@ public sealed class UserService(
         }
 
         userRepository.Remove(user);
-        await userRepository.SaveChangesAsync(cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+    }
+
+    private static bool RequireIsActive(bool? isActive) =>
+        isActive
+            ?? throw new UserStatusRequiredException("El estado de la cuenta es obligatorio.");
+
+    private async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await userRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (UserUpdateConflictException exception)
+        {
+            throw new UserConcurrencyConflictException(
+                "La cuenta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+                exception);
+        }
+        catch (UserUsernameUniqueViolationException exception)
+        {
+            throw new UserUsernameConflictException(
+                "Ya existe una cuenta con ese nombre de usuario.",
+                exception);
+        }
+        catch (UserEmployeeUniqueViolationException exception)
+        {
+            throw new UserEmployeeAccountConflictException(
+                "El empleado ya tiene una cuenta de acceso.",
+                exception);
+        }
     }
 
     private static UserResponse ToResponse(User user, Employee employee) =>

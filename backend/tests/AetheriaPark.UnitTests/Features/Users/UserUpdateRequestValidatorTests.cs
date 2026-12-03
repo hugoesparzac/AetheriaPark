@@ -95,6 +95,23 @@ public sealed class UserUpdateRequestValidatorTests
     }
 
     [Fact]
+    public void UserUpdateRequestValidator_RejectsMissingStatus()
+    {
+        // Arrange
+        UserUpdateRequest request = new(
+            Username: "grace.hopper",
+            Password: null,
+            IsActive: null);
+
+        // Act
+        TestValidationResult<UserUpdateRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(request => request.IsActive)
+            .WithErrorMessage("El estado de la cuenta es obligatorio.");
+    }
+
+    [Fact]
     public void UserUpdateRequestValidator_AcceptsStrongPasswordReplacement()
     {
         // Arrange

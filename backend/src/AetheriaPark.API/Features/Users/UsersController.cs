@@ -11,7 +11,8 @@ namespace AetheriaPark.API.Features.Users;
 public sealed class UsersController(
     UserService userService,
     UserCreateRequestValidator userCreateRequestValidator,
-    UserUpdateRequestValidator userUpdateRequestValidator) : ControllerBase
+    UserUpdateRequestValidator userUpdateRequestValidator,
+    UserStatusRequestValidator userStatusRequestValidator) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType<UserResponse[]>(StatusCodes.Status200OK)]
@@ -83,6 +84,15 @@ public sealed class UsersController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (UserStatusRequiredException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Estado inválido",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest,
+            });
+        }
     }
 
     [HttpPut("{id:guid}")]
@@ -114,11 +124,17 @@ public sealed class UsersController(
             return BadRequest(CreateValidationProblem());
         }
 
+        Guid? actorUserId = GetActorUserId();
+        if (actorUserId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
         try
         {
             UserResponse response = await userService.UpdateAsync(
                 id,
-                GetActorUserId(),
+                actorUserId.Value,
                 request,
                 cancellationToken);
             return Ok(response);
@@ -150,6 +166,24 @@ public sealed class UsersController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (UserConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        catch (UserStatusRequiredException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Estado inválido",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest,
+            });
+        }
     }
 
     [HttpPatch("{id:guid}/status")]
@@ -168,12 +202,31 @@ public sealed class UsersController(
             return BadRequest(CreateValidationProblem());
         }
 
+        ValidationResult validation = await userStatusRequestValidator.ValidateAsync(
+            request,
+            cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (ValidationFailure failure in validation.Errors)
+            {
+                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
+            }
+
+            return BadRequest(CreateValidationProblem());
+        }
+
+        Guid? actorUserId = GetActorUserId();
+        if (actorUserId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
         try
         {
             UserResponse response = await userService.UpdateStatusAsync(
                 id,
-                GetActorUserId(),
-                request.IsActive,
+                actorUserId.Value,
+                request.IsActive!.Value,
                 cancellationToken);
             return Ok(response);
         }
@@ -195,6 +248,15 @@ public sealed class UsersController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (UserConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
     }
 
     [HttpDelete("{id:guid}")]
@@ -205,11 +267,17 @@ public sealed class UsersController(
         Guid id,
         CancellationToken cancellationToken)
     {
+        Guid? actorUserId = GetActorUserId();
+        if (actorUserId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
         try
         {
             await userService.DeleteAsync(
                 id,
-                GetActorUserId(),
+                actorUserId.Value,
                 cancellationToken);
             return NoContent();
         }
@@ -231,12 +299,29 @@ public sealed class UsersController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (UserConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
     }
 
     private Guid? GetActorUserId() =>
         Guid.TryParse(User.FindFirst("userId")?.Value, out Guid userId)
             ? userId
             : null;
+
+    private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
+        Unauthorized(new ProblemDetails
+        {
+            Title = "Sesión inválida",
+            Detail = "La sesión no identifica una cuenta de acceso.",
+            Status = StatusCodes.Status401Unauthorized,
+        });
 
     private ValidationProblemDetails CreateValidationProblem() =>
         new(ModelState)

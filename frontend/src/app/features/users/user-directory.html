@@ -10,42 +10,54 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  @if (statusMessage()) {
+    <p class="form-success" role="status">{{ statusMessage() }}</p>
+  }
+
   <form class="user-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <h3 class="form-title">
+    <h3 #formTitle class="form-title" tabindex="-1">
       {{ editingId() ? 'Editar cuenta: ' + editingName() : 'Registrar cuenta de acceso' }}
     </h3>
 
     @if (editingId()) {
-      <div class="field">
-        <span class="field-label">Empleado</span>
+      <div class="field" role="group" aria-labelledby="user-fixed-employee-label">
+        <span id="user-fixed-employee-label" class="field-label">Empleado</span>
         <p class="fixed-value" data-testid="fixed-employee">{{ editingName() }}</p>
       </div>
     } @else {
       <div class="field">
-        <label for="user-employee">Empleado</label>
-        <select
-          id="user-employee"
-          formControlName="employeeId"
-          required
-          [attr.aria-invalid]="form.controls.employeeId.touched && form.controls.employeeId.invalid"
-          [attr.aria-describedby]="
-            form.controls.employeeId.touched && form.controls.employeeId.invalid
-              ? 'user-employee-error'
-              : null
-          "
-        >
-          <option value="">Selecciona un empleado</option>
-          @for (employee of eligibleEmployees(); track employee.id) {
-            <option [value]="employee.id">{{ employee.firstName }} {{ employee.lastName }}</option>
-          }
-        </select>
-        @if (employeesLoading()) {
+        @if (employeesError()) {
+          <p class="field-error" role="status">{{ employeesError() }}</p>
+        } @else if (loading() || refreshing() || employeesLoading()) {
           <p class="hint">Cargando empleados…</p>
-        } @else if (eligibleEmployees().length === 0) {
-          <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
-        }
-        @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
-          <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
+        } @else {
+          <label for="user-employee">Empleado</label>
+          <select
+            id="user-employee"
+            formControlName="employeeId"
+            required
+            [attr.aria-invalid]="
+              form.controls.employeeId.touched && form.controls.employeeId.invalid
+            "
+            [attr.aria-describedby]="
+              form.controls.employeeId.touched && form.controls.employeeId.invalid
+                ? 'user-employee-error'
+                : null
+            "
+          >
+            <option value="">Selecciona un empleado</option>
+            @for (employee of eligibleEmployees(); track employee.id) {
+              <option [value]="employee.id">
+                {{ employee.firstName }} {{ employee.lastName }}
+              </option>
+            }
+          </select>
+          @if (eligibleEmployees().length === 0) {
+            <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
+          }
+          @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
+            <p id="user-employee-error" class="field-error">Selecciona un empleado.</p>
+          }
         }
       </div>
     }
@@ -54,6 +66,7 @@
       <label for="user-username">Nombre de usuario</label>
       <input
         id="user-username"
+        #usernameInput
         type="text"
         formControlName="username"
         required
@@ -82,7 +95,7 @@
         id="user-password"
         type="password"
         formControlName="password"
-        required
+        [attr.required]="editingId() ? null : true"
         autocomplete="new-password"
         [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
         [attr.aria-describedby]="
@@ -131,6 +144,10 @@
     </button>
   </form>
 
+  @if (refreshing()) {
+    <p class="hint" role="status">Actualizando cuentas de acceso…</p>
+  }
+
   <div class="table-scroll" role="region" aria-label="Directorio de usuarios" tabindex="0">
     <table>
       <caption class="sr-only">
@@ -147,7 +164,13 @@
         </tr>
       </thead>
       <tbody>
-        @if (loading()) {
+        @if (usersError()) {
+          <tr>
+            <td colspan="6">
+              <p class="field-error" role="status">{{ usersError() }}</p>
+            </td>
+          </tr>
+        } @else if (loading()) {
           <tr>
             <td colspan="6">Cargando cuentas de acceso…</td>
           </tr>

@@ -53,6 +53,32 @@ describe('portal routes', () => {
     expect(usersRoute?.canActivate).toContain(adminGuard);
   });
 
+  it('portalUsersRoute_deniesGuestsAndRideOperators_andAllowsAdmin', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideRouter(routes)],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+
+    // Act
+    await router.navigateByUrl('/portal/users');
+    const guestPath = router.url;
+    authService.signIn({ token, employeeName: 'Grace Hopper', role: 'RideOperator' });
+    await router.navigateByUrl('/portal/users');
+    const deniedPath = router.url;
+    authService.signIn({ token, employeeName: 'Ada Lovelace', role: 'Admin' });
+    await router.navigateByUrl('/portal/users');
+    const allowedPath = router.url;
+
+    // Assert
+    expect(guestPath).toBe('/login');
+    expect(deniedPath).toBe('/portal/overview');
+    expect(allowedPath).toBe('/portal/users');
+  });
+
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {
     // Arrange
     localStorage.clear();

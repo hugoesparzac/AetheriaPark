@@ -8,21 +8,18 @@ public sealed class SessionValidator(IUserRepository userRepository)
         Guid userId,
         CancellationToken cancellationToken)
     {
-        User? user = await userRepository.FindByIdWithEmployeeAsync(
+        UserSession? session = await userRepository.FindSessionByIdAsync(
             userId,
             cancellationToken);
-        if (user is null
-            || !user.IsActive
-            || user.Employee is null
-            || user.Employee.DeletedAt is not null)
+        if (session is null)
         {
             return null;
         }
 
         return new AuthenticatedUser(
-            user.EmployeeId,
-            $"{user.Employee.FirstName} {user.Employee.LastName}",
-            user.Employee.Role,
-            user.Id);
+            session.EmployeeId,
+            session.EmployeeName,
+            session.Role,
+            session.UserId);
     }
 }

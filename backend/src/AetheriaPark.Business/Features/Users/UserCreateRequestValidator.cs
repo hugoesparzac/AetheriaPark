@@ -9,6 +9,9 @@ public sealed class UserCreateRequestValidator : AbstractValidator<UserCreateReq
         _ = RuleFor(request => request.EmployeeId)
             .NotEmpty()
             .WithMessage("El empleado es obligatorio.");
+        _ = RuleFor(request => request.IsActive)
+            .NotNull()
+            .WithMessage("El estado de la cuenta es obligatorio.");
 
         _ = RuleFor(request => request.Username)
             .Must(username => !string.IsNullOrWhiteSpace(username))

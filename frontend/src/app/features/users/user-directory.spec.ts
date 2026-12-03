@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { UserDirectory } from './user-directory';
 
 const EMPLOYEES = [
@@ -38,6 +38,8 @@ const EMPLOYEES = [
 ];
 
 describe('UserDirectory', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('userDirectory_rendersAccountRows_WithEmployeeRoleUsernameStatusAndLastSignIn_NoPasswordData', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -157,6 +159,9 @@ describe('UserDirectory', () => {
       isActive: true,
       lastLoginAt: null,
     });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#user-employee')).toBeNull();
     httpMock.expectOne('/api/users').flush([
       {
         id: 'user-1',
@@ -195,6 +200,8 @@ describe('UserDirectory', () => {
     const createdRow = Array.from(rows).find((row) => row.textContent?.includes('Grace Hopper'));
     expect(createdRow).toBeDefined();
     expect(createdRow?.textContent).toContain('grace.admin');
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement | null;
+    expect(status?.textContent).toContain('Cuenta de acceso creada.');
     httpMock.verify();
   });
 
@@ -497,6 +504,439 @@ describe('UserDirectory', () => {
     expect(content).toContain('No hay cuentas de acceso registradas.');
     httpMock.verify();
     confirmSpy.mockRestore();
+  });
+  it('userDirectory_recoversFromUpdate404_ShowsDetail_AndReturnsToCreateMode', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#user-username', 'grace.missing');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'PUT', url: '/api/users/user-2' })
+      .flush(
+        { detail: 'La cuenta de acceso no existe.' },
+        { status: 404, statusText: 'Not Found' }
+      );
+    await fixture.whenStable();
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('La cuenta de acceso no existe.');
+    expect(fixture.nativeElement.querySelector('#user-employee')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Registrar cuenta de acceso');
+    httpMock.verify();
+  });
+
+  it('userDirectory_recoversFromStatus404_AndReloadsDirectory', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    const toggleButton = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    toggleButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'PATCH', url: '/api/users/user-2/status' })
+      .flush(
+        { detail: 'La cuenta de acceso ya no existe.' },
+        { status: 404, statusText: 'Not Found' }
+      );
+    await fixture.whenStable();
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('La cuenta de acceso ya no existe.');
+    expect(fixture.nativeElement.textContent).toContain('No hay cuentas de acceso registradas.');
+    const formTitle = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    expect(document.activeElement).toBe(formTitle);
+    expect(fixture.nativeElement.querySelector('#user-employee')).not.toBeNull();
+    httpMock.verify();
+  });
+
+  it('userDirectory_mapsServerValidationErrors_ToSpanishFeedback', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const employeeSelect = fixture.nativeElement.querySelector(
+      '#user-employee'
+    ) as HTMLSelectElement;
+    employeeSelect.value = 'employee-2';
+    employeeSelect.dispatchEvent(new Event('change'));
+    setInputValue(fixture.nativeElement, '#user-username', 'grace.op');
+    setInputValue(fixture.nativeElement, '#user-password', 'Segura1!');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/users' }).flush(
+      {
+        detail: 'Revisa los campos del formulario.',
+        errors: { Username: ['Ya existe una cuenta con ese nombre de usuario.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Ya existe una cuenta con ese nombre de usuario.');
+    httpMock.expectNone('/api/users');
+    httpMock.verify();
+  });
+
+  it('userDirectory_showsSelfRemovalConflict_AndKeepsAccount', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'admin-1',
+        employeeId: 'employee-1',
+        employeeName: 'Ada Lovelace',
+        role: 'Admin',
+        username: 'ada.admin',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/users/admin-1' })
+      .flush(
+        { detail: 'No puedes eliminar tu propia cuenta de acceso.' },
+        { status: 409, statusText: 'Conflict' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('No puedes eliminar tu propia cuenta de acceso.');
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="user-row"]').length).toBe(1);
+    httpMock.verify();
+  });
+
+  it('userDirectory_cancelEdit_ResetsForm_FocusesTitle_AndUpdatesPasswordRequirement', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    const editPassword = fixture.nativeElement.querySelector('#user-password') as HTMLInputElement;
+    const employeeGroup = fixture.nativeElement.querySelector(
+      '[role="group"][aria-labelledby="user-fixed-employee-label"]'
+    ) as HTMLElement | null;
+    const cancelButton = fixture.nativeElement.querySelector(
+      'button.secondary'
+    ) as HTMLButtonElement;
+    expect(editPassword.hasAttribute('required')).toBe(false);
+    expect(employeeGroup).not.toBeNull();
+
+    // Act
+    cancelButton.click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(fixture.nativeElement.querySelector('#user-employee')).not.toBeNull();
+    const createPassword = fixture.nativeElement.querySelector(
+      '#user-password'
+    ) as HTMLInputElement;
+    expect(createPassword.hasAttribute('required')).toBe(true);
+    expect((fixture.nativeElement.querySelector('#user-username') as HTMLInputElement).value).toBe(
+      ''
+    );
+    const formTitle = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    expect(document.activeElement).toBe(formTitle);
+    httpMock.verify();
+  });
+
+  it('userDirectory_statusToggle_WhileEditing_KeepsFormStateInSync', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: null,
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-user"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    const checkbox = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]'
+    ) as HTMLInputElement;
+    const toggleButton = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-user"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    toggleButton.click();
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'PATCH', url: '/api/users/user-2/status' }).flush({
+      id: 'user-2',
+      employeeId: 'employee-2',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.op',
+      isActive: false,
+      lastLoginAt: null,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(checkbox.checked).toBe(false);
+    const row = fixture.nativeElement.querySelector('[data-testid="user-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Inactiva');
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement | null;
+    expect(status?.textContent).toContain('Cuenta desactivada.');
+    httpMock.verify();
+  });
+
+  it('userDirectory_showsInvalidDateLabel_ForUnparseableLastLogin', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/users').flush([
+      {
+        id: 'user-2',
+        employeeId: 'employee-2',
+        employeeName: 'Grace Hopper',
+        role: 'RideOperator',
+        username: 'grace.op',
+        isActive: true,
+        lastLoginAt: 'not-a-date',
+      },
+    ]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const row = fixture.nativeElement.querySelector('[data-testid="user-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Fecha inválida');
+    expect(row.textContent).not.toContain('Sin ingresos');
+    httpMock.verify();
+  });
+
+  it('userDirectory_usersLoadError_DoesNotRenderEmptyDirectoryState', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/users').flush('error', { status: 500, statusText: 'Server Error' });
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const content = fixture.nativeElement.textContent as string;
+    expect(content).toContain('No se pudieron cargar las cuentas de acceso. Intenta nuevamente.');
+    expect(content).not.toContain('No hay cuentas de acceso registradas.');
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement;
+    expect(status.textContent).toContain(
+      'No se pudieron cargar las cuentas de acceso. Intenta nuevamente.'
+    );
+    httpMock.verify();
+  });
+
+  it('userDirectory_employeesLoadError_AnnouncesError_AndHidesEmployeeSelection', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock
+      .expectOne('/api/employees')
+      .flush('error', { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement;
+    expect(status.textContent).toContain(
+      'No se pudieron cargar los empleados. Intenta nuevamente.'
+    );
+    expect(fixture.nativeElement.querySelector('#user-employee')).toBeNull();
+    expect(fixture.nativeElement.querySelector('label[for="user-employee"]')).toBeNull();
+    httpMock.verify();
+  });
+  it('userDirectory_invalidSubmit_ClickingButton_RevealsInlineErrors_AndSkipsRequest', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const submitButton = fixture.nativeElement.querySelector(
+      'button[type="submit"]'
+    ) as HTMLButtonElement;
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    expect(submitButton.disabled).toBe(false);
+    submitButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const formText = form.textContent as string;
+    expect(formText).toContain('Selecciona un empleado.');
+    expect(formText).toContain('Ingresa el nombre de usuario.');
+    httpMock.expectNone({ method: 'POST', url: '/api/users' });
+    httpMock.verify();
   });
 });
 

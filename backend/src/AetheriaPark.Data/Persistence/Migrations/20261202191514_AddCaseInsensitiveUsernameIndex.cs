@@ -10,6 +10,13 @@ namespace AetheriaPark.Data.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(
+                "DO $$ BEGIN "
+                + "IF EXISTS (SELECT 1 FROM users WHERE deleted_at IS NULL "
+                + "GROUP BY LOWER(username) HAVING COUNT(*) > 1) THEN "
+                + "RAISE EXCEPTION 'Cannot create ux_users_username_active: duplicate active "
+                + "usernames exist after case folding. Resolve duplicates before migrating.'; "
+                + "END IF; END $$;");
             migrationBuilder.DropIndex(
                 name: "ux_users_username_active",
                 table: "users");

@@ -98,6 +98,101 @@ public sealed class UserPersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal(2, totalCount);
     }
 
+    [Fact]
+    public async Task Repository_MapsDuplicateActiveUsername_ToUniqueViolation()
+    {
+        // Arrange
+        Employee firstEmployee = CreateEmployee("DOC-REPO-1", "repo1@example.com");
+        Employee secondEmployee = CreateEmployee("DOC-REPO-2", "repo2@example.com");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Employees.Add(firstEmployee);
+            _ = seed.Employees.Add(secondEmployee);
+            _ = seed.Users.Add(CreateUser(firstEmployee.Id, "Case.User"));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        UserRepository repository = new(db);
+        await repository.AddAsync(
+            CreateUser(secondEmployee.Id, "case.user"),
+            CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => repository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        UserUsernameUniqueViolationException exception =
+            await Assert.ThrowsAsync<UserUsernameUniqueViolationException>(act);
+        Assert.NotNull(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Repository_MapsDuplicateEmployeeAccount_ToUniqueViolation()
+    {
+        // Arrange
+        Employee employee = CreateEmployee("DOC-REPO-3", "repo3@example.com");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Employees.Add(employee);
+            _ = seed.Users.Add(CreateUser(employee.Id, "first.repo"));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        UserRepository repository = new(db);
+        await repository.AddAsync(
+            CreateUser(employee.Id, "second.repo"),
+            CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => repository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        UserEmployeeUniqueViolationException exception =
+            await Assert.ThrowsAsync<UserEmployeeUniqueViolationException>(act);
+        Assert.NotNull(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Repository_MapsConcurrentUpdate_ToUpdateConflict()
+    {
+        // Arrange
+        Employee employee = CreateEmployee("DOC-REPO-4", "repo4@example.com");
+        User user = CreateUser(employee.Id, "concurrent.user");
+        Guid userId = user.Id;
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Employees.Add(employee);
+            _ = seed.Users.Add(user);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext firstDb = new(_options);
+        await using AetheriaParkDbContext secondDb = new(_options);
+        UserRepository firstRepository = new(firstDb);
+        UserRepository secondRepository = new(secondDb);
+        User? firstCopy = await firstRepository.FindByIdWithEmployeeAsync(
+            userId,
+            CancellationToken.None);
+        User? secondCopy = await secondRepository.FindByIdWithEmployeeAsync(
+            userId,
+            CancellationToken.None);
+        Assert.NotNull(firstCopy);
+        Assert.NotNull(secondCopy);
+        firstCopy.Username = "concurrent.first";
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        secondCopy.Username = "concurrent.second";
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        UserUpdateConflictException exception =
+            await Assert.ThrowsAsync<UserUpdateConflictException>(act);
+        Assert.NotNull(exception.InnerException);
+    }
+
     private static Employee CreateEmployee(string documentNumber, string email) =>
         new()
         {

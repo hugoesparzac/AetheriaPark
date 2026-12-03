@@ -139,8 +139,44 @@ public sealed class AuthenticationServiceTests
         Assert.InRange(user.LastLoginAt.Value, before, DateTimeOffset.UtcNow);
     }
 
+    [Fact]
+    public async Task AuthenticateAsync_StillSucceeds_WhenLastLoginTimestampConflicts()
+    {
+        // Arrange
+        Employee employee = new()
+        {
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Role = EmployeeRole.Admin,
+        };
+        User user = new()
+        {
+            IsActive = true,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("secret"),
+            Employee = employee,
+        };
+        FakeUserRepository repository = new(user)
+        {
+            SaveChangesException = new UserUpdateConflictException("conflict"),
+        };
+        AuthenticationService service = new(repository);
+
+        // Act
+        AuthenticatedUser? result = await service.AuthenticateAsync(
+            "admin",
+            "secret",
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal("Ada Lovelace", result.EmployeeName);
+        Assert.NotNull(user.LastLoginAt);
+    }
+
     private sealed class FakeUserRepository(User? user) : IUserRepository
     {
+        public Exception? SaveChangesException { get; set; }
+
         public Task<User?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
             Task.FromResult(user);
 
@@ -148,6 +184,11 @@ public sealed class AuthenticationServiceTests
             Guid userId,
             CancellationToken cancellationToken) =>
             Task.FromResult(user);
+
+        public Task<UserSession?> FindSessionByIdAsync(
+            Guid userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<UserSession?>(null);
 
         public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new List<User>());
@@ -169,6 +210,14 @@ public sealed class AuthenticationServiceTests
         {
         }
 
-        public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            if (SaveChangesException is not null)
+            {
+                throw SaveChangesException;
+            }
+
+            return Task.CompletedTask;
+        }
     }
 }

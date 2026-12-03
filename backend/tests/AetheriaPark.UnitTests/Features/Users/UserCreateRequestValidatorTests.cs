@@ -83,6 +83,24 @@ public sealed class UserCreateRequestValidatorTests
     }
 
     [Fact]
+    public void UserCreateRequestValidator_RejectsMissingStatus()
+    {
+        // Arrange
+        UserCreateRequest request = new(
+            EmployeeId: Guid.CreateVersion7(),
+            Username: "grace.hopper",
+            Password: "Segura1!",
+            IsActive: null);
+
+        // Act
+        TestValidationResult<UserCreateRequest> result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(request => request.IsActive)
+            .WithErrorMessage("El estado de la cuenta es obligatorio.");
+    }
+
+    [Fact]
     public void UserCreateRequestValidator_AcceptsStrongCredentials()
     {
         // Arrange

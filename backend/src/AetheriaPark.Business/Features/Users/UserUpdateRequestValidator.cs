@@ -13,6 +13,9 @@ public sealed class UserUpdateRequestValidator : AbstractValidator<UserUpdateReq
             .Must(username => username is null
                 || username.Trim().Length <= UserCredentialRules.MaxUsernameLength)
             .WithMessage("El nombre de usuario no debe superar 50 caracteres.");
+        _ = RuleFor(request => request.IsActive)
+            .NotNull()
+            .WithMessage("El estado de la cuenta es obligatorio.");
 
         _ = RuleFor(request => request.Password)
             .Must(UserCredentialRules.HasMinimumLength)

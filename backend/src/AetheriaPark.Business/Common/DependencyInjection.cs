@@ -33,6 +33,7 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddScoped<UserCreateRequestValidator>();
         _ = services.AddScoped<UserService>();
+        _ = services.AddScoped<UserStatusRequestValidator>();
         _ = services.AddScoped<UserUpdateRequestValidator>();
         _ = services.AddSingleton(provider =>
             new JwtTokenIssuer(provider.GetRequiredService<IOptions<JwtOptions>>().Value));

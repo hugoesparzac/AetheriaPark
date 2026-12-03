@@ -290,6 +290,157 @@ public sealed class UserServiceTests
         Assert.Equal(1, userRepository.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task UserService_CreateAsync_RejectsMissingStatus()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        UserService service = new(userRepository, employeeRepository);
+        UserCreateRequest request = new(
+            EmployeeId: employee.Id,
+            Username: "grace.hopper",
+            Password: "Segura1!",
+            IsActive: null);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        UserStatusRequiredException exception =
+            await Assert.ThrowsAsync<UserStatusRequiredException>(act);
+        Assert.Equal("El estado de la cuenta es obligatorio.", exception.Message);
+        Assert.Empty(userRepository.Users);
+        Assert.Equal(0, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_UpdateAsync_RejectsMissingStatus()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        User existing = CreateUser(employee.Id, "grace.hopper", "hash", employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new();
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "grace.hopper",
+            Password: null,
+            IsActive: null);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            existing.Id,
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        UserStatusRequiredException exception =
+            await Assert.ThrowsAsync<UserStatusRequiredException>(act);
+        Assert.Equal("El estado de la cuenta es obligatorio.", exception.Message);
+        Assert.True(existing.IsActive);
+        Assert.Equal(0, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_CreateAsync_MapsUsernameRaceToConflict()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new()
+        {
+            SaveChangesException = new UserUsernameUniqueViolationException("duplicate"),
+        };
+        UserService service = new(userRepository, employeeRepository);
+        UserCreateRequest request = new(
+            EmployeeId: employee.Id,
+            Username: "grace.hopper",
+            Password: "Segura1!",
+            IsActive: true);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        UserUsernameConflictException exception =
+            await Assert.ThrowsAsync<UserUsernameConflictException>(act);
+        Assert.Equal("Ya existe una cuenta con ese nombre de usuario.", exception.Message);
+        Assert.IsType<UserUsernameUniqueViolationException>(exception.InnerException);
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_CreateAsync_MapsEmployeeAccountRaceToConflict()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new()
+        {
+            SaveChangesException = new UserEmployeeUniqueViolationException("duplicate"),
+        };
+        UserService service = new(userRepository, employeeRepository);
+        UserCreateRequest request = new(
+            EmployeeId: employee.Id,
+            Username: "grace.hopper",
+            Password: "Segura1!",
+            IsActive: true);
+
+        // Act
+        Func<Task> act = () => service.CreateAsync(request, CancellationToken.None);
+
+        // Assert
+        UserEmployeeAccountConflictException exception =
+            await Assert.ThrowsAsync<UserEmployeeAccountConflictException>(act);
+        Assert.Equal("El empleado ya tiene una cuenta de acceso.", exception.Message);
+        Assert.IsType<UserEmployeeUniqueViolationException>(exception.InnerException);
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task UserService_UpdateAsync_MapsConcurrencyConflict()
+    {
+        // Arrange
+        Employee employee = CreateEmployee(EmployeeRole.RideOperator);
+        User existing = CreateUser(employee.Id, "grace.hopper", "hash", employee);
+        FakeEmployeeRepository employeeRepository = new();
+        employeeRepository.Employees.Add(employee);
+        FakeUserRepository userRepository = new()
+        {
+            SaveChangesException = new UserUpdateConflictException("conflict"),
+        };
+        userRepository.Users.Add(existing);
+        UserService service = new(userRepository, employeeRepository);
+        UserUpdateRequest request = new(
+            Username: "grace.hopper",
+            Password: null,
+            IsActive: true);
+
+        // Act
+        Func<Task> act = () => service.UpdateAsync(
+            existing.Id,
+            Guid.CreateVersion7(),
+            request,
+            CancellationToken.None);
+
+        // Assert
+        UserConcurrencyConflictException exception =
+            await Assert.ThrowsAsync<UserConcurrencyConflictException>(act);
+        Assert.Equal(
+            "La cuenta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+            exception.Message);
+        Assert.IsType<UserUpdateConflictException>(exception.InnerException);
+        Assert.Equal(1, userRepository.SaveChangesCount);
+    }
+
     private static Employee CreateEmployee(EmployeeRole role) =>
         new()
         {
@@ -322,6 +473,8 @@ public sealed class UserServiceTests
 
         public int SaveChangesCount { get; private set; }
 
+        public Exception? SaveChangesException { get; set; }
+
         public Task<User?> FindByUsernameAsync(
             string username,
             CancellationToken cancellationToken) =>
@@ -333,6 +486,24 @@ public sealed class UserServiceTests
             Guid userId,
             CancellationToken cancellationToken) =>
             Task.FromResult(Users.SingleOrDefault(user => user.Id == userId));
+
+        public Task<UserSession?> FindSessionByIdAsync(
+            Guid userId,
+            CancellationToken cancellationToken)
+        {
+            User? user = Users.SingleOrDefault(candidate => candidate.Id == userId);
+            return Task.FromResult(
+                user is null
+                    || !user.IsActive
+                    || user.Employee is null
+                    || user.Employee.DeletedAt is not null
+                    ? null
+                    : new UserSession(
+                        user.Id,
+                        user.EmployeeId,
+                        $"{user.Employee.FirstName} {user.Employee.LastName}",
+                        user.Employee.Role));
+        }
 
         public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Users.ToList());
@@ -362,6 +533,11 @@ public sealed class UserServiceTests
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
             SaveChangesCount++;
+            if (SaveChangesException is not null)
+            {
+                throw SaveChangesException;
+            }
+
             return Task.CompletedTask;
         }
     }

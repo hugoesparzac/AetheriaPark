@@ -6,6 +6,8 @@ public interface IUserRepository
 
     Task<User?> FindByIdWithEmployeeAsync(Guid userId, CancellationToken cancellationToken);
 
+    Task<UserSession?> FindSessionByIdAsync(Guid userId, CancellationToken cancellationToken);
+
     Task<List<User>> GetAllAsync(CancellationToken cancellationToken);
 
     Task<bool> ExistsByUsernameAsync(

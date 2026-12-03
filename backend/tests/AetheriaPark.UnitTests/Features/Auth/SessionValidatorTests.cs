@@ -85,6 +85,22 @@ public sealed class SessionValidatorTests
             CancellationToken cancellationToken) =>
             Task.FromResult(user);
 
+        public Task<UserSession?> FindSessionByIdAsync(
+            Guid userId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(
+                user is null
+                    || user.Id != userId
+                    || !user.IsActive
+                    || user.Employee is null
+                    || user.Employee.DeletedAt is not null
+                    ? null
+                    : new UserSession(
+                        user.Id,
+                        user.EmployeeId,
+                        $"{user.Employee.FirstName} {user.Employee.LastName}",
+                        user.Employee.Role));
+
         public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new List<User>());
 

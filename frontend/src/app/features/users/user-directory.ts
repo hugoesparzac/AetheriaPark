@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import {
   AbstractControl,
   NonNullableFormBuilder,
@@ -19,16 +19,22 @@ export class UserDirectory {
   private readonly userService = inject(UserService);
   private readonly employeeService = inject(EmployeeService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
+  private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
 
   protected readonly users = signal<User[]>([]);
   protected readonly employees = signal<Employee[]>([]);
   protected readonly loading = signal(true);
+  protected readonly refreshing = signal(false);
   protected readonly employeesLoading = signal(true);
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly statusMessage = signal<string | null>(null);
+  protected readonly usersError = signal<string | null>(null);
+  protected readonly employeesError = signal<string | null>(null);
   protected readonly eligibleEmployees = computed(() => {
     const accountEmployeeIds = new Set(this.users().map((user) => user.employeeId));
     return this.employees().filter((employee) => !accountEmployeeIds.has(employee.id));
@@ -50,11 +56,16 @@ export class UserDirectory {
   }
 
   protected lastLoginLabel(user: User): string {
-    return user.lastLoginAt === null ? 'Sin ingresos' : formatLastLogin(user.lastLoginAt);
+    if (user.lastLoginAt === null) {
+      return 'Sin ingresos';
+    }
+
+    return formatLastLogin(user.lastLoginAt) ?? 'Fecha inválida';
   }
 
   protected editUser(user: User): void {
     this.errorMessage.set(null);
+    this.statusMessage.set(null);
     this.setEditingMode(true);
     this.editingId.set(user.id);
     this.editingName.set(user.employeeName);
@@ -64,6 +75,7 @@ export class UserDirectory {
       password: '',
       isActive: user.isActive,
     });
+    this.usernameInput()?.nativeElement.focus();
   }
 
   protected toggleStatus(user: User): void {
@@ -73,16 +85,31 @@ export class UserDirectory {
 
     this.busy.set(true);
     this.errorMessage.set(null);
+    this.statusMessage.set(null);
     this.userService.updateStatus(user.id, !user.isActive).subscribe({
       next: (updated) => {
         this.busy.set(false);
         this.users.update((users) =>
           users.map((candidate) => (candidate.id === updated.id ? updated : candidate))
         );
+        if (this.editingId() === updated.id) {
+          this.form.controls.isActive.setValue(updated.isActive);
+        }
+
+        this.statusMessage.set(updated.isActive ? 'Cuenta activada.' : 'Cuenta desactivada.');
       },
       error: (error: unknown) => {
         this.busy.set(false);
         this.errorMessage.set(userErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          if (this.editingId() === user.id) {
+            this.clearEditState();
+            this.formTitle()?.nativeElement.focus();
+          }
+
+          this.loadUsers(false);
+          this.loadEmployees();
+        }
       },
     });
   }
@@ -98,14 +125,17 @@ export class UserDirectory {
 
     this.busy.set(true);
     this.errorMessage.set(null);
+    this.statusMessage.set(null);
     this.userService.remove(user.id).subscribe({
       next: () => {
         this.busy.set(false);
         if (this.editingId() === user.id) {
-          this.cancelEdit();
+          this.clearEditState();
+          this.formTitle()?.nativeElement.focus();
         }
 
-        this.loadUsers();
+        this.statusMessage.set('Cuenta de acceso eliminada.');
+        this.loadUsers(false);
         this.loadEmployees();
       },
       error: (error: unknown) => {
@@ -113,10 +143,11 @@ export class UserDirectory {
         this.errorMessage.set(deleteErrorMessage(error));
         if (error instanceof HttpErrorResponse && error.status === 404) {
           if (this.editingId() === user.id) {
-            this.cancelEdit();
+            this.clearEditState();
+            this.formTitle()?.nativeElement.focus();
           }
 
-          this.loadUsers();
+          this.loadUsers(false);
           this.loadEmployees();
         }
       },
@@ -125,10 +156,8 @@ export class UserDirectory {
 
   protected cancelEdit(): void {
     this.errorMessage.set(null);
-    this.setEditingMode(false);
-    this.editingId.set(null);
-    this.editingName.set(null);
-    this.resetForm();
+    this.clearEditState();
+    this.formTitle()?.nativeElement.focus();
   }
 
   protected submit(): void {
@@ -157,23 +186,37 @@ export class UserDirectory {
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
+    this.statusMessage.set(null);
     request.subscribe({
       next: () => {
         this.busy.set(false);
         this.saving.set(false);
         if (editingId === null) {
+          this.statusMessage.set('Cuenta de acceso creada.');
           this.resetForm();
           this.loadEmployees();
+          this.usernameInput()?.nativeElement.focus();
         } else {
-          this.cancelEdit();
+          this.statusMessage.set('Cuenta de acceso actualizada.');
+          this.clearEditState();
+          this.formTitle()?.nativeElement.focus();
         }
 
-        this.loadUsers();
+        this.loadUsers(false);
       },
       error: (error: unknown) => {
         this.busy.set(false);
         this.saving.set(false);
         this.errorMessage.set(userErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          if (this.editingId() !== null) {
+            this.clearEditState();
+            this.formTitle()?.nativeElement.focus();
+          }
+
+          this.loadUsers(false);
+          this.loadEmployees();
+        }
       },
     });
   }
@@ -185,6 +228,13 @@ export class UserDirectory {
     this.form.controls.password.updateValueAndValidity();
   }
 
+  private clearEditState(): void {
+    this.setEditingMode(false);
+    this.editingId.set(null);
+    this.editingName.set(null);
+    this.resetForm();
+  }
+
   private resetForm(): void {
     this.form.reset({
       employeeId: '',
@@ -194,22 +244,31 @@ export class UserDirectory {
     });
   }
 
-  private loadUsers(): void {
-    this.loading.set(true);
+  private loadUsers(initial = true): void {
+    if (initial) {
+      this.loading.set(true);
+    } else {
+      this.refreshing.set(true);
+    }
+
+    this.usersError.set(null);
     this.userService.list().subscribe({
       next: (users) => {
         this.users.set(users);
         this.loading.set(false);
+        this.refreshing.set(false);
       },
       error: () => {
         this.loading.set(false);
-        this.errorMessage.set('No se pudieron cargar las cuentas de acceso. Intenta nuevamente.');
+        this.refreshing.set(false);
+        this.usersError.set('No se pudieron cargar las cuentas de acceso. Intenta nuevamente.');
       },
     });
   }
 
   private loadEmployees(): void {
     this.employeesLoading.set(true);
+    this.employeesError.set(null);
     this.employeeService.list().subscribe({
       next: (employees) => {
         this.employees.set(employees);
@@ -217,16 +276,16 @@ export class UserDirectory {
       },
       error: () => {
         this.employeesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar los empleados. Intenta nuevamente.');
+        this.employeesError.set('No se pudieron cargar los empleados. Intenta nuevamente.');
       },
     });
   }
 }
 
-function formatLastLogin(value: string): string {
+function formatLastLogin(value: string): string | null {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return 'Sin ingresos';
+    return null;
   }
 
   const day = String(date.getDate()).padStart(2, '0');
@@ -310,6 +369,11 @@ function deleteErrorMessage(error: unknown): string {
 
 function userErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
+    if (error.status === 404) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'La cuenta de acceso ya no existe.';
+    }
+
     if (error.status === 409) {
       const detail = (error.error as { detail?: string } | null)?.detail;
       return detail ?? 'Ya existe una cuenta con esos datos.';

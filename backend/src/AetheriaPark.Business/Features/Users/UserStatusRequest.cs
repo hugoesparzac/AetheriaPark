@@ -1,3 +1,3 @@
 namespace AetheriaPark.Business.Features.Users;
 
-public sealed record UserStatusRequest(bool IsActive);
+public sealed record UserStatusRequest(bool? IsActive);

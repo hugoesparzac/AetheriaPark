@@ -30,6 +30,15 @@
   font-size: 0.85rem;
 }
 
+.form-success {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.85rem;
+}
+
 .user-form {
   display: grid;
   gap: 0.75rem;
@@ -43,6 +52,12 @@
 .form-title {
   margin: 0;
   font-size: 1.05rem;
+}
+
+.form-title:focus {
+  outline: 2px solid #1f2937;
+  outline-offset: 4px;
+  border-radius: 0.25rem;
 }
 
 .user-form input:not([type='checkbox']),
