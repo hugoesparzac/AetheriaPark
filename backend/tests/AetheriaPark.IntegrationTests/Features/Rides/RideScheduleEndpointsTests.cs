@@ -455,6 +455,71 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(new TimeOnly(10, 0), persisted.StartTime);
     }
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    public async Task ScheduleEndpoints_Unauthenticated_Return401(string method)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        Guid rideId;
+        Guid scheduleId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            RideSchedule schedule = new()
+            {
+                Id = Guid.CreateVersion7(),
+                RideId = ride.Id,
+                DayOfWeek = 1,
+                StartTime = new TimeOnly(10, 0),
+                EndTime = new TimeOnly(12, 0),
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+            scheduleId = schedule.Id;
+        }
+
+        string path = method is "GET" or "POST"
+            ? $"/api/rides/{rideId}/schedules"
+            : $"/api/rides/{rideId}/schedules/{scheduleId}";
+        using HttpRequestMessage request = new(
+            new HttpMethod(method),
+            new Uri(path, UriKind.Relative));
+        if (method is "POST" or "PUT")
+        {
+            request.Content = JsonContent.Create(new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "10:00:00",
+                EndTime = "12:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+        }
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Assert.Equal(1, await dbAssert.RideSchedules.CountAsync());
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
