@@ -6,6 +6,7 @@ using AetheriaPark.API.Common;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -190,7 +191,8 @@ _ = builder.Services.AddRateLimiter(options =>
     };
 });
 _ = builder.Services.AddOpenApi(options =>
-    options.AddDocumentTransformer((document, _, _) =>
+{
+    _ = options.AddDocumentTransformer((document, _, _) =>
     {
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -207,7 +209,21 @@ _ = builder.Services.AddOpenApi(options =>
             [new OpenApiSecuritySchemeReference("Bearer", document, null)] = [],
         });
         return Task.CompletedTask;
-    }));
+    });
+    _ = options.AddOperationTransformer((operation, context, _) =>
+    {
+        bool allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
+            .OfType<AllowAnonymousAttribute>()
+            .Any();
+        if (allowsAnonymous)
+        {
+            // An empty array removes the document-level Bearer requirement.
+            operation.Security = [];
+        }
+
+        return Task.CompletedTask;
+    });
+});
 
 WebApplication app = builder.Build();
 
