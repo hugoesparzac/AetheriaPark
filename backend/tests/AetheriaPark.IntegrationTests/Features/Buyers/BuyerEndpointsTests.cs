@@ -234,6 +234,65 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task PutBuyer_ReturnsConflict_ForDuplicateActiveDocument_IgnoringCase()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        _ = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-UPD-DUP-001",
+            "ada@example.com",
+            "555-0100");
+        BuyerResponse secondBuyer = await CreateBuyerAsync(
+            client,
+            "Grace",
+            "Hopper",
+            "BUY-UPD-DUP-002",
+            "grace@example.com",
+            "555-0200");
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/buyers/{secondBuyer.Id}",
+            new
+            {
+                FirstName = "Changed",
+                LastName = "Name",
+                DocumentNumber = "  buy-upd-dup-001  ",
+                Email = "changed@example.com",
+                Phone = "555-9999",
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, updateResponse.StatusCode);
+        ProblemDetails? problem =
+            await updateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Documento duplicado", problem.Title);
+        Assert.Equal(
+            "Ya existe un comprador con ese número de documento.",
+            problem.Detail);
+
+        BuyerResponse[]? buyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        BuyerResponse unchanged = Assert.Single(
+            buyers,
+            buyer => buyer.Id == secondBuyer.Id);
+        Assert.Equal("Grace", unchanged.FirstName);
+        Assert.Equal("Hopper", unchanged.LastName);
+        Assert.Equal("BUY-UPD-DUP-002", unchanged.DocumentNumber);
+        Assert.Equal("grace@example.com", unchanged.Email);
+        Assert.Equal("555-0200", unchanged.Phone);
+    }
+
+    [Fact]
     public async Task PostBuyer_ReturnsConflict_ForDuplicateActiveDocument_IgnoringCase()
     {
         // Arrange
