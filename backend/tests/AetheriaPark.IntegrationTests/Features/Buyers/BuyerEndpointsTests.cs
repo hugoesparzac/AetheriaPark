@@ -1,12 +1,18 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AetheriaPark.IntegrationTests.Features.Buyers;
 
@@ -284,6 +290,70 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("BUY-AUTH-001", body, StringComparison.Ordinal);
+
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Buyer persisted = await dbAssert.Buyers.SingleAsync();
+        Assert.Equal(seededBuyer.Id, persisted.Id);
+        Assert.Equal("BUY-AUTH-001", persisted.DocumentNumber);
+        Assert.Null(persisted.DeletedAt);
+    }
+
+    [Theory]
+    [InlineData("GET", "")]
+    [InlineData("GET", "?search=BUY-AUTH-001")]
+    [InlineData("GET", "/{id}")]
+    [InlineData("POST", "")]
+    [InlineData("PUT", "/{id}")]
+    [InlineData("DELETE", "/{id}")]
+    public async Task BuyersEndpoints_ReturnForbidden_ForRideOperator_WithoutDataExposureOrMutation(
+        string method,
+        string pathSuffix)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        Buyer seededBuyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-AUTH-001",
+            Email = "ada@example.com",
+            Phone = "555-0100",
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(seededBuyer);
+            _ = await db.SaveChangesAsync();
+        }
+
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        string path = $"/api/buyers{pathSuffix.Replace("{id}", seededBuyer.Id.ToString(), StringComparison.Ordinal)}";
+        using HttpRequestMessage request = new(
+            new HttpMethod(method),
+            new Uri(path, UriKind.Relative));
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        if (method is "POST" or "PUT")
+        {
+            request.Content = JsonContent.Create(new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "BUY-AUTH-002",
+                Email = "grace@example.com",
+                Phone = "555-0200",
+            });
+        }
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         string body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("BUY-AUTH-001", body, StringComparison.Ordinal);
 
@@ -784,6 +854,59 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         BuyerResponse? buyer = await response.Content.ReadFromJsonAsync<BuyerResponse>();
         Assert.NotNull(buyer);
         return buyer;
+    }
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
+    {
+        string suffix = Guid.CreateVersion7().ToString("N")[..20];
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = $"OP-{suffix}",
+            Email = $"{suffix}@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        User user = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            Employee = employee,
+            Username = $"operator-{suffix}",
+            PasswordHash = "hash",
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Users.Add(user);
+        _ = await db.SaveChangesAsync();
+        return (user.Id, employee.Id);
+    }
+
+    private static string CreateTokenForRole(string role, Guid userId, Guid employeeId)
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", employeeId.ToString()),
+                new Claim("name", "Grace Hopper"),
+                new Claim("role", role),
+                new Claim("userId", userId.ToString()),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
     private static async Task AuthenticateAsAdminAsync(HttpClient client)
