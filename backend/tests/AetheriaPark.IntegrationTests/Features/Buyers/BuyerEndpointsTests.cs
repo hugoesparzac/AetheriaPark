@@ -128,6 +128,57 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(HttpStatusCode.NotFound, removedResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task PostBuyer_AllowsSharedEmailAcrossActiveBuyers()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "BUY-FAMILY-001",
+                Email = "family@example.com",
+                Phone = (string?)null,
+            });
+        HttpResponseMessage secondResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Lovelace",
+                DocumentNumber = "BUY-FAMILY-002",
+                Email = "FAMILY@EXAMPLE.COM",
+                Phone = (string?)null,
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, secondResponse.StatusCode);
+        BuyerResponse? first =
+            await firstResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        BuyerResponse? second =
+            await secondResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal("family@example.com", first.Email);
+        Assert.Equal("family@example.com", second.Email);
+
+        BuyerResponse[]? buyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        Assert.Equal(2, buyers.Length);
+        Assert.All(buyers, buyer => Assert.Equal("family@example.com", buyer.Email));
+    }
+
     public static IEnumerable<object?[]> SearchCases()
     {
         yield return ["ada", "BUY-SEARCH-001"];
