@@ -60,6 +60,42 @@ public sealed class BuyerPersistenceTests(PostgreSqlFixture fixture) : IAsyncLif
         Assert.Equal(2, await db.Buyers.IgnoreQueryFilters().CountAsync());
     }
 
+    [Fact]
+    public async Task BuyerRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
+    {
+        // Arrange
+        Buyer buyer = CreateBuyer("BUY-CONC-001");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext firstDb = new(_options);
+        await using AetheriaParkDbContext secondDb = new(_options);
+        BuyerRepository firstRepository = new(firstDb);
+        BuyerRepository secondRepository = new(secondDb);
+        Buyer? firstCopy = await firstRepository.FindByIdAsync(
+            buyer.Id,
+            CancellationToken.None);
+        Buyer? secondCopy = await secondRepository.FindByIdAsync(
+            buyer.Id,
+            CancellationToken.None);
+        Assert.NotNull(firstCopy);
+        Assert.NotNull(secondCopy);
+        firstCopy.FirstName = "First";
+        await firstRepository.SaveChangesAsync(CancellationToken.None);
+        secondCopy.FirstName = "Second";
+
+        // Act
+        Func<Task> act = () => secondRepository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        BuyerUpdateConflictException exception =
+            await Assert.ThrowsAsync<BuyerUpdateConflictException>(act);
+        Assert.IsType<DbUpdateConcurrencyException>(exception.InnerException);
+    }
+
     private static Buyer CreateBuyer(string documentNumber) =>
         new()
         {
