@@ -193,6 +193,22 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
     const invalidSubmitText = fixture.nativeElement.textContent as string;
 
+    setInputValue(fixture.nativeElement, '#buyer-first-name', 'Ada');
+    setInputValue(fixture.nativeElement, '#buyer-last-name', 'Lovelace');
+    setInputValue(fixture.nativeElement, '#buyer-document', 'BUY-001');
+    setInputValue(fixture.nativeElement, '#buyer-phone', '555-0100');
+    setInputValue(fixture.nativeElement, '#buyer-email', 'ada@example.com.');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const trailingDotEmailText = fixture.nativeElement.textContent as string;
+
+    setInputValue(fixture.nativeElement, '#buyer-email', 'ada@[127.0.0.1]');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const bracketHostEmailText = fixture.nativeElement.textContent as string;
+
     // Assert
     expect(emptySubmitText).toContain('Ingresa el nombre del comprador.');
     expect(emptySubmitText).toContain('Ingresa el apellido del comprador.');
@@ -202,6 +218,8 @@ describe('BuyerDirectory', () => {
     expect(invalidSubmitText).toContain('El documento no debe superar 30 caracteres.');
     expect(invalidSubmitText).toContain('Ingresa un correo electrónico válido.');
     expect(invalidSubmitText).toContain('El teléfono no debe superar 30 caracteres.');
+    expect(trailingDotEmailText).toContain('Ingresa un correo electrónico válido.');
+    expect(bracketHostEmailText).toContain('Ingresa un correo electrónico válido.');
     httpMock.expectNone({ method: 'POST', url: '/api/buyers' });
     httpMock.verify();
   });

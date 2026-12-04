@@ -65,6 +65,18 @@ public sealed class BuyerRequestValidatorTests
         ];
         yield return
         [
+            nameof(BuyerRequest.Email),
+            "ada@example.com.",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.Email),
+            "ada@[127.0.0.1]",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
             nameof(BuyerRequest.Phone),
             new string('1', 31),
             "El teléfono es demasiado largo.",

@@ -225,7 +225,14 @@ function trimmedEmail(control: AbstractControl): ValidationErrors | null {
     return null;
   }
 
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : { email: true };
+  const atIndex = value.lastIndexOf('@');
+  const host = atIndex > 0 ? value.slice(atIndex + 1) : '';
+  const isValid =
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
+    !value.endsWith('.') &&
+    atIndex === value.indexOf('@') &&
+    !host.startsWith('[');
+  return isValid ? null : { email: true };
 }
 
 function deleteErrorMessage(error: unknown): string {
