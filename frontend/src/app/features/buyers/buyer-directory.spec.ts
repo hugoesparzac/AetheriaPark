@@ -202,7 +202,50 @@ describe('BuyerDirectory', () => {
     httpMock.expectNone({ method: 'POST', url: '/api/buyers' });
     httpMock.verify();
   });
+
+  it('buyerDirectory_ShowsServerFeedback_ForDuplicateDocumentConflict', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidBuyerForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/buyers' }).flush(
+      {
+        title: 'Documento duplicado',
+        detail: 'Ya existe un comprador con ese número de documento.',
+      },
+      { status: 409, statusText: 'Conflict' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('Ya existe un comprador con ese número de documento.');
+    httpMock.expectNone('/api/buyers');
+    httpMock.verify();
+  });
 });
+
+function fillValidBuyerForm(root: HTMLElement): void {
+  setInputValue(root, '#buyer-first-name', 'Ada');
+  setInputValue(root, '#buyer-last-name', 'Lovelace');
+  setInputValue(root, '#buyer-document', 'BUY-001');
+  setInputValue(root, '#buyer-email', 'ada@example.com');
+  setInputValue(root, '#buyer-phone', '555-0100');
+}
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
   const input = root.querySelector(selector) as HTMLInputElement;
