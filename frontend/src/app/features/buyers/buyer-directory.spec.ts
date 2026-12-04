@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { BuyerDirectory } from './buyer-directory';
 
 describe('BuyerDirectory', () => {
@@ -328,6 +329,51 @@ describe('BuyerDirectory', () => {
     expect(row.textContent).toContain('—');
     const resetTitle = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
     expect(resetTitle.textContent).toContain('Registrar comprador');
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_ConfirmsRemoval_AndRefreshesDirectory', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-buyer"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/buyers/buyer-1' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar al comprador "Ada Lovelace"?');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+    expect(rows.length).toBe(0);
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('No hay compradores registrados.');
     httpMock.verify();
   });
 });
