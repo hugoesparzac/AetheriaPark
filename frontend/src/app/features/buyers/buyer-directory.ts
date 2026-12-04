@@ -1,0 +1,243 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  AbstractControl,
+  NonNullableFormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+} from '@angular/forms';
+import { Buyer, BuyerInput, BuyerService } from './buyer.service';
+
+@Component({
+  selector: 'app-buyer-directory',
+  imports: [ReactiveFormsModule],
+  templateUrl: './buyer-directory.html',
+  styleUrl: './buyer-directory.css',
+})
+export class BuyerDirectory {
+  private readonly buyerService = inject(BuyerService);
+  private readonly formBuilder = inject(NonNullableFormBuilder);
+  private loadSequence = 0;
+
+  protected readonly buyers = signal<Buyer[]>([]);
+  protected readonly searchTerm = signal('');
+  protected readonly editingId = signal<string | null>(null);
+  protected readonly editingName = signal<string | null>(null);
+  protected readonly loading = signal(true);
+  protected readonly busy = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly errorMessage = signal<string | null>(null);
+  protected readonly searchControl = this.formBuilder.control('');
+  protected readonly form = this.formBuilder.group({
+    firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    documentNumber: ['', [trimmedRequired, trimmedMaxLength(30)]],
+    email: ['', [trimmedEmail, trimmedMaxLength(255)]],
+    phone: ['', [trimmedMaxLength(30)]],
+  });
+
+  constructor() {
+    this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
+      this.searchTerm.set(search);
+      this.loadBuyers();
+    });
+    this.loadBuyers();
+  }
+
+  protected emptyStateMessage(): string {
+    return this.searchTerm().trim().length > 0
+      ? 'No se encontraron compradores con ese criterio.'
+      : 'No hay compradores registrados.';
+  }
+
+  protected editBuyer(buyer: Buyer): void {
+    this.editingId.set(buyer.id);
+    this.editingName.set(`${buyer.firstName} ${buyer.lastName}`);
+    this.errorMessage.set(null);
+    this.form.setValue({
+      firstName: buyer.firstName,
+      lastName: buyer.lastName,
+      documentNumber: buyer.documentNumber,
+      email: buyer.email ?? '',
+      phone: buyer.phone ?? '',
+    });
+  }
+
+  protected cancelEdit(): void {
+    this.errorMessage.set(null);
+    this.clearEditState();
+  }
+
+  protected deleteBuyer(buyer: Buyer): void {
+    if (this.busy()) {
+      return;
+    }
+
+    if (!window.confirm(`¿Eliminar al comprador "${buyer.firstName} ${buyer.lastName}"?`)) {
+      return;
+    }
+
+    this.busy.set(true);
+    this.errorMessage.set(null);
+    this.buyerService.remove(buyer.id).subscribe({
+      next: () => {
+        this.busy.set(false);
+        if (this.editingId() === buyer.id) {
+          this.cancelEdit();
+        }
+
+        this.loadBuyers();
+      },
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.errorMessage.set(deleteErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          if (this.editingId() === buyer.id) {
+            this.clearEditState();
+          }
+
+          this.loadBuyers();
+        }
+      },
+    });
+  }
+
+  protected submit(): void {
+    if (this.busy() || this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+
+    const value = this.form.getRawValue();
+    const input: BuyerInput = {
+      firstName: value.firstName.trim(),
+      lastName: value.lastName.trim(),
+      documentNumber: value.documentNumber.trim(),
+      email: value.email.trim() || null,
+      phone: value.phone.trim() || null,
+    };
+
+    this.busy.set(true);
+    this.saving.set(true);
+    this.errorMessage.set(null);
+    const editingId = this.editingId();
+    const request =
+      editingId === null
+        ? this.buyerService.create(input)
+        : this.buyerService.update(editingId, input);
+    request.subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.saving.set(false);
+        this.clearEditState();
+        this.loadBuyers();
+      },
+      error: (error: unknown) => {
+        this.busy.set(false);
+        this.saving.set(false);
+        this.errorMessage.set(buyerErrorMessage(error));
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.clearEditState();
+          this.loadBuyers();
+        }
+      },
+    });
+  }
+
+  private clearEditState(): void {
+    this.editingId.set(null);
+    this.editingName.set(null);
+    this.form.reset({
+      firstName: '',
+      lastName: '',
+      documentNumber: '',
+      email: '',
+      phone: '',
+    });
+  }
+
+  private loadBuyers(): void {
+    const sequence = ++this.loadSequence;
+    this.loading.set(true);
+    this.buyerService.list(this.searchTerm()).subscribe({
+      next: (buyers) => {
+        if (sequence !== this.loadSequence) {
+          return;
+        }
+
+        this.buyers.set(buyers);
+        this.loading.set(false);
+      },
+      error: () => {
+        if (sequence !== this.loadSequence) {
+          return;
+        }
+
+        this.loading.set(false);
+        this.errorMessage.set('No se pudieron cargar los compradores. Intenta nuevamente.');
+      },
+    });
+  }
+}
+
+function trimmedRequired(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value as string | null) ?? '';
+  return value.trim().length > 0 ? null : { blank: true };
+}
+
+function trimmedMaxLength(maxLength: number) {
+  return (control: AbstractControl): ValidationErrors | null => {
+    const value = (control.value as string | null) ?? '';
+    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
+  };
+}
+
+function trimmedEmail(control: AbstractControl): ValidationErrors | null {
+  const value = ((control.value as string | null) ?? '').trim();
+  if (value.length === 0) {
+    return null;
+  }
+
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : { email: true };
+}
+
+function deleteErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    if (error.status === 404) {
+      return detail ?? 'El comprador ya no existe.';
+    }
+
+    if (error.status === 409) {
+      return detail ?? 'No se puede eliminar este comprador.';
+    }
+  }
+
+  return 'No se pudo eliminar el comprador. Intenta nuevamente.';
+}
+
+function buyerErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 404) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'El comprador ya no existe.';
+    }
+
+    if (error.status === 409) {
+      const detail = (error.error as { detail?: string } | null)?.detail;
+      return detail ?? 'Ya existe un comprador con ese número de documento.';
+    }
+
+    if (error.status === 400) {
+      const problem = error.error as {
+        detail?: string;
+        errors?: Record<string, string[]>;
+      } | null;
+      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+      return firstError ?? problem?.detail ?? 'Revisa los datos del formulario.';
+    }
+  }
+
+  return 'No se pudo guardar el comprador. Intenta nuevamente.';
+}

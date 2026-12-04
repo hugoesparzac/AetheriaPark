@@ -3,6 +3,7 @@ import { adminGuard } from './core/auth/admin.guard';
 import { authGuard } from './core/auth/auth.guard';
 import { guestGuard } from './core/auth/guest.guard';
 import { rideOperatorGuard } from './core/auth/ride-operator.guard';
+import { BuyerDirectory } from './features/buyers/buyer-directory';
 import { EmployeeDirectory } from './features/employees/employee-directory';
 import { Login } from './features/login/login';
 import { PortalPlaceholder } from './features/portal/portal-placeholder';
@@ -43,7 +44,7 @@ export const routes: Routes = [
       },
       {
         path: 'buyers',
-        component: PortalPlaceholder,
+        component: BuyerDirectory,
         canActivate: [adminGuard],
         data: { title: 'Compradores' },
       },

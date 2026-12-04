@@ -1,0 +1,210 @@
+<section class="buyer-directory">
+  <header class="directory-header">
+    <div>
+      <p class="eyebrow">Visitantes</p>
+      <h2>Compradores</h2>
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <p class="form-error" role="alert">{{ errorMessage() }}</p>
+  }
+
+  <form class="buyer-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <h3 class="form-title">
+      {{ editingId() ? 'Editar comprador: ' + editingName() : 'Registrar comprador' }}
+    </h3>
+
+    <div class="field">
+      <label for="buyer-first-name">Nombre</label>
+      <input
+        id="buyer-first-name"
+        type="text"
+        formControlName="firstName"
+        required
+        [attr.aria-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid"
+        [attr.aria-describedby]="
+          form.controls.firstName.touched && form.controls.firstName.invalid
+            ? 'buyer-first-name-error'
+            : null
+        "
+      />
+      @if (form.controls.firstName.touched && form.controls.firstName.invalid) {
+        <p id="buyer-first-name-error" class="field-error">
+          @if (form.controls.firstName.hasError('blank')) {
+            Ingresa el nombre del comprador.
+          } @else {
+            El nombre no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="buyer-last-name">Apellido</label>
+      <input
+        id="buyer-last-name"
+        type="text"
+        formControlName="lastName"
+        required
+        [attr.aria-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid"
+        [attr.aria-describedby]="
+          form.controls.lastName.touched && form.controls.lastName.invalid
+            ? 'buyer-last-name-error'
+            : null
+        "
+      />
+      @if (form.controls.lastName.touched && form.controls.lastName.invalid) {
+        <p id="buyer-last-name-error" class="field-error">
+          @if (form.controls.lastName.hasError('blank')) {
+            Ingresa el apellido del comprador.
+          } @else {
+            El apellido no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="buyer-document">Documento</label>
+      <input
+        id="buyer-document"
+        type="text"
+        formControlName="documentNumber"
+        required
+        [attr.aria-invalid]="
+          form.controls.documentNumber.touched && form.controls.documentNumber.invalid
+        "
+        [attr.aria-describedby]="
+          form.controls.documentNumber.touched && form.controls.documentNumber.invalid
+            ? 'buyer-document-error'
+            : null
+        "
+      />
+      @if (form.controls.documentNumber.touched && form.controls.documentNumber.invalid) {
+        <p id="buyer-document-error" class="field-error">
+          @if (form.controls.documentNumber.hasError('blank')) {
+            Ingresa el número de documento.
+          } @else {
+            El documento no debe superar 30 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="buyer-email">Correo electrónico</label>
+      <input
+        id="buyer-email"
+        type="email"
+        formControlName="email"
+        [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid"
+        [attr.aria-describedby]="
+          form.controls.email.touched && form.controls.email.invalid ? 'buyer-email-error' : null
+        "
+      />
+      @if (form.controls.email.touched && form.controls.email.invalid) {
+        <p id="buyer-email-error" class="field-error">
+          @if (form.controls.email.hasError('email')) {
+            Ingresa un correo electrónico válido.
+          } @else {
+            El correo no debe superar 255 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="buyer-phone">Teléfono</label>
+      <input
+        id="buyer-phone"
+        type="tel"
+        formControlName="phone"
+        [attr.aria-invalid]="form.controls.phone.touched && form.controls.phone.invalid"
+        [attr.aria-describedby]="
+          form.controls.phone.touched && form.controls.phone.invalid ? 'buyer-phone-error' : null
+        "
+      />
+      @if (form.controls.phone.touched && form.controls.phone.invalid) {
+        <p id="buyer-phone-error" class="field-error">El teléfono no debe superar 30 caracteres.</p>
+      }
+    </div>
+
+    @if (editingId()) {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="cancelEdit()">
+        Cancelar
+      </button>
+    }
+
+    <button type="submit" [disabled]="busy()">
+      {{ saving() ? 'Guardando…' : editingId() ? 'Guardar cambios' : 'Guardar comprador' }}
+    </button>
+  </form>
+
+  <div class="search-field">
+    <label for="buyer-search">Buscar comprador</label>
+    <input
+      id="buyer-search"
+      type="search"
+      [formControl]="searchControl"
+      placeholder="Nombre, documento, correo o teléfono"
+    />
+  </div>
+
+  <div class="table-scroll" role="region" aria-label="Directorio de compradores" tabindex="0">
+    <table>
+      <caption class="sr-only">
+        Directorio de compradores
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Nombre</th>
+          <th scope="col">Documento</th>
+          <th scope="col">Correo</th>
+          <th scope="col">Teléfono</th>
+          <th scope="col">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (loading()) {
+          <tr>
+            <td colspan="5">Cargando compradores…</td>
+          </tr>
+        } @else {
+          @for (buyer of buyers(); track buyer.id) {
+            <tr data-testid="buyer-row">
+              <td class="buyer-name">{{ buyer.firstName }} {{ buyer.lastName }}</td>
+              <td>{{ buyer.documentNumber }}</td>
+              <td>{{ buyer.email ?? '—' }}</td>
+              <td>{{ buyer.phone ?? '—' }}</td>
+              <td class="actions">
+                <button
+                  type="button"
+                  data-testid="edit-buyer"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Editar ' + buyer.firstName + ' ' + buyer.lastName"
+                  (click)="editBuyer(buyer)"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  data-testid="delete-buyer"
+                  [disabled]="busy()"
+                  [attr.aria-label]="'Eliminar ' + buyer.firstName + ' ' + buyer.lastName"
+                  (click)="deleteBuyer(buyer)"
+                >
+                  Eliminar
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5">{{ emptyStateMessage() }}</td>
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
