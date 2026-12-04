@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -12,6 +13,15 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
         dbContext.Buyers.SingleOrDefaultAsync(
             buyer => buyer.Id == buyerId,
             cancellationToken);
+
+    public Task<Buyer?> FindByIdForReadAsync(
+        Guid buyerId,
+        CancellationToken cancellationToken) =>
+        dbContext.Buyers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                buyer => buyer.Id == buyerId,
+                cancellationToken);
 
     public Task<List<Buyer>> GetAllAsync(
         string? search,
@@ -37,20 +47,37 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
             .ToListAsync(cancellationToken);
     }
 
+    [SuppressMessage(
+        "Globalization",
+        "CA1304:Specify CultureInfo",
+        Justification = "The expression is translated to PostgreSQL LOWER(document_number).")]
+    [SuppressMessage(
+        "Globalization",
+        "CA1308:Normalize strings to uppercase",
+        Justification = "The document-number index is defined on LOWER(document_number).")]
+    [SuppressMessage(
+        "Globalization",
+        "CA1311:Specify a culture",
+        Justification = "The expression is translated to PostgreSQL LOWER(document_number).")]
+    [SuppressMessage(
+        "Performance",
+        "CA1862:Use StringComparison",
+        Justification = "The comparison executes in PostgreSQL through LOWER(document_number).")]
     public Task<bool> ExistsByDocumentAsync(
         string documentNumber,
         Guid? excludeBuyerId,
         CancellationToken cancellationToken)
     {
-        string pattern = EscapeLikePattern(documentNumber);
+        string normalizedDocument = documentNumber.ToLowerInvariant();
         return dbContext.Buyers.AnyAsync(
-            buyer => EF.Functions.ILike(buyer.DocumentNumber, pattern, "\\")
+            buyer => buyer.DocumentNumber.ToLower() == normalizedDocument
                 && (excludeBuyerId == null || buyer.Id != excludeBuyerId),
             cancellationToken);
     }
 
     public Task AddAsync(Buyer buyer, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _ = dbContext.Buyers.Add(buyer);
         return Task.CompletedTask;
     }

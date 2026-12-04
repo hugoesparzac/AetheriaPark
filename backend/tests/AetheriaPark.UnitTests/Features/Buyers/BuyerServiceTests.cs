@@ -76,6 +76,11 @@ public sealed class BuyerServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult<Buyer?>(null);
 
+        public Task<Buyer?> FindByIdForReadAsync(
+            Guid buyerId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Buyer?>(null);
+
         public Task<List<Buyer>> GetAllAsync(
             string? search,
             CancellationToken cancellationToken) =>

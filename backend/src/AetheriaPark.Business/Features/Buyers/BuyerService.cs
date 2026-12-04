@@ -40,7 +40,7 @@ public sealed class BuyerService(IBuyerRepository buyerRepository)
         Guid buyerId,
         CancellationToken cancellationToken)
     {
-        Buyer buyer = await buyerRepository.FindByIdAsync(buyerId, cancellationToken)
+        Buyer buyer = await buyerRepository.FindByIdForReadAsync(buyerId, cancellationToken)
             ?? throw new BuyerNotFoundException("El comprador no existe.");
         return ToResponse(buyer);
     }
