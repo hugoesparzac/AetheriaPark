@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -179,6 +180,107 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.All(buyers, buyer => Assert.Equal("family@example.com", buyer.Email));
     }
 
+    public static IEnumerable<object[]> InvalidBuyerValues()
+    {
+        yield return
+        [
+            nameof(BuyerRequest.FirstName),
+            "   ",
+            "El nombre es obligatorio.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.FirstName),
+            new string('a', 101),
+            "El nombre es demasiado largo.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.LastName),
+            "   ",
+            "El apellido es obligatorio.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.LastName),
+            new string('a', 101),
+            "El apellido es demasiado largo.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.DocumentNumber),
+            "   ",
+            "El número de documento es obligatorio.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.DocumentNumber),
+            new string('a', 31),
+            "El número de documento es demasiado largo.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.Email),
+            $"{new string('a', 250)}@example.com",
+            "El correo electrónico es demasiado largo.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.Email),
+            "correo-invalido",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.Email),
+            "a@b",
+            "El correo electrónico no es válido.",
+        ];
+        yield return
+        [
+            nameof(BuyerRequest.Phone),
+            new string('1', 31),
+            "El teléfono es demasiado largo.",
+        ];
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidBuyerValues))]
+    public async Task PostBuyer_ReturnsSpanishValidationProblem_AndDirectoryUnchanged_ForInvalidFields(
+        string field,
+        string value,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        BuyerRequestPayload request = CreateInvalidRequest(field, value);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync("/api/buyers", request);
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        KeyValuePair<string, string[]> fieldErrors = problem.Errors.Single(error =>
+            error.Key.Equals(field, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(expectedMessage, fieldErrors.Value);
+
+        BuyerResponse[]? buyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        Assert.Empty(buyers);
+    }
+
     public static IEnumerable<object?[]> SearchCases()
     {
         yield return ["ada", "BUY-SEARCH-001"];
@@ -238,6 +340,26 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         }
     }
 
+    private static BuyerRequestPayload CreateInvalidRequest(string field, string value)
+    {
+        BuyerRequestPayload request = new(
+            FirstName: "Ada",
+            LastName: "Lovelace",
+            DocumentNumber: "BUY-VALID-001",
+            Email: "ada@example.com",
+            Phone: "555-0100");
+
+        return field switch
+        {
+            nameof(BuyerRequest.FirstName) => request with { FirstName = value },
+            nameof(BuyerRequest.LastName) => request with { LastName = value },
+            nameof(BuyerRequest.DocumentNumber) => request with { DocumentNumber = value },
+            nameof(BuyerRequest.Email) => request with { Email = value },
+            nameof(BuyerRequest.Phone) => request with { Phone = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
+        };
+    }
+
     private static async Task<BuyerResponse> CreateBuyerAsync(
         HttpClient client,
         string firstName,
@@ -273,6 +395,13 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", login.Token);
     }
+
+    private sealed record BuyerRequestPayload(
+        string FirstName,
+        string LastName,
+        string DocumentNumber,
+        string? Email,
+        string? Phone);
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 
