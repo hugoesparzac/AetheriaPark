@@ -237,6 +237,99 @@ describe('BuyerDirectory', () => {
     httpMock.expectNone('/api/buyers');
     httpMock.verify();
   });
+
+  it('buyerDirectory_EditsBuyer_AndRefreshesDirectory', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-buyer"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    editButton.click();
+    fixture.detectChanges();
+    const titleText = (fixture.nativeElement.querySelector('.form-title') as HTMLElement)
+      .textContent as string;
+    const firstNameInput = fixture.nativeElement.querySelector(
+      '#buyer-first-name'
+    ) as HTMLInputElement;
+    const prefilledFirstName = firstNameInput.value;
+    setInputValue(fixture.nativeElement, '#buyer-last-name', '  Byron  ');
+    setInputValue(fixture.nativeElement, '#buyer-document', '  BUY-009  ');
+    setInputValue(fixture.nativeElement, '#buyer-email', '  ada.byron@example.com  ');
+    setInputValue(fixture.nativeElement, '#buyer-phone', '');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const updateRequest = httpMock.expectOne({
+      method: 'PUT',
+      url: '/api/buyers/buyer-1',
+    });
+    const payload = updateRequest.request.body as {
+      firstName: string;
+      lastName: string;
+      documentNumber: string;
+      email: string | null;
+      phone: string | null;
+    };
+    updateRequest.flush({
+      id: 'buyer-1',
+      firstName: 'Ada',
+      lastName: 'Byron',
+      documentNumber: 'BUY-009',
+      email: 'ada.byron@example.com',
+      phone: null,
+    });
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Byron',
+        documentNumber: 'BUY-009',
+        email: 'ada.byron@example.com',
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(titleText).toContain('Editar comprador: Ada Lovelace');
+    expect(prefilledFirstName).toBe('Ada');
+    expect(payload).toEqual({
+      firstName: 'Ada',
+      lastName: 'Byron',
+      documentNumber: 'BUY-009',
+      email: 'ada.byron@example.com',
+      phone: null,
+    });
+    const row = fixture.nativeElement.querySelector('[data-testid="buyer-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Ada Byron');
+    expect(row.textContent).toContain('BUY-009');
+    expect(row.textContent).toContain('ada.byron@example.com');
+    expect(row.textContent).toContain('—');
+    const resetTitle = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    expect(resetTitle.textContent).toContain('Registrar comprador');
+    httpMock.verify();
+  });
 });
 
 function fillValidBuyerForm(root: HTMLElement): void {
