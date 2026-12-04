@@ -180,6 +180,58 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.All(buyers, buyer => Assert.Equal("family@example.com", buyer.Email));
     }
 
+    [Fact]
+    public async Task PostBuyer_ReturnsConflict_ForDuplicateActiveDocument_IgnoringCase()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        BuyerResponse firstBuyer = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-DUP-001",
+            "ada@example.com",
+            "555-0100");
+
+        // Act
+        HttpResponseMessage duplicateResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "  buy-dup-001  ",
+                Email = "grace@example.com",
+                Phone = "555-0200",
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            duplicateResponse.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem =
+            await duplicateResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Documento duplicado", problem.Title);
+        Assert.Equal(
+            "Ya existe un comprador con ese número de documento.",
+            problem.Detail);
+
+        BuyerResponse[]? buyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        BuyerResponse listed = Assert.Single(buyers);
+        Assert.Equal(firstBuyer.Id, listed.Id);
+        Assert.Equal("Ada", listed.FirstName);
+        Assert.Equal("Lovelace", listed.LastName);
+        Assert.Equal("BUY-DUP-001", listed.DocumentNumber);
+    }
+
     public static IEnumerable<object[]> InvalidBuyerValues()
     {
         yield return
