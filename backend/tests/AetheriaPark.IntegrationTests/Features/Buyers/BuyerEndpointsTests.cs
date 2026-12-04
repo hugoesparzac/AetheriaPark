@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace AetheriaPark.IntegrationTests.Features.Buyers;
@@ -70,6 +71,61 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("BUY-001", listed.DocumentNumber);
         Assert.Equal("ada@example.com", listed.Email);
         Assert.Equal("555-0100", listed.Phone);
+    }
+
+    [Fact]
+    public async Task GetBuyer_ReturnsDetails_ForExistingBuyer_AndNotFoundForUnknownOrRemoved()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "BUY-GET-001",
+                Email = "ada@example.com",
+                Phone = "555-0100",
+            });
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        BuyerResponse? created =
+            await createResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(created);
+
+        // Act
+        HttpResponseMessage existingResponse = await client.GetAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+        HttpResponseMessage unknownResponse = await client.GetAsync(
+            new Uri($"/api/buyers/{Guid.CreateVersion7()}", UriKind.Relative));
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+        HttpResponseMessage removedResponse = await client.GetAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, existingResponse.StatusCode);
+        BuyerResponse? existing =
+            await existingResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(existing);
+        Assert.Equal(created.Id, existing.Id);
+        Assert.Equal("Ada", existing.FirstName);
+        Assert.Equal("Lovelace", existing.LastName);
+        Assert.Equal("BUY-GET-001", existing.DocumentNumber);
+        Assert.Equal("ada@example.com", existing.Email);
+        Assert.Equal("555-0100", existing.Phone);
+
+        Assert.Equal(HttpStatusCode.NotFound, unknownResponse.StatusCode);
+        ProblemDetails? unknownProblem =
+            await unknownResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(unknownProblem);
+        Assert.Equal("Comprador no encontrado", unknownProblem.Title);
+        Assert.Equal("El comprador no existe.", unknownProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, removedResponse.StatusCode);
     }
 
     private static async Task AuthenticateAsAdminAsync(HttpClient client)
