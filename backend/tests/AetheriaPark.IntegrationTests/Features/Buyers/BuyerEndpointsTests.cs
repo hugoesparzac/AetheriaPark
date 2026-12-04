@@ -234,6 +234,66 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("555-0200", listed.Phone);
     }
 
+    [Theory]
+    [InlineData("GET", "")]
+    [InlineData("GET", "?search=BUY-AUTH-001")]
+    [InlineData("GET", "/{id}")]
+    [InlineData("POST", "")]
+    [InlineData("PUT", "/{id}")]
+    [InlineData("DELETE", "/{id}")]
+    public async Task BuyersEndpoints_ReturnUnauthorized_ForAnonymousRequests(
+        string method,
+        string pathSuffix)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        Buyer seededBuyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-AUTH-001",
+            Email = "ada@example.com",
+            Phone = "555-0100",
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(seededBuyer);
+            _ = await db.SaveChangesAsync();
+        }
+
+        string path = $"/api/buyers{pathSuffix.Replace("{id}", seededBuyer.Id.ToString(), StringComparison.Ordinal)}";
+        using HttpRequestMessage request = new(
+            new HttpMethod(method),
+            new Uri(path, UriKind.Relative));
+        if (method is "POST" or "PUT")
+        {
+            request.Content = JsonContent.Create(new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "BUY-AUTH-002",
+                Email = "grace@example.com",
+                Phone = "555-0200",
+            });
+        }
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("BUY-AUTH-001", body, StringComparison.Ordinal);
+
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Buyer persisted = await dbAssert.Buyers.SingleAsync();
+        Assert.Equal(seededBuyer.Id, persisted.Id);
+        Assert.Equal("BUY-AUTH-001", persisted.DocumentNumber);
+        Assert.Null(persisted.DeletedAt);
+    }
+
     [Fact]
     public async Task BuyerMutations_RecordAuditAttribution_FromAuthenticatedAdmin()
     {
