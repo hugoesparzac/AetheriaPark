@@ -16,6 +16,8 @@ public sealed class BuyersController(
 
     [HttpGet]
     [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> GetBuyers(
         [FromQuery] string? search,
         CancellationToken cancellationToken)
@@ -34,6 +36,8 @@ public sealed class BuyersController(
 
     [HttpGet("{id:guid}")]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BuyerResponse>> GetBuyer(
         Guid id,
@@ -58,6 +62,8 @@ public sealed class BuyersController(
     [HttpPost]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BuyerResponse>> CreateBuyer(
         [FromBody] BuyerRequest? request,
@@ -98,11 +104,22 @@ public sealed class BuyersController(
                 Status = StatusCodes.Status409Conflict,
             });
         }
+        catch (BuyerConcurrencyConflictException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Conflicto de actualización",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
     }
 
     [HttpPut("{id:guid}")]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BuyerResponse>> UpdateBuyer(
@@ -168,6 +185,8 @@ public sealed class BuyersController(
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeleteBuyer(
