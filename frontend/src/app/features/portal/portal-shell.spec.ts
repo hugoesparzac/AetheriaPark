@@ -65,13 +65,34 @@ describe('PortalShell', () => {
     const navigationLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
       link.textContent?.trim()
     );
-    expect(navigationLabels).toEqual([
-      'Resumen',
-      'Mis atracciones',
-      'Compradores',
-      'Ventas',
-      'Check-in',
-    ]);
+    expect(navigationLabels).toEqual(['Resumen', 'Mis atracciones', 'Ventas', 'Check-in']);
+  });
+
+  it('portalShell_OmitsBuyersNavigation_ForRideOperators', () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [PortalShell],
+      providers: [provideHttpClient(), provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(PortalShell);
+
+    // Act
+    fixture.detectChanges();
+
+    // Assert
+    const element = fixture.nativeElement as HTMLElement;
+    const navigationLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
+      link.textContent?.trim()
+    );
+    expect(navigationLabels).toEqual(['Resumen', 'Mis atracciones', 'Ventas', 'Check-in']);
+    expect(navigationLabels).not.toContain('Compradores');
   });
 
   it('portalShell_mobileMenu_listsNavigationAndSignsOut', async () => {
