@@ -456,6 +456,60 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
+  it('buyerDirectory_SubmitsBlankOptionals_AndShowsSuccess', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#buyer-first-name', 'Ada');
+    setInputValue(fixture.nativeElement, '#buyer-last-name', 'Lovelace');
+    setInputValue(fixture.nativeElement, '#buyer-document', 'BUY-001');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const createRequest = httpMock.expectOne({ method: 'POST', url: '/api/buyers' });
+    const payload = createRequest.request.body as {
+      email: string | null;
+      phone: string | null;
+    };
+    createRequest.flush({
+      id: 'buyer-1',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      documentNumber: 'BUY-001',
+      email: null,
+      phone: null,
+    });
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(payload.email).toBeNull();
+    expect(payload.phone).toBeNull();
+    const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement;
+    expect(status.textContent).toContain('Comprador registrado.');
+    httpMock.verify();
+  });
+
   it('buyerDirectory_EditsBuyer_AndRefreshesDirectory', async () => {
     // Arrange
     TestBed.configureTestingModule({

@@ -10,6 +10,10 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  @if (successMessage()) {
+    <p class="form-success" role="status">{{ successMessage() }}</p>
+  }
+
   <form #buyerForm class="buyer-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <h3 #formTitle id="buyer-form-title" class="form-title" tabindex="-1">
       {{ editingId() ? 'Editar comprador: ' + editingName() : 'Registrar comprador' }}
@@ -26,6 +30,7 @@
         id="buyer-first-name"
         type="text"
         formControlName="firstName"
+        maxlength="100"
         required
         [attr.aria-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid"
         [attr.aria-describedby]="
@@ -51,6 +56,7 @@
         id="buyer-last-name"
         type="text"
         formControlName="lastName"
+        maxlength="100"
         required
         [attr.aria-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid"
         [attr.aria-describedby]="
@@ -76,6 +82,7 @@
         id="buyer-document"
         type="text"
         formControlName="documentNumber"
+        maxlength="30"
         required
         [attr.aria-invalid]="
           form.controls.documentNumber.touched && form.controls.documentNumber.invalid
@@ -98,11 +105,12 @@
     </div>
 
     <div class="field">
-      <label for="buyer-email">Correo electrónico</label>
+      <label for="buyer-email">Correo electrónico (opcional)</label>
       <input
         id="buyer-email"
         type="email"
         formControlName="email"
+        maxlength="255"
         [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid"
         [attr.aria-describedby]="
           form.controls.email.touched && form.controls.email.invalid ? 'buyer-email-error' : null
@@ -120,11 +128,12 @@
     </div>
 
     <div class="field">
-      <label for="buyer-phone">Teléfono</label>
+      <label for="buyer-phone">Teléfono (opcional)</label>
       <input
         id="buyer-phone"
         type="tel"
         formControlName="phone"
+        maxlength="30"
         [attr.aria-invalid]="form.controls.phone.touched && form.controls.phone.invalid"
         [attr.aria-describedby]="
           form.controls.phone.touched && form.controls.phone.invalid ? 'buyer-phone-error' : null

@@ -35,6 +35,7 @@ export class BuyerDirectory {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  protected readonly successMessage = signal<string | null>(null);
   protected readonly validationSummary = signal(false);
   protected readonly searchControl = this.formBuilder.control('');
   protected readonly form = this.formBuilder.group({
@@ -70,6 +71,7 @@ export class BuyerDirectory {
     this.editingId.set(buyer.id);
     this.editingName.set(`${buyer.firstName} ${buyer.lastName}`);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.validationSummary.set(false);
     this.form.setValue({
       firstName: buyer.firstName,
@@ -83,6 +85,7 @@ export class BuyerDirectory {
 
   protected cancelEdit(): void {
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.validationSummary.set(false);
     this.clearEditState();
     this.formTitle()?.nativeElement.focus();
@@ -99,6 +102,7 @@ export class BuyerDirectory {
 
     this.busy.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.buyerService.remove(buyer.id).subscribe({
       next: () => {
         this.busy.set(false);
@@ -108,6 +112,7 @@ export class BuyerDirectory {
           this.formTitle()?.nativeElement.focus();
         }
 
+        this.successMessage.set('Comprador eliminado.');
         this.loadBuyers();
       },
       error: (error: unknown) => {
@@ -144,6 +149,7 @@ export class BuyerDirectory {
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.validationSummary.set(false);
     const editingId = this.editingId();
     const request =
@@ -158,9 +164,11 @@ export class BuyerDirectory {
         if (editingId === null) {
           this.searchControl.setValue('', { emitEvent: false });
           this.searchTerm.set('');
+          this.successMessage.set('Comprador registrado.');
           this.loadBuyers();
           this.firstNameInput()?.nativeElement.focus();
         } else {
+          this.successMessage.set('Comprador actualizado.');
           this.formTitle()?.nativeElement.focus();
           this.loadBuyers();
         }
