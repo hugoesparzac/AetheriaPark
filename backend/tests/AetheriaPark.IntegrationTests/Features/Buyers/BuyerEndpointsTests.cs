@@ -283,6 +283,27 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task DeleteBuyer_ReturnsNotFound_ForUnknownBuyer()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/buyers/{Guid.CreateVersion7()}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Comprador no encontrado", problem.Title);
+        Assert.Equal("El comprador no existe.", problem.Detail);
+    }
+
+    [Fact]
     public async Task DeleteBuyer_SoftDeletes_RemovesFromDirectory_AndFreesDocumentForReuse()
     {
         // Arrange
