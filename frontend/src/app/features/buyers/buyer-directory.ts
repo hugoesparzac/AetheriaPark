@@ -31,6 +31,7 @@ export class BuyerDirectory {
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
   protected readonly searchControl = this.formBuilder.control('');
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -176,6 +177,7 @@ export class BuyerDirectory {
       this.searching.set(true);
     }
 
+    this.listError.set(null);
     this.buyerService.list(this.searchTerm()).subscribe({
       next: (buyers) => {
         if (sequence !== this.loadSequence) {
@@ -194,7 +196,7 @@ export class BuyerDirectory {
 
         this.loading.set(false);
         this.searching.set(false);
-        this.errorMessage.set('No se pudieron cargar los compradores. Intenta nuevamente.');
+        this.listError.set('No se pudieron cargar los compradores. Intenta nuevamente.');
       },
     });
   }
@@ -245,7 +247,7 @@ function buyerErrorMessage(error: unknown): string {
 
     if (error.status === 409) {
       const detail = (error.error as { detail?: string } | null)?.detail;
-      return detail ?? 'Ya existe un comprador con ese número de documento.';
+      return detail ?? 'No se pudo guardar el comprador por un conflicto de datos.';
     }
 
     if (error.status === 400) {

@@ -241,6 +241,80 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
+  it('buyerDirectory_ClearsStaleListError_AfterSuccessfulRetry', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock
+      .expectOne('/api/buyers')
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const initialText = fixture.nativeElement.textContent as string;
+
+    // Act
+    setInputValue(fixture.nativeElement, '#buyer-search', 'ada');
+    await waitForSearchDebounce();
+    httpMock.expectOne('/api/buyers?search=ada').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(initialText).toContain('No se pudieron cargar los compradores. Intenta nuevamente.');
+    expect(initialText).not.toContain('No hay compradores registrados.');
+    const alert = fixture.nativeElement.querySelector('[role="alert"]');
+    expect(alert).toBeNull();
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+    expect(rows.length).toBe(1);
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_UsesNeutralFallback_ForConflictWithoutDetail', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidBuyerForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'POST', url: '/api/buyers' })
+      .flush({ title: 'Conflicto' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(
+      'No se pudo guardar el comprador por un conflicto de datos.'
+    );
+    httpMock.verify();
+  });
+
   it('buyerDirectory_EditsBuyer_AndRefreshesDirectory', async () => {
     // Arrange
     TestBed.configureTestingModule({
