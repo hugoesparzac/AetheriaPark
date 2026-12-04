@@ -181,6 +181,59 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task PutBuyer_UpdatesDetails_AndDirectoryReflectsTrimmedNormalizedValues()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        BuyerResponse created = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-UPD-001",
+            "ada@example.com",
+            "555-0100");
+
+        // Act
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/buyers/{created.Id}",
+            new
+            {
+                FirstName = "  Grace  ",
+                LastName = "  Hopper  ",
+                DocumentNumber = "  BUY-UPD-002  ",
+                Email = "  GRACE@EXAMPLE.COM  ",
+                Phone = "  555-0200  ",
+            });
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        BuyerResponse? updated =
+            await updateResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal(created.Id, updated.Id);
+        Assert.Equal("Grace", updated.FirstName);
+        Assert.Equal("Hopper", updated.LastName);
+        Assert.Equal("BUY-UPD-002", updated.DocumentNumber);
+        Assert.Equal("grace@example.com", updated.Email);
+        Assert.Equal("555-0200", updated.Phone);
+
+        BuyerResponse[]? buyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        BuyerResponse listed = Assert.Single(buyers);
+        Assert.Equal(created.Id, listed.Id);
+        Assert.Equal("Grace", listed.FirstName);
+        Assert.Equal("Hopper", listed.LastName);
+        Assert.Equal("BUY-UPD-002", listed.DocumentNumber);
+        Assert.Equal("grace@example.com", listed.Email);
+        Assert.Equal("555-0200", listed.Phone);
+    }
+
+    [Fact]
     public async Task PostBuyer_ReturnsConflict_ForDuplicateActiveDocument_IgnoringCase()
     {
         // Arrange
