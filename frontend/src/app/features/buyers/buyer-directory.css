@@ -176,6 +176,22 @@ th {
   color: #475569;
 }
 
+th:last-child,
+td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+}
+
+th:last-child {
+  background: #f8fafc;
+}
+
+td.actions {
+  background: #fff;
+  box-shadow: -1px 0 0 #e5e7eb;
+}
+
 tbody tr:last-child td {
   border-bottom: none;
 }
