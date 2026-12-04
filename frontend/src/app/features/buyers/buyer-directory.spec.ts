@@ -95,6 +95,70 @@ describe('BuyerDirectory', () => {
     expect(rows.length).toBe(0);
     httpMock.verify();
   });
+
+  it('buyerDirectory_SearchesBuyers_AndShowsNoMatchesEmptyState', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+      {
+        id: 'buyer-2',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'BUY-002',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    setInputValue(fixture.nativeElement, '#buyer-search', '  ada  ');
+    const searchRequest = httpMock.expectOne('/api/buyers?search=ada');
+    searchRequest.flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const matchingRows = fixture.nativeElement.querySelectorAll(
+      '[data-testid="buyer-row"]'
+    ) as NodeListOf<HTMLElement>;
+
+    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    httpMock.expectOne('/api/buyers?search=zzz').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const emptyText = fixture.nativeElement.textContent as string;
+    const emptyRows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+
+    // Assert
+    expect(matchingRows.length).toBe(1);
+    expect(matchingRows[0].textContent).toContain('Ada Lovelace');
+    expect(emptyRows.length).toBe(0);
+    expect(emptyText).toContain('No se encontraron compradores con ese criterio.');
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
