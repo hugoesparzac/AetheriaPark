@@ -10,14 +10,19 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
-  <form class="buyer-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <h3 class="form-title">
+  <form #buyerForm class="buyer-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <h3 #formTitle id="buyer-form-title" class="form-title" tabindex="-1">
       {{ editingId() ? 'Editar comprador: ' + editingName() : 'Registrar comprador' }}
     </h3>
+
+    @if (validationSummary()) {
+      <p class="form-error" role="alert">Revisa los campos marcados en el formulario.</p>
+    }
 
     <div class="field">
       <label for="buyer-first-name">Nombre</label>
       <input
+        #firstNameInput
         id="buyer-first-name"
         type="text"
         formControlName="firstName"

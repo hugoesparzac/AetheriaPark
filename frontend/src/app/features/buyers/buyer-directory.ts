@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -19,6 +19,9 @@ import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 export class BuyerDirectory {
   private readonly buyerService = inject(BuyerService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
+  private readonly firstNameInput = viewChild<ElementRef<HTMLInputElement>>('firstNameInput');
+  private readonly formElement = viewChild<ElementRef<HTMLFormElement>>('buyerForm');
   private loadSequence = 0;
   private hasLoadedOnce = false;
 
@@ -32,6 +35,7 @@ export class BuyerDirectory {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  protected readonly validationSummary = signal(false);
   protected readonly searchControl = this.formBuilder.control('');
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -66,6 +70,7 @@ export class BuyerDirectory {
     this.editingId.set(buyer.id);
     this.editingName.set(`${buyer.firstName} ${buyer.lastName}`);
     this.errorMessage.set(null);
+    this.validationSummary.set(false);
     this.form.setValue({
       firstName: buyer.firstName,
       lastName: buyer.lastName,
@@ -73,11 +78,14 @@ export class BuyerDirectory {
       email: buyer.email ?? '',
       phone: buyer.phone ?? '',
     });
+    this.firstNameInput()?.nativeElement.focus();
   }
 
   protected cancelEdit(): void {
     this.errorMessage.set(null);
+    this.validationSummary.set(false);
     this.clearEditState();
+    this.formTitle()?.nativeElement.focus();
   }
 
   protected deleteBuyer(buyer: Buyer): void {
@@ -96,6 +104,8 @@ export class BuyerDirectory {
         this.busy.set(false);
         if (this.editingId() === buyer.id) {
           this.cancelEdit();
+        } else {
+          this.formTitle()?.nativeElement.focus();
         }
 
         this.loadBuyers();
@@ -116,7 +126,9 @@ export class BuyerDirectory {
 
   protected submit(): void {
     if (this.busy() || this.form.invalid) {
+      this.validationSummary.set(true);
       this.form.markAllAsTouched();
+      this.focusFirstInvalidControl();
       return;
     }
 
@@ -132,6 +144,7 @@ export class BuyerDirectory {
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
+    this.validationSummary.set(false);
     const editingId = this.editingId();
     const request =
       editingId === null
@@ -145,9 +158,12 @@ export class BuyerDirectory {
         if (editingId === null) {
           this.searchControl.setValue('', { emitEvent: false });
           this.searchTerm.set('');
+          this.loadBuyers();
+          this.firstNameInput()?.nativeElement.focus();
+        } else {
+          this.formTitle()?.nativeElement.focus();
+          this.loadBuyers();
         }
-
-        this.loadBuyers();
       },
       error: (error: unknown) => {
         this.busy.set(false);
@@ -159,6 +175,25 @@ export class BuyerDirectory {
         }
       },
     });
+  }
+
+  private focusFirstInvalidControl(): void {
+    const fields = [
+      ['firstName', 'buyer-first-name'],
+      ['lastName', 'buyer-last-name'],
+      ['documentNumber', 'buyer-document'],
+      ['email', 'buyer-email'],
+      ['phone', 'buyer-phone'],
+    ] as const;
+    const invalidField = fields.find(([name]) => this.form.controls[name].invalid);
+    if (invalidField === undefined) {
+      return;
+    }
+
+    const element = this.formElement()?.nativeElement.querySelector(
+      `#${invalidField[1]}`
+    ) as HTMLElement | null;
+    element?.focus();
   }
 
   private clearEditState(): void {

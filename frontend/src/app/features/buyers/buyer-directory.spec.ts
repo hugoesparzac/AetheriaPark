@@ -224,6 +224,76 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
+  it('buyerDirectory_FocusesFirstInvalidControl_AndAnnouncesSummary', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const activeElement = document.activeElement as HTMLElement | null;
+    expect(activeElement?.id).toBe('buyer-first-name');
+    expect(fixture.nativeElement.textContent).toContain(
+      'Revisa los campos marcados en el formulario.'
+    );
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_FocusesFormOnEditAndCancel', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-buyer"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    editButton.click();
+    fixture.detectChanges();
+    const focusedOnEdit = document.activeElement as HTMLElement | null;
+    const cancelButton = fixture.nativeElement.querySelector(
+      'form button.secondary'
+    ) as HTMLButtonElement;
+    cancelButton.click();
+    fixture.detectChanges();
+    const focusedOnCancel = document.activeElement as HTMLElement | null;
+
+    // Assert
+    expect(focusedOnEdit?.id).toBe('buyer-first-name');
+    expect(focusedOnCancel?.id).toBe('buyer-form-title');
+    httpMock.verify();
+  });
+
   it('buyerDirectory_ShowsServerFeedback_ForDuplicateDocumentConflict', async () => {
     // Arrange
     TestBed.configureTestingModule({
