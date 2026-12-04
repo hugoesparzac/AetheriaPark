@@ -315,6 +315,59 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
+  it('buyerDirectory_RevealsNewBuyer_WhenSearchWasActive', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    await waitForSearchDebounce();
+    httpMock.expectOne('/api/buyers?search=zzz').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidBuyerForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/buyers' }).flush({
+      id: 'buyer-1',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      documentNumber: 'BUY-001',
+      email: 'ada@example.com',
+      phone: '555-0100',
+    });
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const searchInput = fixture.nativeElement.querySelector('#buyer-search') as HTMLInputElement;
+    expect(searchInput.value).toBe('');
+    const row = fixture.nativeElement.querySelector('[data-testid="buyer-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Ada Lovelace');
+    httpMock.expectNone('/api/buyers?search=zzz');
+    httpMock.verify();
+  });
+
   it('buyerDirectory_EditsBuyer_AndRefreshesDirectory', async () => {
     // Arrange
     TestBed.configureTestingModule({

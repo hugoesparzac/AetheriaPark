@@ -142,6 +142,11 @@ export class BuyerDirectory {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
+        if (editingId === null) {
+          this.searchControl.setValue('', { emitEvent: false });
+          this.searchTerm.set('');
+        }
+
         this.loadBuyers();
       },
       error: (error: unknown) => {
