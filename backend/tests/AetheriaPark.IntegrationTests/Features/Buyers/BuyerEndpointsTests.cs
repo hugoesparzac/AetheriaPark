@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
@@ -231,6 +232,106 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("BUY-UPD-002", listed.DocumentNumber);
         Assert.Equal("grace@example.com", listed.Email);
         Assert.Equal("555-0200", listed.Phone);
+    }
+
+    [Fact]
+    public async Task PutBuyer_ReturnsNotFound_ForUnknownOrRemovedBuyer()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        BuyerResponse created = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-PUT-404-001",
+            "ada@example.com",
+            "555-0100");
+        BuyerRequestPayload updateRequest = new(
+            FirstName: "Grace",
+            LastName: "Hopper",
+            DocumentNumber: "BUY-PUT-404-002",
+            Email: "grace@example.com",
+            Phone: "555-0200");
+
+        // Act
+        HttpResponseMessage unknownResponse = await client.PutAsJsonAsync(
+            $"/api/buyers/{Guid.CreateVersion7()}",
+            updateRequest);
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+        HttpResponseMessage removedResponse = await client.PutAsJsonAsync(
+            $"/api/buyers/{created.Id}",
+            updateRequest);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, unknownResponse.StatusCode);
+        ProblemDetails? unknownProblem =
+            await unknownResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(unknownProblem);
+        Assert.Equal("Comprador no encontrado", unknownProblem.Title);
+        Assert.Equal("El comprador no existe.", unknownProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, removedResponse.StatusCode);
+        ProblemDetails? removedProblem =
+            await removedResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(removedProblem);
+        Assert.Equal("Comprador no encontrado", removedProblem.Title);
+        Assert.Equal("El comprador no existe.", removedProblem.Detail);
+    }
+
+    [Fact]
+    public async Task DeleteBuyer_SoftDeletes_RemovesFromDirectory_AndFreesDocumentForReuse()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        BuyerResponse created = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-DEL-001",
+            "ada@example.com",
+            "555-0100");
+
+        // Act
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+        HttpResponseMessage replacementResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "  buy-del-001  ",
+                Email = "grace@example.com",
+                Phone = "555-0200",
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        BuyerResponse[]? activeBuyers =
+            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(activeBuyers);
+        Assert.Empty(activeBuyers);
+
+        Assert.Equal(HttpStatusCode.Created, replacementResponse.StatusCode);
+        BuyerResponse? replacement =
+            await replacementResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(replacement);
+        Assert.NotEqual(created.Id, replacement.Id);
+        Assert.Equal("buy-del-001", replacement.DocumentNumber);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Buyer? deleted = await db.Buyers
+            .IgnoreQueryFilters()
+            .SingleAsync(buyer => buyer.Id == created.Id);
+        Assert.NotNull(deleted.DeletedAt);
     }
 
     [Fact]
