@@ -159,6 +159,49 @@ describe('BuyerDirectory', () => {
     expect(emptyText).toContain('No se encontraron compradores con ese criterio.');
     httpMock.verify();
   });
+
+  it('buyerDirectory_RejectsInvalidForm_WithSpanishMessages_WithoutSubmitting', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const emptySubmitText = fixture.nativeElement.textContent as string;
+
+    setInputValue(fixture.nativeElement, '#buyer-first-name', 'a'.repeat(101));
+    setInputValue(fixture.nativeElement, '#buyer-last-name', 'b'.repeat(101));
+    setInputValue(fixture.nativeElement, '#buyer-document', 'c'.repeat(31));
+    setInputValue(fixture.nativeElement, '#buyer-email', 'correo-invalido');
+    setInputValue(fixture.nativeElement, '#buyer-phone', '1'.repeat(31));
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const invalidSubmitText = fixture.nativeElement.textContent as string;
+
+    // Assert
+    expect(emptySubmitText).toContain('Ingresa el nombre del comprador.');
+    expect(emptySubmitText).toContain('Ingresa el apellido del comprador.');
+    expect(emptySubmitText).toContain('Ingresa el número de documento.');
+    expect(invalidSubmitText).toContain('El nombre no debe superar 100 caracteres.');
+    expect(invalidSubmitText).toContain('El apellido no debe superar 100 caracteres.');
+    expect(invalidSubmitText).toContain('El documento no debe superar 30 caracteres.');
+    expect(invalidSubmitText).toContain('Ingresa un correo electrónico válido.');
+    expect(invalidSubmitText).toContain('El teléfono no debe superar 30 caracteres.');
+    httpMock.expectNone({ method: 'POST', url: '/api/buyers' });
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
