@@ -71,6 +71,30 @@ describe('BuyerDirectory', () => {
     expect(row.textContent).toContain('555-0100');
     httpMock.verify();
   });
+
+  it('buyerDirectory_ShowsSpanishEmptyState_WhenNoBuyersRegistered', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).not.toContain('Cargando compradores…');
+    expect(text).toContain('No hay compradores registrados.');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+    expect(rows.length).toBe(0);
+    httpMock.verify();
+  });
 });
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
