@@ -235,6 +235,62 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task BuyerMutations_RecordAuditAttribution_FromAuthenticatedAdmin()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        Guid adminUserId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            adminUserId = await db.Users
+                .Where(user => user.Username == "admin")
+                .Select(user => user.Id)
+                .SingleAsync();
+        }
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "BUY-AUDIT-001",
+                Email = "ada@example.com",
+                Phone = "555-0100",
+            });
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        BuyerResponse? created =
+            await createResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(created);
+        HttpResponseMessage updateResponse = await client.PutAsJsonAsync(
+            $"/api/buyers/{created.Id}",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "BUY-AUDIT-001",
+                Email = "grace@example.com",
+                Phone = "555-0200",
+            });
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        HttpResponseMessage deleteResponse = await client.DeleteAsync(
+            new Uri($"/api/buyers/{created.Id}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        // Assert
+        await using AetheriaParkDbContext dbAssert = new(_options);
+        Buyer persisted = await dbAssert.Buyers
+            .IgnoreQueryFilters()
+            .SingleAsync(buyer => buyer.Id == created.Id);
+        Assert.Equal(adminUserId, persisted.CreatedBy);
+        Assert.Equal(adminUserId, persisted.UpdatedBy);
+        Assert.NotNull(persisted.DeletedAt);
+    }
+
+    [Fact]
     public async Task PutBuyer_ReturnsNotFound_ForUnknownOrRemovedBuyer()
     {
         // Arrange
