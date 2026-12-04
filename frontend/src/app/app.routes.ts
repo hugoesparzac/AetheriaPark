@@ -44,6 +44,7 @@ export const routes: Routes = [
       {
         path: 'buyers',
         component: PortalPlaceholder,
+        canActivate: [adminGuard],
         data: { title: 'Compradores' },
       },
       {
