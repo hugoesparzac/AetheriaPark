@@ -132,6 +132,12 @@
   max-width: 30rem;
 }
 
+.hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
 .table-scroll {
   overflow-x: auto;
 }

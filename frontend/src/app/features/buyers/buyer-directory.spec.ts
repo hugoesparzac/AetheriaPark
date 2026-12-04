@@ -129,6 +129,7 @@ describe('BuyerDirectory', () => {
 
     // Act
     setInputValue(fixture.nativeElement, '#buyer-search', '  ada  ');
+    await waitForSearchDebounce();
     const searchRequest = httpMock.expectOne('/api/buyers?search=ada');
     searchRequest.flush([
       {
@@ -147,6 +148,7 @@ describe('BuyerDirectory', () => {
     ) as NodeListOf<HTMLElement>;
 
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    await waitForSearchDebounce();
     httpMock.expectOne('/api/buyers?search=zzz').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -384,6 +386,10 @@ function fillValidBuyerForm(root: HTMLElement): void {
   setInputValue(root, '#buyer-document', 'BUY-001');
   setInputValue(root, '#buyer-email', 'ada@example.com');
   setInputValue(root, '#buyer-phone', '555-0100');
+}
+
+async function waitForSearchDebounce(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 350));
 }
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

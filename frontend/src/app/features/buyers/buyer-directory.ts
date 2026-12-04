@@ -7,6 +7,7 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
+import { debounceTime, distinctUntilChanged, map } from 'rxjs';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
 @Component({
@@ -19,12 +20,14 @@ export class BuyerDirectory {
   private readonly buyerService = inject(BuyerService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private loadSequence = 0;
+  private hasLoadedOnce = false;
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly searchTerm = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
   protected readonly loading = signal(true);
+  protected readonly searching = signal(false);
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -38,10 +41,17 @@ export class BuyerDirectory {
   });
 
   constructor() {
-    this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
-      this.searchTerm.set(search);
-      this.loadBuyers();
-    });
+    this.searchControl.valueChanges
+      .pipe(
+        map((search) => search.trim()),
+        debounceTime(300),
+        distinctUntilChanged(),
+        takeUntilDestroyed()
+      )
+      .subscribe((search) => {
+        this.searchTerm.set(search);
+        this.loadBuyers();
+      });
     this.loadBuyers();
   }
 
@@ -159,15 +169,23 @@ export class BuyerDirectory {
 
   private loadBuyers(): void {
     const sequence = ++this.loadSequence;
-    this.loading.set(true);
+    const initialLoad = !this.hasLoadedOnce;
+    if (initialLoad) {
+      this.loading.set(true);
+    } else {
+      this.searching.set(true);
+    }
+
     this.buyerService.list(this.searchTerm()).subscribe({
       next: (buyers) => {
         if (sequence !== this.loadSequence) {
           return;
         }
 
+        this.hasLoadedOnce = true;
         this.buyers.set(buyers);
         this.loading.set(false);
+        this.searching.set(false);
       },
       error: () => {
         if (sequence !== this.loadSequence) {
@@ -175,6 +193,7 @@ export class BuyerDirectory {
         }
 
         this.loading.set(false);
+        this.searching.set(false);
         this.errorMessage.set('No se pudieron cargar los compradores. Intenta nuevamente.');
       },
     });

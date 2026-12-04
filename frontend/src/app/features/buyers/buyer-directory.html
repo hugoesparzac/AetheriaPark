@@ -147,11 +147,21 @@
       id="buyer-search"
       type="search"
       [formControl]="searchControl"
+      maxlength="100"
       placeholder="Nombre, documento, correo o teléfono"
     />
+    @if (searching()) {
+      <p class="hint" role="status">Buscando compradores…</p>
+    }
   </div>
 
-  <div class="table-scroll" role="region" aria-label="Directorio de compradores" tabindex="0">
+  <div
+    class="table-scroll"
+    role="region"
+    aria-label="Directorio de compradores"
+    [attr.aria-busy]="searching()"
+    tabindex="0"
+  >
     <table>
       <caption class="sr-only">
         Directorio de compradores

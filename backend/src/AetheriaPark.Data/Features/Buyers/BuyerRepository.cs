@@ -6,6 +6,8 @@ namespace AetheriaPark.Data.Features.Buyers;
 
 public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRepository
 {
+    private const int MaxDirectoryResults = 500;
+
     public Task<Buyer?> FindByIdAsync(Guid buyerId, CancellationToken cancellationToken) =>
         dbContext.Buyers.SingleOrDefaultAsync(
             buyer => buyer.Id == buyerId,
@@ -31,6 +33,7 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
         return query
             .OrderBy(buyer => buyer.LastName)
             .ThenBy(buyer => buyer.FirstName)
+            .Take(MaxDirectoryResults)
             .ToListAsync(cancellationToken);
     }
 

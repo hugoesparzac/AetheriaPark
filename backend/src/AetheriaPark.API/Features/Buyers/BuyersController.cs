@@ -12,12 +12,22 @@ public sealed class BuyersController(
     BuyerService buyerService,
     BuyerRequestValidator buyerRequestValidator) : ControllerBase
 {
+    private const int MaxSearchLength = 100;
+
     [HttpGet]
     [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> GetBuyers(
         [FromQuery] string? search,
         CancellationToken cancellationToken)
     {
+        if (search is { Length: > MaxSearchLength })
+        {
+            ModelState.AddModelError(
+                nameof(search),
+                "La búsqueda no debe superar 100 caracteres.");
+            return BadRequest(CreateValidationProblem());
+        }
+
         List<BuyerResponse> buyers = await buyerService.GetAllAsync(search, cancellationToken);
         return Ok(buyers);
     }
