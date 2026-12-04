@@ -128,6 +128,89 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(HttpStatusCode.NotFound, removedResponse.StatusCode);
     }
 
+    public static IEnumerable<object?[]> SearchCases()
+    {
+        yield return ["ada", "BUY-SEARCH-001"];
+        yield return ["LOVELACE", "BUY-SEARCH-001"];
+        yield return ["ada lovelace", "BUY-SEARCH-001"];
+        yield return ["buy-search-001", "BUY-SEARCH-001"];
+        yield return ["ADA.SEARCH@EXAMPLE.COM", "BUY-SEARCH-001"];
+        yield return ["555-0100", "BUY-SEARCH-001"];
+        yield return ["grace", "BUY-SEARCH-002"];
+        yield return ["zzz", null];
+        yield return ["%", null];
+    }
+
+    [Theory]
+    [MemberData(nameof(SearchCases))]
+    public async Task GetBuyers_FiltersBySearch_IgnoringCase_AcrossNameDocumentEmailAndPhone(
+        string search,
+        string? expectedDocumentNumber)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        _ = await CreateBuyerAsync(
+            client,
+            "Ada",
+            "Lovelace",
+            "BUY-SEARCH-001",
+            "ada.search@example.com",
+            "555-0100");
+        _ = await CreateBuyerAsync(
+            client,
+            "Grace",
+            "Hopper",
+            "BUY-SEARCH-002",
+            "grace.search@example.com",
+            "555-0200");
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri(
+                $"/api/buyers?search={Uri.EscapeDataString(search)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        if (expectedDocumentNumber is null)
+        {
+            Assert.Empty(buyers);
+        }
+        else
+        {
+            BuyerResponse buyer = Assert.Single(buyers);
+            Assert.Equal(expectedDocumentNumber, buyer.DocumentNumber);
+        }
+    }
+
+    private static async Task<BuyerResponse> CreateBuyerAsync(
+        HttpClient client,
+        string firstName,
+        string lastName,
+        string documentNumber,
+        string? email,
+        string? phone)
+    {
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/buyers",
+            new
+            {
+                FirstName = firstName,
+                LastName = lastName,
+                DocumentNumber = documentNumber,
+                Email = email,
+                Phone = phone,
+            });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        BuyerResponse? buyer = await response.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(buyer);
+        return buyer;
+    }
+
     private static async Task AuthenticateAsAdminAsync(HttpClient client)
     {
         HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
