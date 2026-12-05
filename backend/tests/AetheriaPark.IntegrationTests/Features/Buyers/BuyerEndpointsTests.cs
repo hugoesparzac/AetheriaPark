@@ -652,6 +652,164 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("BUY-DUP-001", listed.DocumentNumber);
     }
 
+    [Fact]
+    public async Task GetBuyers_TreatsWhitespaceSearchAsFullDirectory()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        _ = await CreateBuyerAsync(client, "Ada", "Lovelace", "BUY-WS-001", null, null);
+        _ = await CreateBuyerAsync(client, "Grace", "Hopper", "BUY-WS-002", null, null);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/buyers?search=%20%20%20", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        Assert.Equal(2, buyers.Length);
+    }
+
+    [Fact]
+    public async Task GetBuyers_OrdersByLastNameThenFirstName()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        _ = await CreateBuyerAsync(client, "Zoe", "Lovelace", "BUY-ORDER-001", null, null);
+        _ = await CreateBuyerAsync(client, "Grace", "Hopper", "BUY-ORDER-002", null, null);
+        _ = await CreateBuyerAsync(client, "Ada", "Lovelace", "BUY-ORDER-003", null, null);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        Assert.Equal(
+            ["BUY-ORDER-002", "BUY-ORDER-003", "BUY-ORDER-001"],
+            buyers.Select(buyer => buyer.DocumentNumber));
+    }
+
+    [Fact]
+    public async Task GetBuyers_FiltersAccentedNames_IgnoringCase()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        _ = await CreateBuyerAsync(client, "Ada", "Muñoz", "BUY-ACCENT-001", null, null);
+        _ = await CreateBuyerAsync(client, "Grace", "Hopper", "BUY-ACCENT-002", null, null);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/buyers?search=MU%C3%91OZ", UriKind.Relative));
+
+        // Assert
+        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        BuyerResponse buyer = Assert.Single(buyers);
+        Assert.Equal("BUY-ACCENT-001", buyer.DocumentNumber);
+    }
+
+    [Fact]
+    public async Task GetBuyers_RejectsSearchLongerThan100Characters()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        string search = new('a', 101);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/buyers?search={search}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.Contains(
+            "La búsqueda no debe superar 100 caracteres.",
+            problem.Errors["search"]);
+    }
+
+    [Fact]
+    public async Task BuyersEndpoints_RejectNullBody_WithSpanishValidationProblem()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        using StringContent nullContent = new("null", Encoding.UTF8, "application/json");
+
+        // Act
+        HttpResponseMessage postResponse = await client.PostAsync(
+            new Uri("/api/buyers", UriKind.Relative),
+            nullContent);
+        using StringContent putNullContent = new("null", Encoding.UTF8, "application/json");
+        HttpResponseMessage putResponse = await client.PutAsync(
+            new Uri($"/api/buyers/{Guid.CreateVersion7()}", UriKind.Relative),
+            putNullContent);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, postResponse.StatusCode);
+        ValidationProblemDetails? postProblem =
+            await postResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(postProblem);
+        Assert.Contains(
+            "El cuerpo de la solicitud es obligatorio.",
+            postProblem.Errors["request"]);
+
+        Assert.Equal(HttpStatusCode.BadRequest, putResponse.StatusCode);
+        ValidationProblemDetails? putProblem =
+            await putResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(putProblem);
+        Assert.Contains(
+            "El cuerpo de la solicitud es obligatorio.",
+            putProblem.Errors["request"]);
+    }
+
+    [Fact]
+    public async Task GetBuyers_CapsDirectoryAt500Results()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            for (int index = 0; index < 501; index++)
+            {
+                _ = db.Buyers.Add(new Buyer
+                {
+                    Id = Guid.CreateVersion7(),
+                    FirstName = $"Buyer{index:D3}",
+                    LastName = "Cap",
+                    DocumentNumber = $"BUY-CAP-{index:D3}",
+                });
+            }
+
+            _ = await db.SaveChangesAsync();
+        }
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+
+        // Assert
+        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(buyers);
+        Assert.Equal(500, buyers.Length);
+    }
+
     public static IEnumerable<object[]> InvalidBuyerValues()
     {
         yield return
@@ -764,6 +922,7 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         yield return ["grace", "BUY-SEARCH-002"];
         yield return ["zzz", null];
         yield return ["%", null];
+        yield return ["_", null];
     }
 
     [Theory]
@@ -929,12 +1088,4 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         string? Phone);
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
-
-    private sealed record BuyerResponse(
-        Guid Id,
-        string FirstName,
-        string LastName,
-        string DocumentNumber,
-        string? Email,
-        string? Phone);
 }

@@ -61,6 +61,35 @@ public sealed class BuyerPersistenceTests(PostgreSqlFixture fixture) : IAsyncLif
     }
 
     [Fact]
+    public async Task BuyerRepository_TranslatesDuplicateDocument_ToUniqueViolation()
+    {
+        // Arrange
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(CreateBuyer("BUY-REPO-DUP-001"));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        BuyerRepository repository = new(db);
+        await repository.AddAsync(
+            CreateBuyer("buy-repo-dup-001"),
+            CancellationToken.None);
+
+        // Act
+        Func<Task> act = () => repository.SaveChangesAsync(CancellationToken.None);
+
+        // Assert
+        BuyerDocumentUniqueViolationException exception =
+            await Assert.ThrowsAsync<BuyerDocumentUniqueViolationException>(act);
+        DbUpdateException updateException =
+            Assert.IsType<DbUpdateException>(exception.InnerException);
+        PostgresException postgresException =
+            Assert.IsType<PostgresException>(updateException.InnerException);
+        Assert.Equal("ux_buyers_document_active", postgresException.ConstraintName);
+    }
+
+    [Fact]
     public async Task BuyerRepository_TranslatesConcurrencyConflict_ToUpdateConflict()
     {
         // Arrange
