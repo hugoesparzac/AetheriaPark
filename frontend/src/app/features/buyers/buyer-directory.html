@@ -2,7 +2,7 @@
   <header class="directory-header">
     <div>
       <p class="eyebrow">Visitantes</p>
-      <h2>Compradores</h2>
+      <h2 #directoryTitle id="buyer-directory-title" tabindex="-1">Compradores</h2>
     </div>
   </header>
 
@@ -161,7 +161,7 @@
       id="buyer-search"
       type="search"
       [formControl]="searchControl"
-      maxlength="100"
+      maxlength="255"
       placeholder="Nombre, documento, correo o teléfono"
     />
     @if (searching()) {
@@ -171,6 +171,10 @@
 
   @if (listError()) {
     <p class="form-error" role="alert">{{ listError() }}</p>
+  }
+
+  @if (capReached()) {
+    <p class="hint" role="status">Mostrando hasta 500 compradores. Usa la búsqueda para refinar.</p>
   }
 
   <div

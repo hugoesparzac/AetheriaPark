@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -19,13 +19,16 @@ import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 export class BuyerDirectory {
   private readonly buyerService = inject(BuyerService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly directoryTitle = viewChild<ElementRef<HTMLElement>>('directoryTitle');
   private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
   private readonly firstNameInput = viewChild<ElementRef<HTMLInputElement>>('firstNameInput');
   private readonly formElement = viewChild<ElementRef<HTMLFormElement>>('buyerForm');
   private loadSequence = 0;
   private hasLoadedOnce = false;
+  private skipNextEmptySearch = false;
 
   protected readonly buyers = signal<Buyer[]>([]);
+  protected readonly capReached = computed(() => this.buyers().length >= 500);
   protected readonly searchTerm = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -55,10 +58,16 @@ export class BuyerDirectory {
         takeUntilDestroyed()
       )
       .subscribe((search) => {
+        if (search.length === 0 && this.skipNextEmptySearch) {
+          this.skipNextEmptySearch = false;
+          return;
+        }
+
+        this.skipNextEmptySearch = false;
         this.searchTerm.set(search);
         this.loadBuyers();
       });
-    this.loadBuyers();
+    this.loadBuyers(false);
   }
 
   protected emptyStateMessage(): string {
@@ -109,11 +118,11 @@ export class BuyerDirectory {
         if (this.editingId() === buyer.id) {
           this.cancelEdit();
         } else {
-          this.formTitle()?.nativeElement.focus();
+          this.directoryTitle()?.nativeElement.focus();
         }
 
+        this.buyers.update((buyers) => buyers.filter((candidate) => candidate.id !== buyer.id));
         this.successMessage.set('Comprador eliminado.');
-        this.loadBuyers();
       },
       error: (error: unknown) => {
         this.busy.set(false);
@@ -123,14 +132,20 @@ export class BuyerDirectory {
             this.clearEditState();
           }
 
-          this.loadBuyers();
+          this.loadBuyers(false);
         }
       },
     });
   }
 
   protected submit(): void {
-    if (this.busy() || this.form.invalid) {
+    if (this.busy()) {
+      return;
+    }
+
+    if (this.form.invalid) {
+      this.errorMessage.set(null);
+      this.successMessage.set(null);
       this.validationSummary.set(true);
       this.form.markAllAsTouched();
       this.focusFirstInvalidControl();
@@ -157,20 +172,18 @@ export class BuyerDirectory {
         ? this.buyerService.create(input)
         : this.buyerService.update(editingId, input);
     request.subscribe({
-      next: () => {
+      next: (savedBuyer) => {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
+        this.upsertBuyer(savedBuyer);
+        this.resetSearchForReveal();
         if (editingId === null) {
-          this.searchControl.setValue('', { emitEvent: false });
-          this.searchTerm.set('');
           this.successMessage.set('Comprador registrado.');
-          this.loadBuyers();
           this.firstNameInput()?.nativeElement.focus();
         } else {
           this.successMessage.set('Comprador actualizado.');
           this.formTitle()?.nativeElement.focus();
-          this.loadBuyers();
         }
       },
       error: (error: unknown) => {
@@ -179,7 +192,7 @@ export class BuyerDirectory {
         this.errorMessage.set(buyerErrorMessage(error));
         if (error instanceof HttpErrorResponse && error.status === 404) {
           this.clearEditState();
-          this.loadBuyers();
+          this.loadBuyers(false);
         }
       },
     });
@@ -216,12 +229,33 @@ export class BuyerDirectory {
     });
   }
 
-  private loadBuyers(): void {
+  private upsertBuyer(buyer: Buyer): void {
+    this.buyers.update((buyers) => {
+      const next = buyers.filter((candidate) => candidate.id !== buyer.id);
+      next.push(buyer);
+      next.sort(compareBuyers);
+      return next;
+    });
+  }
+
+  private resetSearchForReveal(): void {
+    this.loadSequence++;
+    this.searching.set(false);
+    if (this.searchTerm().length === 0 && this.searchControl.value.trim().length === 0) {
+      return;
+    }
+
+    this.skipNextEmptySearch = true;
+    this.searchControl.setValue('', { emitEvent: true });
+    this.searchTerm.set('');
+  }
+
+  private loadBuyers(showSearching = true): void {
     const sequence = ++this.loadSequence;
     const initialLoad = !this.hasLoadedOnce;
     if (initialLoad) {
       this.loading.set(true);
-    } else {
+    } else if (showSearching) {
       this.searching.set(true);
     }
 
@@ -248,6 +282,14 @@ export class BuyerDirectory {
       },
     });
   }
+}
+
+function compareBuyers(first: Buyer, second: Buyer): number {
+  return (
+    first.lastName.localeCompare(second.lastName, 'es') ||
+    first.firstName.localeCompare(second.firstName, 'es') ||
+    first.id.localeCompare(second.id)
+  );
 }
 
 function trimmedRequired(control: AbstractControl): ValidationErrors | null {
