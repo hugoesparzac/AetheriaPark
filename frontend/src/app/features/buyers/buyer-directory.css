@@ -157,8 +157,14 @@ table {
   border-collapse: collapse;
   background: #fff;
   border-radius: 0.75rem;
-  overflow: hidden;
+  overflow: clip;
   box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+.form-title:focus,
+.directory-header h2:focus {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
 }
 
 th,
