@@ -173,8 +173,8 @@
     <p class="form-error" role="alert">{{ listError() }}</p>
   }
 
-  @if (capReached()) {
-    <p class="hint" role="status">Mostrando hasta 500 compradores. Usa la búsqueda para refinar.</p>
+  @if (truncated()) {
+    <p class="hint" role="status">Resultado limitado a {{ maxDirectoryResults }} compradores.</p>
   }
 
   <div

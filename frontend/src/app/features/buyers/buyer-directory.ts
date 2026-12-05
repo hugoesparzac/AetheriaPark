@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -7,7 +7,6 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { debounceTime, distinctUntilChanged, map } from 'rxjs';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
 @Component({
@@ -23,12 +22,14 @@ export class BuyerDirectory {
   private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
   private readonly firstNameInput = viewChild<ElementRef<HTMLInputElement>>('firstNameInput');
   private readonly formElement = viewChild<ElementRef<HTMLFormElement>>('buyerForm');
+  private readonly destroyRef = inject(DestroyRef);
   private loadSequence = 0;
   private hasLoadedOnce = false;
-  private skipNextEmptySearch = false;
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
+  protected readonly maxDirectoryResults = 500;
   protected readonly buyers = signal<Buyer[]>([]);
-  protected readonly capReached = computed(() => this.buyers().length >= 500);
+  protected readonly truncated = signal(false);
   protected readonly searchTerm = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -50,23 +51,20 @@ export class BuyerDirectory {
   });
 
   constructor() {
-    this.searchControl.valueChanges
-      .pipe(
-        map((search) => search.trim()),
-        debounceTime(300),
-        distinctUntilChanged(),
-        takeUntilDestroyed()
-      )
-      .subscribe((search) => {
-        if (search.length === 0 && this.skipNextEmptySearch) {
-          this.skipNextEmptySearch = false;
-          return;
-        }
+    this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
+      const normalizedSearch = search.trim();
+      this.cancelPendingSearch();
+      if (normalizedSearch === this.searchTerm()) {
+        return;
+      }
 
-        this.skipNextEmptySearch = false;
-        this.searchTerm.set(search);
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = undefined;
+        this.searchTerm.set(normalizedSearch);
         this.loadBuyers();
-      });
+      }, 300);
+    });
+    this.destroyRef.onDestroy(() => this.cancelPendingSearch());
     this.loadBuyers(false);
   }
 
@@ -121,8 +119,8 @@ export class BuyerDirectory {
           this.directoryTitle()?.nativeElement.focus();
         }
 
-        this.buyers.update((buyers) => buyers.filter((candidate) => candidate.id !== buyer.id));
         this.successMessage.set('Comprador eliminado.');
+        this.loadBuyers(false);
       },
       error: (error: unknown) => {
         this.busy.set(false);
@@ -176,13 +174,16 @@ export class BuyerDirectory {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
-        this.upsertBuyer(savedBuyer);
-        this.resetSearchForReveal();
         if (editingId === null) {
+          this.cancelPendingSearch();
+          this.searchControl.setValue('', { emitEvent: false });
+          this.searchTerm.set('');
           this.successMessage.set('Comprador registrado.');
+          this.loadBuyers(false, savedBuyer);
           this.firstNameInput()?.nativeElement.focus();
         } else {
           this.successMessage.set('Comprador actualizado.');
+          this.loadBuyers(false);
           this.formTitle()?.nativeElement.focus();
         }
       },
@@ -229,28 +230,27 @@ export class BuyerDirectory {
     });
   }
 
-  private upsertBuyer(buyer: Buyer): void {
-    this.buyers.update((buyers) => {
-      const next = buyers.filter((candidate) => candidate.id !== buyer.id);
-      next.push(buyer);
-      next.sort(compareBuyers);
-      return next;
-    });
+  private cancelPendingSearch(): void {
+    if (this.searchTimer !== undefined) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = undefined;
+    }
   }
 
-  private resetSearchForReveal(): void {
-    this.loadSequence++;
-    this.searching.set(false);
-    if (this.searchTerm().length === 0 && this.searchControl.value.trim().length === 0) {
-      return;
+  private withRevealedBuyer(buyers: Buyer[], buyer: Buyer): Buyer[] {
+    const existingIndex = buyers.findIndex((candidate) => candidate.id === buyer.id);
+    if (existingIndex !== -1) {
+      return buyers.map((candidate, index) => (index === existingIndex ? buyer : candidate));
     }
 
-    this.skipNextEmptySearch = true;
-    this.searchControl.setValue('', { emitEvent: true });
-    this.searchTerm.set('');
+    if (buyers.length >= this.maxDirectoryResults) {
+      return [...buyers.slice(0, this.maxDirectoryResults - 1), buyer];
+    }
+
+    return [...buyers, buyer];
   }
 
-  private loadBuyers(showSearching = true): void {
+  private loadBuyers(showSearching = true, buyerToReveal: Buyer | null = null): void {
     const sequence = ++this.loadSequence;
     const initialLoad = !this.hasLoadedOnce;
     if (initialLoad) {
@@ -267,7 +267,11 @@ export class BuyerDirectory {
         }
 
         this.hasLoadedOnce = true;
-        this.buyers.set(buyers);
+        this.truncated.set(buyers.length >= this.maxDirectoryResults);
+        this.buyers.set(
+          buyerToReveal === null ? buyers : this.withRevealedBuyer(buyers, buyerToReveal)
+        );
+
         this.loading.set(false);
         this.searching.set(false);
       },
@@ -282,14 +286,6 @@ export class BuyerDirectory {
       },
     });
   }
-}
-
-function compareBuyers(first: Buyer, second: Buyer): number {
-  return (
-    first.lastName.localeCompare(second.lastName, 'es') ||
-    first.firstName.localeCompare(second.firstName, 'es') ||
-    first.id.localeCompare(second.id)
-  );
 }
 
 function trimmedRequired(control: AbstractControl): ValidationErrors | null {
