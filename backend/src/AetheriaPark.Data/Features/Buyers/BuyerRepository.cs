@@ -43,6 +43,7 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
         return query
             .OrderBy(buyer => buyer.LastName)
             .ThenBy(buyer => buyer.FirstName)
+            .ThenBy(buyer => buyer.Id)
             .Take(MaxDirectoryResults)
             .ToListAsync(cancellationToken);
     }

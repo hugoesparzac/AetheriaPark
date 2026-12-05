@@ -718,26 +718,30 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
-    public async Task GetBuyers_RejectsSearchLongerThan100Characters()
+    public async Task GetBuyers_RejectsSearchLongerThan255Characters()
     {
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
         await AuthenticateAsAdminAsync(client);
-        string search = new('a', 101);
+        string allowedSearch = new('a', 255);
+        string rejectedSearch = new('a', 256);
 
         // Act
-        HttpResponseMessage response = await client.GetAsync(
-            new Uri($"/api/buyers?search={search}", UriKind.Relative));
+        HttpResponseMessage allowedResponse = await client.GetAsync(
+            new Uri($"/api/buyers?search={allowedSearch}", UriKind.Relative));
+        HttpResponseMessage rejectedResponse = await client.GetAsync(
+            new Uri($"/api/buyers?search={rejectedSearch}", UriKind.Relative));
 
         // Assert
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedResponse.StatusCode);
         ValidationProblemDetails? problem =
-            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+            await rejectedResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
         Assert.NotNull(problem);
         Assert.Equal("Datos inválidos", problem.Title);
         Assert.Contains(
-            "La búsqueda no debe superar 100 caracteres.",
+            "La búsqueda no debe superar 255 caracteres.",
             problem.Errors["search"]);
     }
 

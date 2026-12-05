@@ -12,10 +12,11 @@ public sealed class BuyersController(
     BuyerService buyerService,
     BuyerRequestValidator buyerRequestValidator) : ControllerBase
 {
-    private const int MaxSearchLength = 100;
+    private const int MaxSearchLength = 255;
 
     [HttpGet]
     [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> GetBuyers(
@@ -26,7 +27,7 @@ public sealed class BuyersController(
         {
             ModelState.AddModelError(
                 nameof(search),
-                "La búsqueda no debe superar 100 caracteres.");
+                "La búsqueda no debe superar 255 caracteres.");
             return BadRequest(CreateValidationProblem());
         }
 
