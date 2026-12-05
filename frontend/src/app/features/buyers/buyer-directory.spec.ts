@@ -1,10 +1,12 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { BuyerDirectory } from './buyer-directory';
 
 describe('BuyerDirectory', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('buyerDirectory_RegistersBuyer_AndDisplaysDirectory', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -507,6 +509,225 @@ describe('BuyerDirectory', () => {
     expect(payload.phone).toBeNull();
     const status = fixture.nativeElement.querySelector('[role="status"]') as HTMLElement;
     expect(status.textContent).toContain('Comprador registrado.');
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_KeepsLatestSearchResult_WhenResponsesArriveOutOfOrder', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#buyer-search', 'a');
+    await waitForSearchDebounce();
+    const firstRequest = httpMock.expectOne('/api/buyers?search=a');
+    setInputValue(fixture.nativeElement, '#buyer-search', 'ab');
+    await waitForSearchDebounce();
+    const secondRequest = httpMock.expectOne('/api/buyers?search=ab');
+
+    // Act
+    secondRequest.flush([
+      {
+        id: 'buyer-2',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'BUY-002',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    firstRequest.flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const row = fixture.nativeElement.querySelector('[data-testid="buyer-row"]') as HTMLElement;
+    expect(row.textContent).toContain('Grace Hopper');
+    expect(row.textContent).not.toContain('Ada Lovelace');
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_CancelsEdit_WithoutSubmitting', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-buyer"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#buyer-first-name', 'Grace');
+
+    // Act
+    const cancelButton = fixture.nativeElement.querySelector(
+      'form button.secondary'
+    ) as HTMLButtonElement;
+    cancelButton.click();
+    fixture.detectChanges();
+
+    // Assert
+    const title = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    const firstNameInput = fixture.nativeElement.querySelector(
+      '#buyer-first-name'
+    ) as HTMLInputElement;
+    expect(title.textContent).toContain('Registrar comprador');
+    expect(firstNameInput.value).toBe('');
+    httpMock.expectNone({ method: 'PUT', url: '/api/buyers/buyer-1' });
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_SkipsDelete_WhenConfirmationIsCancelled', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-buyer"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(confirmSpy).toHaveBeenCalledWith('¿Eliminar al comprador "Ada Lovelace"?');
+    httpMock.expectNone({ method: 'DELETE', url: '/api/buyers/buyer-1' });
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+    expect(rows.length).toBe(1);
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_ShowsBackendValidationErrors', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidBuyerForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/buyers' }).flush(
+      {
+        title: 'Datos inválidos',
+        errors: { Email: ['El correo electrónico no es válido.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('El correo electrónico no es válido.');
+    httpMock.verify();
+  });
+
+  it('buyerDirectory_ReloadsAndClearsEdit_WhenUpdateReturns404', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    httpMock.expectOne('/api/buyers').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editButton = fixture.nativeElement.querySelector(
+      '[data-testid="edit-buyer"]'
+    ) as HTMLButtonElement;
+    editButton.click();
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'PUT', url: '/api/buyers/buyer-1' })
+      .flush({ detail: 'El comprador no existe.' }, { status: 404, statusText: 'Not Found' });
+    httpMock.expectOne('/api/buyers').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('El comprador no existe.');
+    const title = fixture.nativeElement.querySelector('.form-title') as HTMLElement;
+    expect(title.textContent).toContain('Registrar comprador');
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
+    expect(rows.length).toBe(0);
     httpMock.verify();
   });
 

@@ -5,6 +5,7 @@ import { afterEach, vi } from 'vitest';
 import { routes } from './app.routes';
 import { adminGuard } from './core/auth/admin.guard';
 import { AuthService } from './core/auth/auth.service';
+import { BuyerDirectory } from './features/buyers/buyer-directory';
 import { UserDirectory } from './features/users/user-directory';
 
 describe('portal routes', () => {
@@ -88,6 +89,8 @@ describe('portal routes', () => {
     const authService = TestBed.inject(AuthService);
     const router = TestBed.inject(Router);
     const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const buyersRoute = portalRoute?.children?.find((route) => route.path === 'buyers');
 
     // Act
     await router.navigateByUrl('/portal/buyers');
@@ -100,6 +103,8 @@ describe('portal routes', () => {
     const allowedPath = router.url;
 
     // Assert
+    expect(buyersRoute?.component).toBe(BuyerDirectory);
+    expect(buyersRoute?.canActivate).toContain(adminGuard);
     expect(guestPath).toBe('/login');
     expect(deniedPath).toBe('/portal/overview');
     expect(allowedPath).toBe('/portal/buyers');

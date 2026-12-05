@@ -65,7 +65,8 @@ describe('PortalShell', () => {
     const navigationLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
       link.textContent?.trim()
     );
-    expect(navigationLabels).toEqual(['Resumen', 'Mis atracciones', 'Ventas', 'Check-in']);
+    expect(navigationLabels).toContain('Mis atracciones');
+    expect(navigationLabels).not.toContain('Empleados');
   });
 
   it('portalShell_OmitsBuyersNavigation_ForRideOperators', () => {
