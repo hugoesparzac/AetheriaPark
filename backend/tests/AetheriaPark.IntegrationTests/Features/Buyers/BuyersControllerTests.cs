@@ -4,7 +4,7 @@ using AetheriaPark.Data.Features.Buyers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace AetheriaPark.UnitTests.Features.Buyers;
+namespace AetheriaPark.IntegrationTests.Features.Buyers;
 
 public sealed class BuyersControllerTests
 {

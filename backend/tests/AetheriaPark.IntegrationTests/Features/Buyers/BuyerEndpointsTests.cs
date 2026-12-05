@@ -795,7 +795,7 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
                 _ = db.Buyers.Add(new Buyer
                 {
                     Id = Guid.CreateVersion7(),
-                    FirstName = $"Buyer{index:D3}",
+                    FirstName = "Same",
                     LastName = "Cap",
                     DocumentNumber = $"BUY-CAP-{index:D3}",
                 });
@@ -805,13 +805,22 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         }
 
         // Act
-        HttpResponseMessage response = await client.GetAsync(
+        HttpResponseMessage firstResponse = await client.GetAsync(
+            new Uri("/api/buyers", UriKind.Relative));
+        HttpResponseMessage secondResponse = await client.GetAsync(
             new Uri("/api/buyers", UriKind.Relative));
 
         // Assert
-        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
-        Assert.NotNull(buyers);
-        Assert.Equal(500, buyers.Length);
+        BuyerResponse[]? firstPage =
+            await firstResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        BuyerResponse[]? secondPage =
+            await secondResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.NotNull(firstPage);
+        Assert.NotNull(secondPage);
+        Assert.Equal(500, firstPage.Length);
+        Assert.Equal(
+            firstPage.Select(buyer => buyer.DocumentNumber),
+            secondPage.Select(buyer => buyer.DocumentNumber));
     }
 
     public static IEnumerable<object[]> InvalidBuyerValues()

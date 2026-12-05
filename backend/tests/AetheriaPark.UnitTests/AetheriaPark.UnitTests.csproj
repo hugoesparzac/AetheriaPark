@@ -22,7 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\AetheriaPark.API\AetheriaPark.API.csproj" />
     <ProjectReference Include="..\..\src\AetheriaPark.Business\AetheriaPark.Business.csproj" />
     <ProjectReference Include="..\..\src\AetheriaPark.Data\AetheriaPark.Data.csproj" />
   </ItemGroup>
