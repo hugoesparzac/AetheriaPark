@@ -915,6 +915,8 @@ describe('BuyerDirectory', () => {
     httpMock.expectOne('/api/buyers?page=2&pageSize=10').flush(paged(firstPage, 2, 10, 25));
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Mostrando 11–20 de 25');
+    expect(fixture.nativeElement.textContent).toContain('Página 2 de 3');
 
     // Act: change page size
     const select = fixture.nativeElement.querySelector('.pagination select') as HTMLSelectElement;
@@ -926,9 +928,7 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
 
     // Assert
-    const text = fixture.nativeElement.textContent as string;
-    expect(text).toContain('Mostrando 1–25 de 25');
-    expect(text).toContain('Página 1 de 1');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
     expect(fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]').length).toBe(10);
     httpMock.verify();
   });
@@ -989,8 +989,9 @@ describe('BuyerDirectory', () => {
 
     // Assert
     const text = fixture.nativeElement.textContent as string;
-    expect(text).toContain('Mostrando 1–10 de 10');
-    expect(text).toContain('Página 1 de 1');
+    expect(text).toContain('Buyer0 Page');
+    expect(text).not.toContain('No hay compradores registrados.');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
     expect(confirmSpy).toHaveBeenCalled();
     httpMock.verify();
   });

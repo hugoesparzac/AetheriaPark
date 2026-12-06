@@ -84,6 +84,7 @@ describe('Pagination', () => {
     TestBed.configureTestingModule({ imports: [PaginationHost] });
     const fixture = TestBed.createComponent(PaginationHost);
     fixture.componentInstance.pageSize.set(30);
+    fixture.componentInstance.totalCount.set(60);
 
     // Act
     fixture.detectChanges();
@@ -97,7 +98,7 @@ describe('Pagination', () => {
     expect(selectedOption?.value).toBe('30');
   });
 
-  it('pagination_rendersEmptyRangeWithoutNavigation', () => {
+  it('pagination_hidesWhenThereAreNoPages', () => {
     // Arrange
     TestBed.configureTestingModule({ imports: [PaginationHost] });
     const fixture = TestBed.createComponent(PaginationHost);
@@ -106,11 +107,23 @@ describe('Pagination', () => {
     // Act
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    const buttons = Array.from(element.querySelectorAll('button'));
 
     // Assert
-    expect(element.textContent).toContain('Mostrando 0–0 de 0');
-    expect(element.textContent).toContain('Página 1 de 1');
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(element.querySelector('nav')).toBeNull();
+    expect(element.textContent).not.toContain('Mostrando');
+  });
+
+  it('pagination_hidesWhenEverythingFitsOnOnePage', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.totalCount.set(10);
+
+    // Act
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    // Assert
+    expect(element.querySelector('nav')).toBeNull();
   });
 });
