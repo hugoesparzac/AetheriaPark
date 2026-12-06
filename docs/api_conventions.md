@@ -52,6 +52,7 @@ Directory endpoints return a paged envelope instead of a bare array:
 
 - Only the login endpoint is rate limited today: fixed window of **5 requests per minute per client IP**, no queue.
 - Behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so the limiter sees the real client IP.
+- When the client IP is unavailable (for example, a Unix-socket deployment), the limiter partitions by connection identifier. This avoids one shared bucket locking every client out, but a client that reconnects receives a fresh window.
 - Rejections return `429 problem+json`, a `Retry-After` header derived from `MetadataName.RetryAfter`, and a warning log entry.
 - A global API limiter is intentionally omitted for this internal portal. Revisit only as an explicit decision with tuning for integration tests.
 
