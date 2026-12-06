@@ -12,11 +12,15 @@
           }
         </select>
       </label>
-      <button type="button" [disabled]="disabled() || !canGoPrevious()" (click)="previous()">
+      <button
+        type="button"
+        [attr.aria-disabled]="disabled() || !canGoPrevious()"
+        (click)="previous()"
+      >
         Anterior
       </button>
       <span class="pagination-page">Página {{ page() }} de {{ totalPages() }}</span>
-      <button type="button" [disabled]="disabled() || !canGoNext()" (click)="next()">
+      <button type="button" [attr.aria-disabled]="disabled() || !canGoNext()" (click)="next()">
         Siguiente
       </button>
     </div>

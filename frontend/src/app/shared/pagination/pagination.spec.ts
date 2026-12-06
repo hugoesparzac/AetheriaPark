@@ -32,12 +32,14 @@ describe('Pagination', () => {
     const buttons = Array.from(element.querySelectorAll('button'));
     const previous = buttons[0];
     const next = buttons[1];
+    const ariaDisabled = (button: HTMLButtonElement) =>
+      button.getAttribute('aria-disabled') === 'true';
 
     // Assert first page
     expect(element.textContent).toContain('Mostrando 1–10 de 25');
     expect(element.textContent).toContain('Página 1 de 3');
-    expect(previous.disabled).toBe(true);
-    expect(next.disabled).toBe(false);
+    expect(ariaDisabled(previous)).toBe(true);
+    expect(ariaDisabled(next)).toBe(false);
 
     // Act next page
     next.click();
@@ -47,8 +49,8 @@ describe('Pagination', () => {
     expect(host.page()).toBe(2);
     expect(element.textContent).toContain('Mostrando 11–20 de 25');
     expect(element.textContent).toContain('Página 2 de 3');
-    expect(previous.disabled).toBe(false);
-    expect(next.disabled).toBe(false);
+    expect(ariaDisabled(previous)).toBe(false);
+    expect(ariaDisabled(next)).toBe(false);
 
     // Act last page
     next.click();
@@ -57,7 +59,25 @@ describe('Pagination', () => {
     // Assert last page
     expect(host.page()).toBe(3);
     expect(element.textContent).toContain('Mostrando 21–25 de 25');
-    expect(next.disabled).toBe(true);
+    expect(ariaDisabled(next)).toBe(true);
+  });
+
+  it('pagination_keepsFocusWhenReachingLastPage', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.totalCount.set(20);
+    fixture.detectChanges();
+    const button = (fixture.nativeElement as HTMLElement).querySelectorAll('button')[1];
+    button.focus();
+
+    // Act
+    button.click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('pagination_emitsSelectedPageSize', () => {
