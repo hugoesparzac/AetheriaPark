@@ -276,7 +276,6 @@ try
         _ = app.MapScalarApiReference();
     }
 
-    _ = app.UseExceptionHandler();
     _ = app.UseSerilogRequestLogging(options =>
     {
         options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
@@ -294,6 +293,7 @@ try
             }
         };
     });
+    _ = app.UseExceptionHandler();
     _ = app.UseForwardedHeaders();
     _ = app.UseCors(FrontendCorsPolicy);
     _ = app.UseRateLimiter();

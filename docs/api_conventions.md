@@ -44,7 +44,7 @@ Directory endpoints return a paged envelope instead of a bare array:
   - Console for every environment.
   - Daily rolling file `logs/aetheriapark-.log`, retaining 14 files, outside the `Testing` environment.
   - Tests run with console logging only and must not create log files.
-- `UseSerilogRequestLogging` runs after `UseExceptionHandler` and enriches request completion events with `UserId` and `Role` when a token is present.
+- `UseSerilogRequestLogging` wraps `UseExceptionHandler` so domain exceptions handled by the API keep their real status code in request logs. It enriches request completion events with `UserId` and `Role` when a token is present.
 - Warning-level events: mapped 4xx domain responses, rejected logins, invalidated sessions, and rate-limit rejections. Unhandled exceptions keep the built-in error path.
 - Never log passwords, tokens, or full request bodies. Prefer structured message templates (`{Property}`) over string interpolation.
 
