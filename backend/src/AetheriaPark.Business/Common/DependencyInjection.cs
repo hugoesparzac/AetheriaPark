@@ -1,4 +1,5 @@
 using AetheriaPark.Business.Features.Auth;
+using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Users;
@@ -25,6 +26,8 @@ public static class BusinessServiceCollectionExtensions
         _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         _ = services.AddScoped<AuthenticationService>();
         _ = services.AddScoped<BootstrapAdminSeeder>();
+        _ = services.AddScoped<BuyerRequestValidator>();
+        _ = services.AddScoped<BuyerService>();
         _ = services.AddScoped<EmployeeRequestValidator>();
         _ = services.AddScoped<EmployeeService>();
         _ = services.AddScoped<RideRequestValidator>();

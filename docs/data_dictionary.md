@@ -107,14 +107,14 @@ Stores authentication credentials managed by `Admin` staff. Each account belongs
 
 ## 6. `buyers`
 
-Stores park visitors registered by `Admin` staff or `RideOperator` staff (quick registration) before purchasing ride tickets.
+Stores park visitors registered by `Admin` staff through the buyers directory or quick-registered by `RideOperator` staff within the ticket-sale flow before purchasing ride tickets.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
 |`id`|`uuid`|No|`PK`|Unique buyer identifier.|
 |`first_name`|`varchar(100)`|No|—|Buyer's given name(s).|
 |`last_name`|`varchar(100)`|No|—|Buyer's family name(s).|
-|`document_number`|`varchar(30)`|No|`UNIQUE` (where `deleted_at IS NULL`)|Government ID or park visitor ID number.|
+|`document_number`|`varchar(30)`|No|`UNIQUE (LOWER(document_number))` (where `deleted_at IS NULL`)|Government ID or park visitor ID number; stored trimmed and unique ignoring case among active buyers.|
 |`email`|`varchar(255)`|Yes|—|Optional email address.|
 |`phone`|`varchar(30)`|Yes|—|Optional phone number.|
 |_(audit columns)_|—|—|See Global Audit Columns|`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`.|
@@ -169,7 +169,7 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 |`employee_rides`|`ix_employee_rides_ride_id`|`(ride_id)`|Optimizes lookup of operators assigned to a ride.|
 |`users`|`ux_users_employee_id_active`|`(employee_id)` WHERE `deleted_at IS NULL`|Enforces 1-to-1 active user per employee.|
 |`users`|`ux_users_username_active`|`(LOWER(username))` WHERE `deleted_at IS NULL`|Prevents duplicate active usernames ignoring case and supports case-insensitive login lookup.|
-|`buyers`|`ux_buyers_document_active`|`(document_number)` WHERE `deleted_at IS NULL`|Prevents duplicate buyer registrations.|
+|`buyers`|`ux_buyers_document_active`|`(LOWER(document_number))` WHERE `deleted_at IS NULL`|Prevents duplicate active buyer document numbers ignoring case.|
 |`sales`|`ix_sales_sale_date`|`(sale_date)`|Optimizes daily/monthly ticket volume and revenue reports by purchase date.|
 |`sales`|`ix_sales_buyer_sale_date`|`(buyer_id, sale_date)`|Optimizes top buyer per month/year report.|
 |`sales`|`ix_sales_employee_id`|`(employee_id)`|Optimizes sales lookup by operator.|

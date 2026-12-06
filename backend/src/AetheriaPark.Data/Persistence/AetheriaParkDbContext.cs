@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
@@ -8,6 +9,8 @@ namespace AetheriaPark.Data.Persistence;
 public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext> options)
     : DbContext(options)
 {
+    public DbSet<Buyer> Buyers => Set<Buyer>();
+
     public DbSet<Employee> Employees => Set<Employee>();
 
     public DbSet<EmployeeRide> EmployeeRides => Set<EmployeeRide>();

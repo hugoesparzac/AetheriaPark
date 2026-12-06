@@ -127,10 +127,10 @@ Table buyers {
   deleted_at timestamptz
 
   indexes {
-    (document_number) [unique, name: 'ux_buyers_document_active', note: 'Partial unique index: WHERE deleted_at IS NULL']
+    (document_number) [unique, name: 'ux_buyers_document_active', note: 'Expression unique index on LOWER(document_number), partial: WHERE deleted_at IS NULL']
   }
 
-  Note: 'Park visitors registered by Admins or RideOperators (quick registration) to purchase tickets.'
+  Note: 'Park visitors registered by Admins in the buyers directory or quick-registered by RideOperators within the ticket-sale flow.'
 }
 
 Table sales {
