@@ -276,6 +276,7 @@ try
         _ = app.MapScalarApiReference();
     }
 
+    // Request logging must wrap the exception handler so handled domain errors keep their real status.
     _ = app.UseSerilogRequestLogging(options =>
     {
         options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
