@@ -16,3 +16,27 @@ Authorization: Bearer {{token}}
 Accept: application/json
 
 ###
+
+GET {{AetheriaPark.API_HostAddress}}/api/rides?page=1&pageSize=10
+Authorization: Bearer {{token}}
+Accept: application/json
+
+###
+
+GET {{AetheriaPark.API_HostAddress}}/api/rides/options
+Authorization: Bearer {{token}}
+Accept: application/json
+
+###
+
+GET {{AetheriaPark.API_HostAddress}}/api/employees?page=1&pageSize=30
+Authorization: Bearer {{token}}
+Accept: application/json
+
+###
+
+GET {{AetheriaPark.API_HostAddress}}/api/users/available-employees
+Authorization: Bearer {{token}}
+Accept: application/json
+
+###

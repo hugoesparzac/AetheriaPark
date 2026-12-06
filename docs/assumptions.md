@@ -1,6 +1,6 @@
 # System Assumptions — AetheriaPark
 
-This document records the functional, security, data modeling, and reporting assumptions agreed upon for **AetheriaPark** to keep the domain design consistent and unambiguous.
+This document records the functional, security, data modeling, and reporting assumptions agreed upon for **AetheriaPark** to keep the domain design consistent and unambiguous. HTTP-level contracts (error mapping, pagination, logging, and rate limiting) live in [`api_conventions.md`](api_conventions.md).
 
 ---
 

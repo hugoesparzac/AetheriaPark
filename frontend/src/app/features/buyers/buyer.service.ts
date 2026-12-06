@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../shared/pagination/paged-result';
 
 export interface Buyer {
   id: string;
@@ -23,10 +24,13 @@ export interface BuyerInput {
 export class BuyerService {
   private readonly http = inject(HttpClient);
 
-  list(search?: string): Observable<Buyer[]> {
+  list(search: string | undefined, page: number, pageSize: number): Observable<PagedResult<Buyer>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
     const normalizedSearch = search?.trim();
-    const params = normalizedSearch ? new HttpParams().set('search', normalizedSearch) : undefined;
-    return this.http.get<Buyer[]>('/api/buyers', { params });
+    if (normalizedSearch) {
+      params = params.set('search', normalizedSearch);
+    }
+    return this.http.get<PagedResult<Buyer>>('/api/buyers', { params });
   }
 
   create(input: BuyerInput): Observable<Buyer> {

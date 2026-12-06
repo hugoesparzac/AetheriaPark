@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../shared/pagination/paged-result';
 
 export interface EmployeeRide {
   rideId: string;
@@ -32,8 +33,9 @@ export interface EmployeeInput {
 export class EmployeeService {
   private readonly http = inject(HttpClient);
 
-  list(): Observable<Employee[]> {
-    return this.http.get<Employee[]>('/api/employees');
+  list(page: number, pageSize: number): Observable<PagedResult<Employee>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<Employee>>('/api/employees', { params });
   }
 
   create(input: EmployeeInput): Observable<Employee> {

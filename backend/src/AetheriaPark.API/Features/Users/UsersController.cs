@@ -1,5 +1,7 @@
+using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Users;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,15 +14,37 @@ public sealed class UsersController(
     UserService userService,
     UserCreateRequestValidator userCreateRequestValidator,
     UserUpdateRequestValidator userUpdateRequestValidator,
-    UserStatusRequestValidator userStatusRequestValidator) : ControllerBase
+    UserStatusRequestValidator userStatusRequestValidator) : AetheriaParkControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<UserResponse[]>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<UserResponse>>> GetUsers(
+    [ProducesResponseType<PagedResult<UserResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResult<UserResponse>>> GetUsers(
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        PagedResult<UserResponse> users = await userService.GetPageAsync(
+            page,
+            pageSize,
+            cancellationToken);
+        return Ok(users);
+    }
+
+    [HttpGet("available-employees")]
+    [ProducesResponseType<EmployeeOptionResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<EmployeeOptionResponse>>> GetAvailableEmployees(
         CancellationToken cancellationToken)
     {
-        List<UserResponse> users = await userService.GetAllAsync(cancellationToken);
-        return Ok(users);
+        List<EmployeeOptionResponse> employees =
+            await userService.GetAvailableEmployeesAsync(cancellationToken);
+        return Ok(employees);
     }
 
     [HttpPost]
@@ -31,68 +55,17 @@ public sealed class UsersController(
         [FromBody] UserCreateRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(userCreateRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await userCreateRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            UserResponse response = await userService.CreateAsync(request, cancellationToken);
-            return Created(
-                new Uri($"/api/users/{response.Id}", UriKind.Relative),
-                response);
-        }
-        catch (UserEmployeeNotFoundException exception)
-        {
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Empleado inválido",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest,
-            });
-        }
-        catch (UserEmployeeAccountConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Cuenta duplicada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserUsernameConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Usuario duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserStatusRequiredException exception)
-        {
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Estado inválido",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest,
-            });
-        }
+        UserResponse response = await userService.CreateAsync(request!, cancellationToken);
+        return Created(
+            new Uri($"/api/users/{response.Id}", UriKind.Relative),
+            response);
     }
 
     [HttpPut("{id:guid}")]
@@ -105,85 +78,25 @@ public sealed class UsersController(
         [FromBody] UserUpdateRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(userUpdateRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await userUpdateRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        Guid? actorUserId = GetActorUserId();
+        Guid? actorUserId = ActorUserId;
         if (actorUserId is null)
         {
             return CreateUnauthorizedProblem();
         }
 
-        try
-        {
-            UserResponse response = await userService.UpdateAsync(
-                id,
-                actorUserId.Value,
-                request,
-                cancellationToken);
-            return Ok(response);
-        }
-        catch (UserNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Cuenta no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
-        catch (UserUsernameConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Usuario duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserSelfDeactivationException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Operación no permitida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserStatusRequiredException exception)
-        {
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Estado inválido",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest,
-            });
-        }
+        UserResponse response = await userService.UpdateAsync(
+            id,
+            actorUserId.Value,
+            request!,
+            cancellationToken);
+        return Ok(response);
     }
 
     [HttpPatch("{id:guid}/status")]
@@ -196,67 +109,25 @@ public sealed class UsersController(
         [FromBody] UserStatusRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(userStatusRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await userStatusRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        Guid? actorUserId = GetActorUserId();
+        Guid? actorUserId = ActorUserId;
         if (actorUserId is null)
         {
             return CreateUnauthorizedProblem();
         }
 
-        try
-        {
-            UserResponse response = await userService.UpdateStatusAsync(
-                id,
-                actorUserId.Value,
-                request.IsActive!.Value,
-                cancellationToken);
-            return Ok(response);
-        }
-        catch (UserNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Cuenta no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
-        catch (UserSelfDeactivationException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Operación no permitida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        UserResponse response = await userService.UpdateStatusAsync(
+            id,
+            actorUserId.Value,
+            request!.IsActive!.Value,
+            cancellationToken);
+        return Ok(response);
     }
 
     [HttpDelete("{id:guid}")]
@@ -267,53 +138,18 @@ public sealed class UsersController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        Guid? actorUserId = GetActorUserId();
+        Guid? actorUserId = ActorUserId;
         if (actorUserId is null)
         {
             return CreateUnauthorizedProblem();
         }
 
-        try
-        {
-            await userService.DeleteAsync(
-                id,
-                actorUserId.Value,
-                cancellationToken);
-            return NoContent();
-        }
-        catch (UserNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Cuenta no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
-        catch (UserSelfRemovalException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Operación no permitida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (UserConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        await userService.DeleteAsync(
+            id,
+            actorUserId.Value,
+            cancellationToken);
+        return NoContent();
     }
-
-    private Guid? GetActorUserId() =>
-        Guid.TryParse(User.FindFirst("userId")?.Value, out Guid userId)
-            ? userId
-            : null;
 
     private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
         Unauthorized(new ProblemDetails
@@ -322,12 +158,4 @@ public sealed class UsersController(
             Detail = "La sesión no identifica una cuenta de acceso.",
             Status = StatusCodes.Status401Unauthorized,
         });
-
-    private ValidationProblemDetails CreateValidationProblem() =>
-        new(ModelState)
-        {
-            Title = "Datos inválidos",
-            Detail = "Revisa los campos del formulario.",
-            Status = StatusCodes.Status400BadRequest,
-        };
 }

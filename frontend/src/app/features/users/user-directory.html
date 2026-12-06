@@ -46,13 +46,13 @@
             "
           >
             <option value="">Selecciona un empleado</option>
-            @for (employee of eligibleEmployees(); track employee.id) {
+            @for (employee of employees(); track employee.id) {
               <option [value]="employee.id">
-                {{ employee.firstName }} {{ employee.lastName }}
+                {{ employee.name }}
               </option>
             }
           </select>
-          @if (eligibleEmployees().length === 0) {
+          @if (employees().length === 0) {
             <p class="hint">Todos los empleados ya tienen una cuenta de acceso.</p>
           }
           @if (form.controls.employeeId.touched && form.controls.employeeId.invalid) {
@@ -231,4 +231,13 @@
       </tbody>
     </table>
   </div>
+
+  <app-pagination
+    [page]="page()"
+    [pageSize]="pageSize()"
+    [totalCount]="totalCount()"
+    [disabled]="loading() || refreshing()"
+    (pageChange)="changePage($event)"
+    (pageSizeChange)="changePageSize($event)"
+  />
 </section>

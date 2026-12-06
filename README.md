@@ -57,7 +57,7 @@ The system is strictly for internal park staff (no public self-registration; acc
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | .NET 10 (LTS), ASP.NET Core Web API (Controllers), Entity Framework Core, PostgreSQL, FluentValidation, OpenAPI & Scalar, xUnit |
+| **Backend** | .NET 10 (LTS), ASP.NET Core Web API (Controllers), Entity Framework Core, PostgreSQL, FluentValidation, OpenAPI & Scalar, Serilog, xUnit |
 | **Frontend** | Angular, TypeScript, Signals, Reactive Forms, Vitest, ESLint, Prettier |
 | **DevOps & Quality** | Docker Compose, Husky.Net, EditorConfig, GitHub Actions (path-filtered CI, PR checks, Gitleaks), Dependabot |
 
@@ -92,6 +92,7 @@ AetheriaPark/
 │       └── AetheriaPark.IntegrationTests/
 ├── docs/
 │   ├── assumptions.md               # Domain, security, auditing, and reporting assumptions
+│   ├── api_conventions.md           # Error, pagination, logging, rate-limit, and mapping conventions
 │   ├── data_dictionary.md           # PostgreSQL tables, columns, constraints, and indexes
 │   ├── relational_model.dbml        # DBML schema (compatible with dbdiagram.io)
 │   └── uml_class_diagram.md         # Mermaid UML domain class diagram
@@ -113,6 +114,17 @@ AetheriaPark/
 ├── LICENSE
 └── README.md
 ```
+
+---
+
+## API & Cross-Cutting Conventions
+
+- **Errors:** domain exceptions are mapped centrally to `ProblemDetails` by `DomainExceptionHandler`; controllers do not catch them. Unknown failures return a generic `500` without stack traces.
+- **Pagination:** directory endpoints return `{ items, page, pageSize, totalCount, totalPages }` with `pageSize` limited to `10`, `30`, or `100`. Unpaged `options` endpoints feed selection controls.
+- **Logging:** Serilog writes to the console and daily rolling files under `backend/src/AetheriaPark.API/logs/`, enriched request events include the authenticated user, and tests log to the console only.
+- **Rate limiting:** only `/api/auth/login` is limited (5 requests per minute per client IP) with `429` + `Retry-After` responses.
+
+See [API & Cross-Cutting Conventions](docs/api_conventions.md) for the full contracts.
 
 ---
 
@@ -165,6 +177,8 @@ dotnet user-secrets set "BootstrapAdmin:Password" "change_me_admin_password" --p
 Use the same PostgreSQL values as `.env`. Never commit real secrets. On startup the API applies EF Core migrations and idempotently seeds the bootstrap Admin account.
 If the API sits behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so rate limiting and audit see the real client IP.
 
+Structured logging uses Serilog: console output plus daily rolling files under `backend/src/AetheriaPark.API/logs/` (14 files retained). The `Testing` environment logs to the console only.
+
 ```bash
 dotnet restore backend/AetheriaPark.slnx
 dotnet build backend/AetheriaPark.slnx
@@ -191,11 +205,12 @@ npm test -- --watch=false
 
 ## Documentation
 
-### Design & Data Model (`docs/`)
+### Project Documentation (`docs/`)
 
 | Document | Description |
 | :--- | :--- |
 | [System Assumptions](docs/assumptions.md) | Domain scope, role rules, auditing, soft deletes, concurrency, and reporting semantics. |
+| [API & Cross-Cutting Conventions](docs/api_conventions.md) | Error mapping, paginated envelopes, Serilog logging, rate limiting, and DTO mapping rules. |
 | [UML Class Diagram](docs/uml_class_diagram.md) | Mermaid class diagram of domain entities, `AuditableEntity`, and cardinalities. |
 | [Relational Model (DBML)](docs/relational_model.dbml) | PostgreSQL schema definition ready to render on [dbdiagram.io](https://dbdiagram.io/). |
 | [Data Dictionary](docs/data_dictionary.md) | Detailed breakdown of tables, columns, check constraints, and indexes. |

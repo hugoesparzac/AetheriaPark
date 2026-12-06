@@ -7,22 +7,24 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
-import { Ride, RideService } from '../rides/ride.service';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
+import { Pagination } from '../../shared/pagination/pagination';
+import { RideOption, RideService } from '../rides/ride.service';
 import { Employee, EmployeeInput, EmployeeService } from './employee.service';
 
 @Component({
   selector: 'app-employee-directory',
-  imports: [ReactiveFormsModule],
+  imports: [Pagination, ReactiveFormsModule],
   templateUrl: './employee-directory.html',
   styleUrl: './employee-directory.css',
 })
-export class EmployeeDirectory {
+export class EmployeeDirectory extends PagedDirectory {
   private readonly employeeService = inject(EmployeeService);
   private readonly rideService = inject(RideService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
 
   protected readonly employees = signal<Employee[]>([]);
-  protected readonly rides = signal<Ride[]>([]);
+  protected readonly rides = signal<RideOption[]>([]);
   protected readonly selectedRideIds = signal<string[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -31,6 +33,9 @@ export class EmployeeDirectory {
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly successMessage = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
+  protected readonly ridesError = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
     lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -41,6 +46,7 @@ export class EmployeeDirectory {
   });
 
   constructor() {
+    super();
     this.form.controls.role.valueChanges.pipe(takeUntilDestroyed()).subscribe((role) => {
       if (role === 'Admin') {
         this.selectedRideIds.set([]);
@@ -81,6 +87,7 @@ export class EmployeeDirectory {
     this.editingId.set(employee.id);
     this.editingName.set(`${employee.firstName} ${employee.lastName}`);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.form.setValue({
       firstName: employee.firstName,
       lastName: employee.lastName,
@@ -94,6 +101,7 @@ export class EmployeeDirectory {
 
   protected cancelEdit(): void {
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.clearEditState();
   }
 
@@ -114,6 +122,7 @@ export class EmployeeDirectory {
 
     this.busy.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.employeeService.remove(employee.id).subscribe({
       next: () => {
         this.busy.set(false);
@@ -157,6 +166,7 @@ export class EmployeeDirectory {
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     const editingId = this.editingId();
     const request =
       editingId === null
@@ -167,6 +177,13 @@ export class EmployeeDirectory {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
+        if (editingId === null) {
+          this.page.set(1);
+          this.successMessage.set('Empleado registrado.');
+        } else {
+          this.successMessage.set('Empleado actualizado.');
+        }
+
         this.loadEmployees();
       },
       error: (error: unknown) => {
@@ -193,30 +210,56 @@ export class EmployeeDirectory {
     this.selectedRideIds.set([]);
   }
 
+  protected changePage(page: number): void {
+    this.goToPage(page, () => this.loadEmployees());
+  }
+
+  protected changePageSize(pageSize: number): void {
+    this.setPageSize(pageSize, () => this.loadEmployees());
+  }
+
   private loadEmployees(): void {
+    const sequence = this.beginLoad();
     this.employeesLoading.set(true);
-    this.employeeService.list().subscribe({
-      next: (employees) => {
-        this.employees.set(employees);
+    this.listError.set(null);
+    this.employeeService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        if (this.reconcilePage(result.totalCount)) {
+          this.loadEmployees();
+          return;
+        }
+
+        this.employees.set(result.items);
         this.employeesLoading.set(false);
+        this.listError.set(null);
       },
       error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
         this.employeesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar los empleados. Intenta nuevamente.');
+        this.listError.set('No se pudieron cargar los empleados. Intenta nuevamente.');
       },
     });
   }
 
   private loadRides(): void {
     this.ridesLoading.set(true);
-    this.rideService.list().subscribe({
+    this.ridesError.set(null);
+    this.rideService.options().subscribe({
       next: (rides) => {
         this.rides.set(rides);
         this.ridesLoading.set(false);
+        this.ridesError.set(null);
       },
       error: () => {
         this.ridesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+        this.ridesError.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
       },
     });
   }

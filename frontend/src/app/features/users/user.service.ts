@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../shared/pagination/paged-result';
 
 export type UserRole = 'Admin' | 'RideOperator';
 
@@ -12,6 +13,12 @@ export interface User {
   username: string;
   isActive: boolean;
   lastLoginAt: string | null;
+}
+
+export interface EmployeeOption {
+  id: string;
+  name: string;
+  role: UserRole;
 }
 
 export interface UserCreateInput {
@@ -31,8 +38,13 @@ export interface UserUpdateInput {
 export class UserService {
   private readonly http = inject(HttpClient);
 
-  list(): Observable<User[]> {
-    return this.http.get<User[]>('/api/users');
+  list(page: number, pageSize: number): Observable<PagedResult<User>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<User>>('/api/users', { params });
+  }
+
+  availableEmployees(): Observable<EmployeeOption[]> {
+    return this.http.get<EmployeeOption[]>('/api/users/available-employees');
   }
 
   create(input: UserCreateInput): Observable<User> {

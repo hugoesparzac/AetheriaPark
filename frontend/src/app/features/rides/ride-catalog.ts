@@ -9,15 +9,17 @@ import {
   Validators,
 } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
+import { Pagination } from '../../shared/pagination/pagination';
 import { Ride, RideInput, RideSchedule, RideScheduleInput, RideService } from './ride.service';
 
 @Component({
   selector: 'app-ride-catalog',
-  imports: [DecimalPipe, ReactiveFormsModule],
+  imports: [DecimalPipe, Pagination, ReactiveFormsModule],
   templateUrl: './ride-catalog.html',
   styleUrl: './ride-catalog.css',
 })
-export class RideCatalog {
+export class RideCatalog extends PagedDirectory {
   private readonly rideService = inject(RideService);
   private readonly authService = inject(AuthService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
@@ -27,10 +29,13 @@ export class RideCatalog {
     () => this.authService.session()?.role === 'RideOperator'
   );
   protected readonly rides = signal<Ride[]>([]);
+  protected readonly ridesLoading = signal(true);
   protected readonly schedules = signal<RideSchedule[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingScheduleId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly successMessage = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
   protected readonly scheduleError = signal<string | null>(null);
   protected readonly editingRide = computed(
     () => this.rides().find((ride) => ride.id === this.editingId()) ?? null
@@ -65,12 +70,14 @@ export class RideCatalog {
   );
 
   constructor() {
+    super();
     this.loadRides();
   }
 
   protected editRide(ride: Ride): void {
     this.editingId.set(ride.id);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.scheduleError.set(null);
     this.resetScheduleForm();
     this.loadSchedules(ride.id);
@@ -87,6 +94,7 @@ export class RideCatalog {
     this.schedulesRequestId++;
     this.schedules.set([]);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.scheduleError.set(null);
     this.resetForm();
     this.resetScheduleForm();
@@ -98,6 +106,7 @@ export class RideCatalog {
     }
 
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.rideService.remove(ride.id).subscribe({
       next: () => {
         if (this.editingId() === ride.id) {
@@ -126,6 +135,7 @@ export class RideCatalog {
     const editingId = this.editingId();
 
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     const request =
       editingId === null
         ? this.rideService.create(input)
@@ -134,6 +144,13 @@ export class RideCatalog {
       next: () => {
         this.editingId.set(null);
         this.resetForm();
+        if (editingId === null) {
+          this.page.set(1);
+          this.successMessage.set('Atracción registrada.');
+        } else {
+          this.successMessage.set('Atracción actualizada.');
+        }
+
         this.loadRides();
       },
       error: (error: unknown) => this.errorMessage.set(rideErrorMessage(error)),
@@ -261,11 +278,41 @@ export class RideCatalog {
     this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
   }
 
+  protected changePage(page: number): void {
+    this.goToPage(page, () => this.loadRides());
+  }
+
+  protected changePageSize(pageSize: number): void {
+    this.setPageSize(pageSize, () => this.loadRides());
+  }
+
   private loadRides(): void {
-    this.rideService.list().subscribe({
-      next: (rides) => this.rides.set(rides),
-      error: () =>
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
+    const sequence = this.beginLoad();
+    this.ridesLoading.set(true);
+    this.listError.set(null);
+    this.rideService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        if (this.reconcilePage(result.totalCount)) {
+          this.loadRides();
+          return;
+        }
+
+        this.rides.set(result.items);
+        this.ridesLoading.set(false);
+        this.listError.set(null);
+      },
+      error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        this.ridesLoading.set(false);
+        this.listError.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+      },
     });
   }
 }

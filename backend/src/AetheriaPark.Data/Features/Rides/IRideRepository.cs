@@ -11,7 +11,15 @@ public interface IRideRepository
 
     Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken);
 
-    Task<List<Ride>> GetAssignedAsync(Guid employeeId, CancellationToken cancellationToken);
+    Task<List<Ride>> GetPageAsync(
+        Guid? assignedEmployeeId,
+        int skip,
+        int take,
+        CancellationToken cancellationToken);
+
+    Task<int> CountAsync(
+        Guid? assignedEmployeeId,
+        CancellationToken cancellationToken);
 
     Task<bool> ExistsByNameAsync(
         string name,

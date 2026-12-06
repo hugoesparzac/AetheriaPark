@@ -1,3 +1,4 @@
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Data.Features.Rides;
 
@@ -6,7 +7,7 @@ namespace AetheriaPark.UnitTests.Features.Rides;
 public sealed class RideServiceTests
 {
     [Fact]
-    public async Task GetAllAsync_RideOperator_ReturnsOnlyAssignedRides()
+    public async Task GetPageAsync_RideOperator_ReturnsOnlyAssignedRides()
     {
         // Arrange
         FakeRideRepository repository = new();
@@ -30,13 +31,15 @@ public sealed class RideServiceTests
         var employeeId = Guid.CreateVersion7();
 
         // Act
-        List<RideResponse> rides = await service.GetAllAsync(
+        PagedResult<RideResponse> rides = await service.GetPageAsync(
             "RideOperator",
             employeeId,
+            PageRequest.DefaultPage,
+            PageRequest.DefaultPageSize,
             CancellationToken.None);
 
         // Assert
-        RideResponse ride = Assert.Single(rides);
+        RideResponse ride = Assert.Single(rides.Items);
         Assert.Equal(assigned.Id, ride.Id);
         Assert.Equal("Montaña Rusa", ride.Name);
     }
@@ -316,13 +319,27 @@ public sealed class RideServiceTests
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
 
-        public Task<List<Ride>> GetAssignedAsync(
-            Guid employeeId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(
-                Rides.Where(ride => AssignedRideIds.Contains(ride.Id))
-                    .OrderBy(ride => ride.Name, StringComparer.Ordinal)
-                    .ToList());
+        public Task<List<Ride>> GetPageAsync(
+            Guid? assignedEmployeeId,
+            int skip,
+            int take,
+            CancellationToken cancellationToken)
+        {
+            IEnumerable<Ride> query = assignedEmployeeId is null
+                ? Rides
+                : Rides.Where(ride => AssignedRideIds.Contains(ride.Id));
+            return Task.FromResult(query.Skip(skip).Take(take).ToList());
+        }
+
+        public Task<int> CountAsync(
+            Guid? assignedEmployeeId,
+            CancellationToken cancellationToken)
+        {
+            int count = assignedEmployeeId is null
+                ? Rides.Count
+                : Rides.Count(ride => AssignedRideIds.Contains(ride.Id));
+            return Task.FromResult(count);
+        }
 
         public Task<bool> ExistsByNameAsync(
             string name,

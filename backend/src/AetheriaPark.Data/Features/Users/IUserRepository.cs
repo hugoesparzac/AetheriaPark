@@ -8,7 +8,12 @@ public interface IUserRepository
 
     Task<UserSession?> FindSessionByIdAsync(Guid userId, CancellationToken cancellationToken);
 
-    Task<List<User>> GetAllAsync(CancellationToken cancellationToken);
+    Task<List<User>> GetPageAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken);
+
+    Task<int> CountAsync(CancellationToken cancellationToken);
 
     Task<bool> ExistsByUsernameAsync(
         string username,

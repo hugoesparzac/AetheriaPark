@@ -1,5 +1,6 @@
+using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Rides;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,21 +11,41 @@ namespace AetheriaPark.API.Features.Rides;
 [Authorize]
 public sealed class RidesController(
     RideService rideService,
-    RideRequestValidator rideRequestValidator) : ControllerBase
+    RideRequestValidator rideRequestValidator) : AetheriaParkControllerBase
 {
     [HttpGet]
     [Authorize(Roles = "Admin,RideOperator")]
-    [ProducesResponseType<RideResponse[]>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<RideResponse>>> GetRides(
-        CancellationToken cancellationToken)
+    [ProducesResponseType<PagedResult<RideResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResult<RideResponse>>> GetRides(
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        string role = User.FindFirst("role")?.Value ?? string.Empty;
-        Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
-        IReadOnlyList<RideResponse> rides = await rideService.GetAllAsync(
-            role,
-            employeeId,
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        PagedResult<RideResponse> rides = await rideService.GetPageAsync(
+            ActorRole,
+            ActorEmployeeId ?? Guid.Empty,
+            page,
+            pageSize,
             cancellationToken);
         return Ok(rides);
+    }
+
+    [HttpGet("options")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType<RideOptionResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<RideOptionResponse>>> GetRideOptions(
+        CancellationToken cancellationToken)
+    {
+        List<RideOptionResponse> options =
+            await rideService.GetOptionsAsync(cancellationToken);
+        return Ok(options);
     }
 
     [HttpGet("{id:guid}")]
@@ -36,30 +57,12 @@ public sealed class RidesController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            string role = User.FindFirst("role")?.Value ?? string.Empty;
-            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
-            RideResponse ride = await rideService.GetByIdAsync(
-                id,
-                role,
-                employeeId,
-                cancellationToken);
-            return Ok(ride);
-        }
-        catch (RideAccessDeniedException)
-        {
-            return Forbid();
-        }
-        catch (RideNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Atracción no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        RideResponse ride = await rideService.GetByIdAsync(
+            id,
+            ActorRole,
+            ActorEmployeeId ?? Guid.Empty,
+            cancellationToken);
+        return Ok(ride);
     }
 
     [HttpPost]
@@ -71,41 +74,17 @@ public sealed class RidesController(
         [FromBody] RideRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(rideRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await rideRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            RideResponse response = await rideService.CreateAsync(request, cancellationToken);
-            return Created(
-                new Uri($"/api/rides/{response.Id}", UriKind.Relative),
-                response);
-        }
-        catch (RideNameConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Nombre duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        RideResponse response = await rideService.CreateAsync(request!, cancellationToken);
+        return Created(
+            new Uri($"/api/rides/{response.Id}", UriKind.Relative),
+            response);
     }
 
     [HttpPut("{id:guid}")]
@@ -120,68 +99,20 @@ public sealed class RidesController(
         [FromBody] RideRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(rideRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await rideRequestValidator.ValidateAsync(
-            request,
+        RideResponse response = await rideService.UpdateAsync(
+            id,
+            ActorRole,
+            ActorEmployeeId ?? Guid.Empty,
+            request!,
             cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            string role = User.FindFirst("role")?.Value ?? string.Empty;
-            Guid employeeId = GetActorEmployeeId() ?? Guid.Empty;
-            RideResponse response = await rideService.UpdateAsync(
-                id,
-                role,
-                employeeId,
-                request,
-                cancellationToken);
-            return Ok(response);
-        }
-        catch (RideAccessDeniedException)
-        {
-            return Forbid();
-        }
-        catch (RideNameConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Nombre duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (RideConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (RideNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Atracción no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        return Ok(response);
     }
 
     [HttpDelete("{id:guid}")]
@@ -193,41 +124,7 @@ public sealed class RidesController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await rideService.DeleteAsync(id, cancellationToken);
-            return NoContent();
-        }
-        catch (RideConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (RideNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Atracción no encontrada",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        await rideService.DeleteAsync(id, cancellationToken);
+        return NoContent();
     }
-
-    private Guid? GetActorEmployeeId() =>
-        Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
-            ? employeeId
-            : null;
-
-    private ValidationProblemDetails CreateValidationProblem() =>
-        new(ModelState)
-        {
-            Title = "Datos inválidos",
-            Detail = "Revisa los campos del formulario.",
-            Status = StatusCodes.Status400BadRequest,
-        };
 }

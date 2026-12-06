@@ -1,6 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { PagedResult } from '../../shared/pagination/paged-result';
+import { paged } from '../../shared/pagination/paged-result.spec-helper';
 import { Buyer, BuyerService } from './buyer.service';
 
 describe('BuyerService', () => {
@@ -29,20 +31,20 @@ describe('BuyerService', () => {
         phone: null,
       },
     ];
-    let allBuyers: Buyer[] | undefined;
-    let matchingBuyers: Buyer[] | undefined;
+    let allBuyers: PagedResult<Buyer> | undefined;
+    let matchingBuyers: PagedResult<Buyer> | undefined;
 
     // Act
-    service.list().subscribe((result) => (allBuyers = result));
-    const allRequest = httpMock.expectOne('/api/buyers');
-    allRequest.flush(buyers);
-    service.list('  ada  ').subscribe((result) => (matchingBuyers = result));
-    const searchRequest = httpMock.expectOne('/api/buyers?search=ada');
-    searchRequest.flush([buyers[0]]);
+    service.list(undefined, 1, 10).subscribe((result) => (allBuyers = result));
+    const allRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10');
+    allRequest.flush(paged(buyers));
+    service.list('  ada  ', 2, 30).subscribe((result) => (matchingBuyers = result));
+    const searchRequest = httpMock.expectOne('/api/buyers?page=2&pageSize=30&search=ada');
+    searchRequest.flush(paged([buyers[0]], 2, 30));
 
     // Assert
-    expect(allBuyers).toEqual(buyers);
-    expect(matchingBuyers).toEqual([buyers[0]]);
+    expect(allBuyers?.items).toEqual(buyers);
+    expect(matchingBuyers?.items).toEqual([buyers[0]]);
     httpMock.verify();
   });
 });

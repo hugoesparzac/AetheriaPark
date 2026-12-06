@@ -6,7 +6,13 @@ public interface IBuyerRepository
 
     Task<Buyer?> FindByIdForReadAsync(Guid buyerId, CancellationToken cancellationToken);
 
-    Task<List<Buyer>> GetAllAsync(string? search, CancellationToken cancellationToken);
+    Task<List<Buyer>> GetPageAsync(
+        string? search,
+        int skip,
+        int take,
+        CancellationToken cancellationToken);
+
+    Task<int> CountAsync(string? search, CancellationToken cancellationToken);
 
     Task<bool> ExistsByDocumentAsync(
         string documentNumber,
