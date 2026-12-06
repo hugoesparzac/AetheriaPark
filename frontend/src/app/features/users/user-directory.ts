@@ -189,6 +189,7 @@ export class UserDirectory extends PagedDirectory {
         this.busy.set(false);
         this.saving.set(false);
         if (editingId === null) {
+          this.page.set(1);
           this.statusMessage.set('Cuenta de acceso creada.');
           this.resetForm();
           this.loadEmployees();
