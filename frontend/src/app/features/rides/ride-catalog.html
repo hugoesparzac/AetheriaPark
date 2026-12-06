@@ -319,4 +319,13 @@
       </tbody>
     </table>
   </div>
+
+  <app-pagination
+    [page]="page()"
+    [pageSize]="pageSize()"
+    [totalCount]="totalCount()"
+    [disabled]="ridesLoading() || editingId() !== null"
+    (pageChange)="changePage($event)"
+    (pageSizeChange)="changePageSize($event)"
+  />
 </section>

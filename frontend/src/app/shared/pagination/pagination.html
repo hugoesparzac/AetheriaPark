@@ -1,0 +1,22 @@
+<nav class="pagination" aria-label="Paginación">
+  <p class="pagination-range" role="status">
+    Mostrando {{ rangeStart() }}–{{ rangeEnd() }} de {{ totalCount() }}
+  </p>
+  <div class="pagination-controls">
+    <label class="pagination-size">
+      <span>Por página</span>
+      <select [value]="pageSize()" [disabled]="disabled()" (change)="changePageSize($event)">
+        @for (size of pageSizes; track size) {
+          <option [value]="size">{{ size }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" [disabled]="disabled() || !canGoPrevious()" (click)="previous()">
+      Anterior
+    </button>
+    <span class="pagination-page">Página {{ page() }} de {{ totalPages() || 1 }}</span>
+    <button type="button" [disabled]="disabled() || !canGoNext()" (click)="next()">
+      Siguiente
+    </button>
+  </div>
+</nav>

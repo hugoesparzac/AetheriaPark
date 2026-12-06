@@ -9,11 +9,13 @@ import {
   Validators,
 } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
+import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { Pagination } from '../../shared/pagination/pagination';
 import { Ride, RideInput, RideSchedule, RideScheduleInput, RideService } from './ride.service';
 
 @Component({
   selector: 'app-ride-catalog',
-  imports: [DecimalPipe, ReactiveFormsModule],
+  imports: [DecimalPipe, Pagination, ReactiveFormsModule],
   templateUrl: './ride-catalog.html',
   styleUrl: './ride-catalog.css',
 })
@@ -27,6 +29,10 @@ export class RideCatalog {
     () => this.authService.session()?.role === 'RideOperator'
   );
   protected readonly rides = signal<Ride[]>([]);
+  protected readonly page = signal(1);
+  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
+  protected readonly totalCount = signal(0);
+  protected readonly ridesLoading = signal(true);
   protected readonly schedules = signal<RideSchedule[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingScheduleId = signal<string | null>(null);
@@ -261,11 +267,37 @@ export class RideCatalog {
     this.form.reset({ name: '', description: '', ticketPrice: 0, isActive: true });
   }
 
+  protected changePage(page: number): void {
+    if (page === this.page()) {
+      return;
+    }
+
+    this.page.set(page);
+    this.loadRides();
+  }
+
+  protected changePageSize(pageSize: number): void {
+    if (pageSize === this.pageSize()) {
+      return;
+    }
+
+    this.pageSize.set(pageSize);
+    this.page.set(1);
+    this.loadRides();
+  }
+
   private loadRides(): void {
-    this.rideService.list().subscribe({
-      next: (rides) => this.rides.set(rides),
-      error: () =>
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.'),
+    this.ridesLoading.set(true);
+    this.rideService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        this.rides.set(result.items);
+        this.totalCount.set(result.totalCount);
+        this.ridesLoading.set(false);
+      },
+      error: () => {
+        this.ridesLoading.set(false);
+        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+      },
     });
   }
 }

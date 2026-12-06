@@ -173,10 +173,6 @@
     <p class="form-error" role="alert">{{ listError() }}</p>
   }
 
-  @if (truncated()) {
-    <p class="hint" role="status">Resultado limitado a {{ maxDirectoryResults }} compradores.</p>
-  }
-
   <div
     class="table-scroll"
     role="region"
@@ -241,4 +237,13 @@
       </tbody>
     </table>
   </div>
+
+  <app-pagination
+    [page]="page()"
+    [pageSize]="pageSize()"
+    [totalCount]="totalCount()"
+    [disabled]="loading() || searching()"
+    (pageChange)="changePage($event)"
+    (pageSizeChange)="changePageSize($event)"
+  />
 </section>

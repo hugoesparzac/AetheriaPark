@@ -1,0 +1,98 @@
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Pagination } from './pagination';
+
+@Component({
+  imports: [Pagination],
+  template: `
+    <app-pagination
+      [page]="page()"
+      [pageSize]="pageSize()"
+      [totalCount]="totalCount()"
+      (pageChange)="page.set($event)"
+      (pageSizeChange)="pageSizeChanges.push($event)"
+    />
+  `,
+})
+class PaginationHost {
+  readonly page = signal(1);
+  readonly pageSize = signal(10);
+  readonly totalCount = signal(25);
+  readonly pageSizeChanges: number[] = [];
+}
+
+describe('Pagination', () => {
+  it('pagination_rendersRangeAndNavigatesThroughPages', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    const element = fixture.nativeElement as HTMLElement;
+    const buttons = Array.from(element.querySelectorAll('button'));
+    const previous = buttons[0];
+    const next = buttons[1];
+
+    // Assert first page
+    expect(element.textContent).toContain('Mostrando 1–10 de 25');
+    expect(element.textContent).toContain('Página 1 de 3');
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+
+    // Act next page
+    next.click();
+    fixture.detectChanges();
+
+    // Assert second page
+    expect(host.page()).toBe(2);
+    expect(element.textContent).toContain('Mostrando 11–20 de 25');
+    expect(element.textContent).toContain('Página 2 de 3');
+    expect(previous.disabled).toBe(false);
+    expect(next.disabled).toBe(false);
+
+    // Act last page
+    next.click();
+    fixture.detectChanges();
+
+    // Assert last page
+    expect(host.page()).toBe(3);
+    expect(element.textContent).toContain('Mostrando 21–25 de 25');
+    expect(next.disabled).toBe(true);
+  });
+
+  it('pagination_emitsSelectedPageSize', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    const select = (fixture.nativeElement as HTMLElement).querySelector(
+      'select'
+    ) as HTMLSelectElement;
+
+    // Act
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.pageSizeChanges).toEqual([30]);
+  });
+
+  it('pagination_rendersEmptyRangeWithoutNavigation', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.totalCount.set(0);
+
+    // Act
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const buttons = Array.from(element.querySelectorAll('button'));
+
+    // Assert
+    expect(element.textContent).toContain('Mostrando 0–0 de 0');
+    expect(element.textContent).toContain('Página 1 de 1');
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+  });
+});

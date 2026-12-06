@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { paged } from '../../shared/pagination/paged-result';
 import { afterEach, vi } from 'vitest';
 import { UserDirectory } from './user-directory';
 
@@ -37,6 +38,12 @@ const EMPLOYEES = [
   },
 ];
 
+const EMPLOYEE_OPTIONS = EMPLOYEES.map(({ id, firstName, lastName, role }) => ({
+  id,
+  name: `${firstName} ${lastName}`,
+  role,
+}));
+
 describe('UserDirectory', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -51,28 +58,30 @@ describe('UserDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    const request = httpMock.expectOne('/api/users');
-    request.flush([
-      {
-        id: 'user-1',
-        employeeId: 'employee-1',
-        employeeName: 'Ada Lovelace',
-        role: 'Admin',
-        username: 'ada.admin',
-        isActive: true,
-        lastLoginAt: '2026-12-01T10:15:00',
-      },
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: false,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    const request = httpMock.expectOne('/api/users?page=1&pageSize=10');
+    request.flush(
+      paged([
+        {
+          id: 'user-1',
+          employeeId: 'employee-1',
+          employeeName: 'Ada Lovelace',
+          role: 'Admin',
+          username: 'ada.admin',
+          isActive: true,
+          lastLoginAt: '2026-12-01T10:15:00',
+        },
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: false,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -106,18 +115,22 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-1',
-        employeeId: 'employee-1',
-        employeeName: 'Ada Lovelace',
-        role: 'Admin',
-        username: 'ada.admin',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-1',
+          employeeId: 'employee-1',
+          employeeName: 'Ada Lovelace',
+          role: 'Admin',
+          username: 'ada.admin',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock
+      .expectOne('/api/users/available-employees')
+      .flush(EMPLOYEE_OPTIONS.filter((employee) => employee.id !== 'employee-1'));
     await fixture.whenStable();
     fixture.detectChanges();
     const employeeSelect = fixture.nativeElement.querySelector(
@@ -162,27 +175,29 @@ describe('UserDirectory', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#user-employee')).toBeNull();
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-1',
-        employeeId: 'employee-1',
-        employeeName: 'Ada Lovelace',
-        role: 'Admin',
-        username: 'ada.admin',
-        isActive: true,
-        lastLoginAt: null,
-      },
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.admin',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-1',
+          employeeId: 'employee-1',
+          employeeName: 'Ada Lovelace',
+          role: 'Admin',
+          username: 'ada.admin',
+          isActive: true,
+          lastLoginAt: null,
+        },
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.admin',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -214,18 +229,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -266,17 +283,19 @@ describe('UserDirectory', () => {
       isActive: true,
       lastLoginAt: null,
     });
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.updated',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.updated',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -306,17 +325,19 @@ describe('UserDirectory', () => {
       isActive: true,
       lastLoginAt: null,
     });
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.updated',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.updated',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -350,18 +371,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const toggleButton = fixture.nativeElement.querySelector(
@@ -458,18 +481,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -490,8 +515,8 @@ describe('UserDirectory', () => {
     httpMock
       .expectOne({ method: 'DELETE', url: '/api/users/user-2' })
       .flush(null, { status: 204, statusText: 'No Content' });
-    httpMock.expectOne('/api/users').flush([]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -514,18 +539,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -546,8 +573,8 @@ describe('UserDirectory', () => {
         { status: 404, statusText: 'Not Found' }
       );
     await fixture.whenStable();
-    httpMock.expectOne('/api/users').flush([]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -568,18 +595,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -601,8 +630,8 @@ describe('UserDirectory', () => {
         { status: 404, statusText: 'Not Found' }
       );
     await fixture.whenStable();
-    httpMock.expectOne('/api/users').flush([]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -625,8 +654,8 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const employeeSelect = fixture.nativeElement.querySelector(
@@ -667,18 +696,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'admin-1',
-        employeeId: 'employee-1',
-        employeeName: 'Ada Lovelace',
-        role: 'Admin',
-        username: 'ada.admin',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'admin-1',
+          employeeId: 'employee-1',
+          employeeName: 'Ada Lovelace',
+          role: 'Admin',
+          username: 'ada.admin',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -714,18 +745,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -770,18 +803,20 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: null,
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: null,
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -831,18 +866,20 @@ describe('UserDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/users').flush([
-      {
-        id: 'user-2',
-        employeeId: 'employee-2',
-        employeeName: 'Grace Hopper',
-        role: 'RideOperator',
-        username: 'grace.op',
-        isActive: true,
-        lastLoginAt: 'not-a-date',
-      },
-    ]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'user-2',
+          employeeId: 'employee-2',
+          employeeName: 'Grace Hopper',
+          role: 'RideOperator',
+          username: 'grace.op',
+          isActive: true,
+          lastLoginAt: 'not-a-date',
+        },
+      ])
+    );
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -864,8 +901,10 @@ describe('UserDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/users').flush('error', { status: 500, statusText: 'Server Error' });
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock
+      .expectOne('/api/users?page=1&pageSize=10')
+      .flush('error', { status: 500, statusText: 'Server Error' });
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -891,9 +930,9 @@ describe('UserDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/users').flush([]);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
     httpMock
-      .expectOne('/api/employees')
+      .expectOne('/api/users/available-employees')
       .flush('error', { status: 500, statusText: 'Server Error' });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -916,8 +955,8 @@ describe('UserDirectory', () => {
     const fixture = TestBed.createComponent(UserDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/users').flush([]);
-    httpMock.expectOne('/api/employees').flush(EMPLOYEES);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/users/available-employees').flush(EMPLOYEE_OPTIONS);
     await fixture.whenStable();
     fixture.detectChanges();
     const submitButton = fixture.nativeElement.querySelector(

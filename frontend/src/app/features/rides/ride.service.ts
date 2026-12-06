@@ -1,12 +1,19 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../shared/pagination/paged-result';
 
 export interface Ride {
   id: string;
   name: string;
   description: string | null;
   ticketPrice: number;
+  isActive: boolean;
+}
+
+export interface RideOption {
+  id: string;
+  name: string;
   isActive: boolean;
 }
 
@@ -39,8 +46,13 @@ export interface RideScheduleInput {
 export class RideService {
   private readonly http = inject(HttpClient);
 
-  list(): Observable<Ride[]> {
-    return this.http.get<Ride[]>('/api/rides');
+  list(page: number, pageSize: number): Observable<PagedResult<Ride>> {
+    const params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    return this.http.get<PagedResult<Ride>>('/api/rides', { params });
+  }
+
+  options(): Observable<RideOption[]> {
+    return this.http.get<RideOption[]>('/api/rides/options');
   }
 
   create(input: RideInput): Observable<Ride> {

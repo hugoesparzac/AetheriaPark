@@ -7,12 +7,14 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
-import { Ride, RideService } from '../rides/ride.service';
+import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { Pagination } from '../../shared/pagination/pagination';
+import { RideOption, RideService } from '../rides/ride.service';
 import { Employee, EmployeeInput, EmployeeService } from './employee.service';
 
 @Component({
   selector: 'app-employee-directory',
-  imports: [ReactiveFormsModule],
+  imports: [Pagination, ReactiveFormsModule],
   templateUrl: './employee-directory.html',
   styleUrl: './employee-directory.css',
 })
@@ -22,7 +24,10 @@ export class EmployeeDirectory {
   private readonly formBuilder = inject(NonNullableFormBuilder);
 
   protected readonly employees = signal<Employee[]>([]);
-  protected readonly rides = signal<Ride[]>([]);
+  protected readonly page = signal(1);
+  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
+  protected readonly totalCount = signal(0);
+  protected readonly rides = signal<RideOption[]>([]);
   protected readonly selectedRideIds = signal<string[]>([]);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -193,11 +198,31 @@ export class EmployeeDirectory {
     this.selectedRideIds.set([]);
   }
 
+  protected changePage(page: number): void {
+    if (page === this.page()) {
+      return;
+    }
+
+    this.page.set(page);
+    this.loadEmployees();
+  }
+
+  protected changePageSize(pageSize: number): void {
+    if (pageSize === this.pageSize()) {
+      return;
+    }
+
+    this.pageSize.set(pageSize);
+    this.page.set(1);
+    this.loadEmployees();
+  }
+
   private loadEmployees(): void {
     this.employeesLoading.set(true);
-    this.employeeService.list().subscribe({
-      next: (employees) => {
-        this.employees.set(employees);
+    this.employeeService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        this.employees.set(result.items);
+        this.totalCount.set(result.totalCount);
         this.employeesLoading.set(false);
       },
       error: () => {
@@ -209,7 +234,7 @@ export class EmployeeDirectory {
 
   private loadRides(): void {
     this.ridesLoading.set(true);
-    this.rideService.list().subscribe({
+    this.rideService.options().subscribe({
       next: (rides) => {
         this.rides.set(rides);
         this.ridesLoading.set(false);

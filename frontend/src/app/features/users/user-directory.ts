@@ -1,29 +1,32 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import {
   AbstractControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { Employee, EmployeeService } from '../employees/employee.service';
-import { User, UserService } from './user.service';
+import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { Pagination } from '../../shared/pagination/pagination';
+import { EmployeeOption, User, UserService } from './user.service';
 
 @Component({
   selector: 'app-user-directory',
-  imports: [ReactiveFormsModule],
+  imports: [Pagination, ReactiveFormsModule],
   templateUrl: './user-directory.html',
   styleUrl: './user-directory.css',
 })
 export class UserDirectory {
   private readonly userService = inject(UserService);
-  private readonly employeeService = inject(EmployeeService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
   private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
 
   protected readonly users = signal<User[]>([]);
-  protected readonly employees = signal<Employee[]>([]);
+  protected readonly page = signal(1);
+  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
+  protected readonly totalCount = signal(0);
+  protected readonly employees = signal<EmployeeOption[]>([]);
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
   protected readonly employeesLoading = signal(true);
@@ -35,10 +38,6 @@ export class UserDirectory {
   protected readonly statusMessage = signal<string | null>(null);
   protected readonly usersError = signal<string | null>(null);
   protected readonly employeesError = signal<string | null>(null);
-  protected readonly eligibleEmployees = computed(() => {
-    const accountEmployeeIds = new Set(this.users().map((user) => user.employeeId));
-    return this.employees().filter((employee) => !accountEmployeeIds.has(employee.id));
-  });
   protected readonly form = this.formBuilder.group({
     employeeId: ['', [trimmedRequired]],
     username: ['', [trimmedRequired, trimmedMaxLength(50)]],
@@ -244,6 +243,25 @@ export class UserDirectory {
     });
   }
 
+  protected changePage(page: number): void {
+    if (page === this.page()) {
+      return;
+    }
+
+    this.page.set(page);
+    this.loadUsers(false);
+  }
+
+  protected changePageSize(pageSize: number): void {
+    if (pageSize === this.pageSize()) {
+      return;
+    }
+
+    this.pageSize.set(pageSize);
+    this.page.set(1);
+    this.loadUsers(false);
+  }
+
   private loadUsers(initial = true): void {
     if (initial) {
       this.loading.set(true);
@@ -252,9 +270,10 @@ export class UserDirectory {
     }
 
     this.usersError.set(null);
-    this.userService.list().subscribe({
-      next: (users) => {
-        this.users.set(users);
+    this.userService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        this.users.set(result.items);
+        this.totalCount.set(result.totalCount);
         this.loading.set(false);
         this.refreshing.set(false);
       },
@@ -269,7 +288,7 @@ export class UserDirectory {
   private loadEmployees(): void {
     this.employeesLoading.set(true);
     this.employeesError.set(null);
-    this.employeeService.list().subscribe({
+    this.userService.availableEmployees().subscribe({
       next: (employees) => {
         this.employees.set(employees);
         this.employeesLoading.set(false);

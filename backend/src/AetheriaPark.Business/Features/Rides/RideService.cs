@@ -31,7 +31,7 @@ public sealed class RideService(IRideRepository rideRepository)
         CancellationToken cancellationToken)
     {
         List<Ride> rides = await rideRepository.GetAllAsync(cancellationToken);
-        return rides.Select(ride => new RideOptionResponse(ride.Id, ride.Name)).ToList();
+        return rides.Select(ride => new RideOptionResponse(ride.Id, ride.Name, ride.IsActive)).ToList();
     }
 
     public async Task<RideResponse> CreateAsync(

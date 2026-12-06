@@ -7,11 +7,13 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
+import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { Pagination } from '../../shared/pagination/pagination';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
 @Component({
   selector: 'app-buyer-directory',
-  imports: [ReactiveFormsModule],
+  imports: [Pagination, ReactiveFormsModule],
   templateUrl: './buyer-directory.html',
   styleUrl: './buyer-directory.css',
 })
@@ -27,9 +29,10 @@ export class BuyerDirectory {
   private hasLoadedOnce = false;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-  protected readonly maxDirectoryResults = 500;
   protected readonly buyers = signal<Buyer[]>([]);
-  protected readonly truncated = signal(false);
+  protected readonly page = signal(1);
+  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
+  protected readonly totalCount = signal(0);
   protected readonly searchTerm = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -61,6 +64,7 @@ export class BuyerDirectory {
       this.searchTimer = setTimeout(() => {
         this.searchTimer = undefined;
         this.searchTerm.set(normalizedSearch);
+        this.page.set(1);
         this.loadBuyers();
       }, 300);
     });
@@ -170,7 +174,7 @@ export class BuyerDirectory {
         ? this.buyerService.create(input)
         : this.buyerService.update(editingId, input);
     request.subscribe({
-      next: (savedBuyer) => {
+      next: () => {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
@@ -179,7 +183,8 @@ export class BuyerDirectory {
           this.searchControl.setValue('', { emitEvent: false });
           this.searchTerm.set('');
           this.successMessage.set('Comprador registrado.');
-          this.loadBuyers(false, savedBuyer);
+          this.page.set(1);
+          this.loadBuyers(false);
           this.firstNameInput()?.nativeElement.focus();
         } else {
           this.successMessage.set('Comprador actualizado.');
@@ -237,20 +242,26 @@ export class BuyerDirectory {
     }
   }
 
-  private withRevealedBuyer(buyers: Buyer[], buyer: Buyer): Buyer[] {
-    const existingIndex = buyers.findIndex((candidate) => candidate.id === buyer.id);
-    if (existingIndex !== -1) {
-      return buyers.map((candidate, index) => (index === existingIndex ? buyer : candidate));
+  protected changePage(page: number): void {
+    if (page === this.page()) {
+      return;
     }
 
-    if (buyers.length >= this.maxDirectoryResults) {
-      return [...buyers.slice(0, this.maxDirectoryResults - 1), buyer];
-    }
-
-    return [...buyers, buyer];
+    this.page.set(page);
+    this.loadBuyers(false);
   }
 
-  private loadBuyers(showSearching = true, buyerToReveal: Buyer | null = null): void {
+  protected changePageSize(pageSize: number): void {
+    if (pageSize === this.pageSize()) {
+      return;
+    }
+
+    this.pageSize.set(pageSize);
+    this.page.set(1);
+    this.loadBuyers(false);
+  }
+
+  private loadBuyers(showSearching = true): void {
     const sequence = ++this.loadSequence;
     const initialLoad = !this.hasLoadedOnce;
     if (initialLoad) {
@@ -260,18 +271,15 @@ export class BuyerDirectory {
     }
 
     this.listError.set(null);
-    this.buyerService.list(this.searchTerm()).subscribe({
-      next: (buyers) => {
+    this.buyerService.list(this.searchTerm(), this.page(), this.pageSize()).subscribe({
+      next: (result) => {
         if (sequence !== this.loadSequence) {
           return;
         }
 
         this.hasLoadedOnce = true;
-        this.truncated.set(buyers.length >= this.maxDirectoryResults);
-        this.buyers.set(
-          buyerToReveal === null ? buyers : this.withRevealedBuyer(buyers, buyerToReveal)
-        );
-
+        this.buyers.set(result.items);
+        this.totalCount.set(result.totalCount);
         this.loading.set(false);
         this.searching.set(false);
       },

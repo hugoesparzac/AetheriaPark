@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { paged } from '../../shared/pagination/paged-result';
 import { vi } from 'vitest';
 import { EmployeeDirectory } from './employee-directory';
 
@@ -16,33 +17,35 @@ describe('EmployeeDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    const request = httpMock.expectOne('/api/employees');
-    request.flush([
-      {
-        id: 'employee-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'ADMIN-001',
-        email: 'admin@aetheria.park',
-        phone: null,
-        role: 'Admin',
-        assignedRides: [],
-      },
-      {
-        id: 'employee-2',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [
-          { rideId: 'ride-1', rideName: 'Montaña Rusa' },
-          { rideId: 'ride-2', rideName: 'Carrusel' },
-        ],
-      },
-    ]);
-    httpMock.expectOne('/api/rides').flush([]);
+    const request = httpMock.expectOne('/api/employees?page=1&pageSize=10');
+    request.flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'ADMIN-001',
+          email: 'admin@aetheria.park',
+          phone: null,
+          role: 'Admin',
+          assignedRides: [],
+        },
+        {
+          id: 'employee-2',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [
+            { rideId: 'ride-1', rideName: 'Montaña Rusa' },
+            { rideId: 'ride-2', rideName: 'Carrusel' },
+          ],
+        },
+      ])
+    );
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -76,8 +79,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([
       {
         id: 'ride-1',
         name: 'Montaña Rusa',
@@ -123,8 +126,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([
       {
         id: 'ride-1',
         name: 'Montaña Rusa',
@@ -182,21 +185,23 @@ describe('EmployeeDirectory', () => {
         { rideId: 'ride-2', rideName: 'Carrusel' },
       ],
     });
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [
-          { rideId: 'ride-1', rideName: 'Montaña Rusa' },
-          { rideId: 'ride-2', rideName: 'Carrusel' },
-        ],
-      },
-    ]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [
+            { rideId: 'ride-1', rideName: 'Montaña Rusa' },
+            { rideId: 'ride-2', rideName: 'Carrusel' },
+          ],
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -227,8 +232,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -267,19 +272,21 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [{ rideId: 'ride-1', rideName: 'Montaña Rusa' }],
-      },
-    ]);
-    httpMock.expectOne('/api/rides').flush([
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [{ rideId: 'ride-1', rideName: 'Montaña Rusa' }],
+        },
+      ])
+    );
+    httpMock.expectOne('/api/rides/options').flush([
       {
         id: 'ride-1',
         name: 'Montaña Rusa',
@@ -356,18 +363,20 @@ describe('EmployeeDirectory', () => {
       role: 'Admin',
       assignedRides: [],
     });
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'Admin',
-        assignedRides: [],
-      },
-    ]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'Admin',
+          assignedRides: [],
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -401,19 +410,21 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [],
-      },
-    ]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [],
+        },
+      ])
+    );
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -427,7 +438,7 @@ describe('EmployeeDirectory', () => {
     httpMock
       .expectOne({ method: 'DELETE', url: '/api/employees/employee-1' })
       .flush(null, { status: 204, statusText: 'No Content' });
-    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -447,8 +458,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#employee-first-name', 'Grace');
@@ -482,8 +493,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidEmployeeForm(fixture.nativeElement);
@@ -517,8 +528,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidEmployeeForm(fixture.nativeElement);
@@ -553,19 +564,21 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [],
-      },
-    ]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [],
+        },
+      ])
+    );
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -598,8 +611,8 @@ describe('EmployeeDirectory', () => {
 
     // Act
     const loadingText = fixture.nativeElement.textContent as string;
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const loadedText = fixture.nativeElement.textContent as string;
@@ -621,8 +634,8 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidEmployeeForm(fixture.nativeElement);
@@ -645,7 +658,7 @@ describe('EmployeeDirectory', () => {
       role: 'RideOperator',
       assignedRides: [],
     });
-    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -663,19 +676,21 @@ describe('EmployeeDirectory', () => {
     const fixture = TestBed.createComponent(EmployeeDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/employees').flush([
-      {
-        id: 'employee-1',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'EMP-001',
-        email: 'grace@example.com',
-        phone: '555-0100',
-        role: 'RideOperator',
-        assignedRides: [],
-      },
-    ]);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'employee-1',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace@example.com',
+          phone: '555-0100',
+          role: 'RideOperator',
+          assignedRides: [],
+        },
+      ])
+    );
+    httpMock.expectOne('/api/rides/options').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -691,7 +706,7 @@ describe('EmployeeDirectory', () => {
     httpMock
       .expectOne({ method: 'PUT', url: '/api/employees/employee-1' })
       .flush({ detail: 'El empleado no existe.' }, { status: 404, statusText: 'Not Found' });
-    httpMock.expectOne('/api/employees').flush([]);
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 

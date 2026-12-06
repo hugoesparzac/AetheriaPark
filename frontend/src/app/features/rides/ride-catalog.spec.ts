@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { paged } from '../../shared/pagination/paged-result';
 import { beforeEach, vi } from 'vitest';
 import { AuthService } from '../../core/auth/auth.service';
 import { RideCatalog } from './ride-catalog';
@@ -25,7 +26,7 @@ describe('RideCatalog', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -53,15 +54,17 @@ describe('RideCatalog', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -89,15 +92,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -223,15 +228,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -305,15 +312,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editRideButton = fixture.nativeElement.querySelector(
@@ -405,15 +414,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editRideButton = fixture.nativeElement.querySelector(
@@ -467,23 +478,25 @@ describe('RideCatalog', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    const request = httpMock.expectOne('/api/rides');
-    request.flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-      {
-        id: 'ride-2',
-        name: 'Carrusel',
-        description: null,
-        ticketPrice: 80.5,
-        isActive: false,
-      },
-    ]);
+    const request = httpMock.expectOne('/api/rides?page=1&pageSize=10');
+    request.flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+        {
+          id: 'ride-2',
+          name: 'Carrusel',
+          description: null,
+          ticketPrice: 80.5,
+          isActive: false,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -511,7 +524,7 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -565,7 +578,7 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -604,7 +617,7 @@ describe('RideCatalog', () => {
 
     // Act
     httpMock
-      .expectOne('/api/rides')
+      .expectOne('/api/rides?page=1&pageSize=10')
       .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -626,15 +639,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -664,15 +679,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -686,7 +703,7 @@ describe('RideCatalog', () => {
     httpMock
       .expectOne({ method: 'DELETE', url: '/api/rides/ride-1' })
       .flush(null, { status: 204, statusText: 'No Content' });
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -712,15 +729,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -749,15 +768,17 @@ describe('RideCatalog', () => {
       ticketPrice: 199.99,
       isActive: true,
     });
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa Extrema',
-        description: 'Clásica',
-        ticketPrice: 199.99,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa Extrema',
+          description: 'Clásica',
+          ticketPrice: 199.99,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -784,15 +805,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editRideButton = fixture.nativeElement.querySelector(
@@ -857,22 +880,24 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-      {
-        id: 'ride-2',
-        name: 'Carrusel',
-        description: null,
-        ticketPrice: 80,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+        {
+          id: 'ride-2',
+          name: 'Carrusel',
+          description: null,
+          ticketPrice: 80,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButtons = fixture.nativeElement.querySelectorAll(
@@ -913,15 +938,17 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -954,15 +981,17 @@ describe('RideCatalog', () => {
       ticketPrice: 199.99,
       isActive: false,
     });
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa Extrema',
-        description: 'Renovada',
-        ticketPrice: 199.99,
-        isActive: false,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa Extrema',
+          description: 'Renovada',
+          ticketPrice: 199.99,
+          isActive: false,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -989,7 +1018,7 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -1025,7 +1054,7 @@ describe('RideCatalog', () => {
     const fixture = TestBed.createComponent(RideCatalog);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/rides').flush([]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -1051,15 +1080,17 @@ describe('RideCatalog', () => {
       ticketPrice: 150,
       isActive: true,
     });
-    httpMock.expectOne('/api/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Montaña Rusa',
-        description: 'Clásica',
-        ticketPrice: 150,
-        isActive: true,
-      },
-    ]);
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'ride-1',
+          name: 'Montaña Rusa',
+          description: 'Clásica',
+          ticketPrice: 150,
+          isActive: true,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 

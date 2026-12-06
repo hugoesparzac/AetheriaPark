@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { paged } from '../../shared/pagination/paged-result';
 import { afterEach, vi } from 'vitest';
 import { BuyerDirectory } from './buyer-directory';
 
@@ -16,7 +17,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -46,16 +47,18 @@ describe('BuyerDirectory', () => {
       email: 'ada@example.com',
       phone: '555-0100',
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -86,7 +89,7 @@ describe('BuyerDirectory', () => {
     const httpMock = TestBed.inject(HttpTestingController);
 
     // Act
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -108,41 +111,45 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-      {
-        id: 'buyer-2',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'BUY-002',
-        email: null,
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+        {
+          id: 'buyer-2',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'BUY-002',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Act
     setInputValue(fixture.nativeElement, '#buyer-search', '  ada  ');
     await waitForSearchDebounce();
-    const searchRequest = httpMock.expectOne('/api/buyers?search=ada');
-    searchRequest.flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    const searchRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada');
+    searchRequest.flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const matchingRows = fixture.nativeElement.querySelectorAll(
@@ -151,7 +158,7 @@ describe('BuyerDirectory', () => {
 
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
     await waitForSearchDebounce();
-    httpMock.expectOne('/api/buyers?search=zzz').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const emptyText = fixture.nativeElement.textContent as string;
@@ -174,7 +181,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -235,7 +242,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
@@ -263,16 +270,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -305,7 +314,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -341,7 +350,7 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     httpMock
-      .expectOne('/api/buyers')
+      .expectOne('/api/buyers?page=1&pageSize=10')
       .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -350,16 +359,18 @@ describe('BuyerDirectory', () => {
     // Act
     setInputValue(fixture.nativeElement, '#buyer-search', 'ada');
     await waitForSearchDebounce();
-    httpMock.expectOne('/api/buyers?search=ada').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -382,7 +393,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -405,7 +416,7 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
-  it('buyerDirectory_RevealsNewBuyer_WhenSearchWasActive', async () => {
+  it('buyerDirectory_ResetsSearchAndReloadsDirectory_AfterCreate', async () => {
     // Arrange
     TestBed.configureTestingModule({
       imports: [BuyerDirectory],
@@ -414,12 +425,12 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
     await waitForSearchDebounce();
-    httpMock.expectOne('/api/buyers?search=zzz').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -436,16 +447,18 @@ describe('BuyerDirectory', () => {
       email: 'ada@example.com',
       phone: '555-0100',
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -454,7 +467,7 @@ describe('BuyerDirectory', () => {
     expect(searchInput.value).toBe('');
     const row = fixture.nativeElement.querySelector('[data-testid="buyer-row"]') as HTMLElement;
     expect(row.textContent).toContain('Ada Lovelace');
-    httpMock.expectNone('/api/buyers?search=zzz');
+    httpMock.expectNone('/api/buyers?page=1&pageSize=10&search=zzz');
     httpMock.verify();
   });
 
@@ -467,7 +480,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#buyer-first-name', 'Ada');
@@ -491,16 +504,18 @@ describe('BuyerDirectory', () => {
       email: null,
       phone: null,
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: null,
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -521,39 +536,43 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#buyer-search', 'a');
     await waitForSearchDebounce();
-    const firstRequest = httpMock.expectOne('/api/buyers?search=a');
+    const firstRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=a');
     setInputValue(fixture.nativeElement, '#buyer-search', 'ab');
     await waitForSearchDebounce();
-    const secondRequest = httpMock.expectOne('/api/buyers?search=ab');
+    const secondRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ab');
 
     // Act
-    secondRequest.flush([
-      {
-        id: 'buyer-2',
-        firstName: 'Grace',
-        lastName: 'Hopper',
-        documentNumber: 'BUY-002',
-        email: null,
-        phone: null,
-      },
-    ]);
+    secondRequest.flush(
+      paged([
+        {
+          id: 'buyer-2',
+          firstName: 'Grace',
+          lastName: 'Hopper',
+          documentNumber: 'BUY-002',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
-    firstRequest.flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: null,
-        phone: null,
-      },
-    ]);
+    firstRequest.flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -573,16 +592,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -619,16 +640,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: null,
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -658,7 +681,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -692,16 +715,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: null,
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -717,7 +742,7 @@ describe('BuyerDirectory', () => {
     httpMock
       .expectOne({ method: 'PUT', url: '/api/buyers/buyer-1' })
       .flush({ detail: 'El comprador no existe.' }, { status: 404, statusText: 'Not Found' });
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -740,7 +765,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -748,13 +773,13 @@ describe('BuyerDirectory', () => {
     setInputValue(fixture.nativeElement, '#buyer-search', 'a');
     setInputValue(fixture.nativeElement, '#buyer-search', 'ab');
     await waitForSearchDebounce();
-    const request = httpMock.expectOne('/api/buyers?search=ab');
-    request.flush([]);
+    const request = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ab');
+    request.flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Assert
-    httpMock.expectNone('/api/buyers?search=a');
+    httpMock.expectNone('/api/buyers?page=1&pageSize=10&search=a');
     httpMock.verify();
   });
 
@@ -767,28 +792,30 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: null,
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: null,
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Act
     setInputValue(fixture.nativeElement, '#buyer-search', 'ada');
     await waitForSearchDebounce();
-    const request = httpMock.expectOne('/api/buyers?search=ada');
+    const request = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada');
     fixture.detectChanges();
     const region = fixture.nativeElement.querySelector('.table-scroll') as HTMLElement;
     const busyDuringSearch = region.getAttribute('aria-busy');
     const rowsDuringSearch = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
-    request.flush([]);
+    request.flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     const busyAfterSearch = region.getAttribute('aria-busy');
@@ -809,12 +836,12 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
     await waitForSearchDebounce();
-    httpMock.expectOne('/api/buyers?search=zzz').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -829,24 +856,26 @@ describe('BuyerDirectory', () => {
       email: 'ada@example.com',
       phone: '555-0100',
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Act
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
     await waitForSearchDebounce();
-    const repeatedSearch = httpMock.expectOne('/api/buyers?search=zzz');
-    repeatedSearch.flush([]);
+    const repeatedSearch = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz');
+    repeatedSearch.flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -856,7 +885,7 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
-  it('buyerDirectory_ShowsCapNotice_AndRevealsCreatedBuyer', async () => {
+  it('buyerDirectory_PaginatesDirectory_AndChangesPageSize', async () => {
     // Arrange
     TestBed.configureTestingModule({
       imports: [BuyerDirectory],
@@ -865,41 +894,42 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    const cappedBuyers = Array.from({ length: 500 }, (_, index) => ({
+    const firstPage = Array.from({ length: 10 }, (_, index) => ({
       id: `buyer-${index}`,
       firstName: `Buyer${index}`,
-      lastName: 'Cap',
-      documentNumber: `BUY-CAP-${index}`,
+      lastName: 'Page',
+      documentNumber: `BUY-PAGE-${index}`,
       email: null,
       phone: null,
     }));
-    httpMock.expectOne('/api/buyers').flush(cappedBuyers);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged(firstPage, 1, 10, 25));
     await fixture.whenStable();
     fixture.detectChanges();
-    const initialText = fixture.nativeElement.textContent as string;
-    fillValidBuyerForm(fixture.nativeElement);
-    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
 
-    // Act
-    form.dispatchEvent(new Event('submit'));
+    // Act: next page
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
+    next.click();
     await fixture.whenStable();
-    httpMock.expectOne({ method: 'POST', url: '/api/buyers' }).flush({
-      id: 'buyer-new',
-      firstName: 'Ada',
-      lastName: 'Lovelace',
-      documentNumber: 'BUY-001',
-      email: 'ada@example.com',
-      phone: '555-0100',
-    });
-    httpMock.expectOne('/api/buyers').flush(cappedBuyers);
+    httpMock.expectOne('/api/buyers?page=2&pageSize=10').flush(paged(firstPage, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: change page size
+    const select = fixture.nativeElement.querySelector('.pagination select') as HTMLSelectElement;
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/buyers?page=1&pageSize=30').flush(paged(firstPage, 1, 30, 25));
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Assert
-    expect(initialText).toContain('Resultado limitado a 500 compradores.');
-    const rows = fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]');
-    expect(rows.length).toBe(500);
-    expect(fixture.nativeElement.textContent).toContain('Ada Lovelace');
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Mostrando 1–25 de 25');
+    expect(text).toContain('Página 1 de 1');
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="buyer-row"]').length).toBe(10);
     httpMock.verify();
   });
 
@@ -912,7 +942,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     fillValidBuyerForm(fixture.nativeElement);
@@ -953,7 +983,7 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
     setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
@@ -971,22 +1001,24 @@ describe('BuyerDirectory', () => {
       email: 'ada@example.com',
       phone: '555-0100',
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     await waitForSearchDebounce();
 
     // Assert
-    httpMock.expectNone('/api/buyers?search=zzz');
+    httpMock.expectNone('/api/buyers?page=1&pageSize=10&search=zzz');
     httpMock.verify();
   });
 
@@ -999,16 +1031,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const editButton = fixture.nativeElement.querySelector(
@@ -1050,16 +1084,18 @@ describe('BuyerDirectory', () => {
       email: 'ada.byron@example.com',
       phone: null,
     });
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Byron',
-        documentNumber: 'BUY-009',
-        email: 'ada.byron@example.com',
-        phone: null,
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Byron',
+          documentNumber: 'BUY-009',
+          email: 'ada.byron@example.com',
+          phone: null,
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -1092,16 +1128,18 @@ describe('BuyerDirectory', () => {
     const fixture = TestBed.createComponent(BuyerDirectory);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
-    httpMock.expectOne('/api/buyers').flush([
-      {
-        id: 'buyer-1',
-        firstName: 'Ada',
-        lastName: 'Lovelace',
-        documentNumber: 'BUY-001',
-        email: 'ada@example.com',
-        phone: '555-0100',
-      },
-    ]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(
+      paged([
+        {
+          id: 'buyer-1',
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          documentNumber: 'BUY-001',
+          email: 'ada@example.com',
+          phone: '555-0100',
+        },
+      ])
+    );
     await fixture.whenStable();
     fixture.detectChanges();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -1115,7 +1153,7 @@ describe('BuyerDirectory', () => {
     httpMock
       .expectOne({ method: 'DELETE', url: '/api/buyers/buyer-1' })
       .flush(null, { status: 204, statusText: 'No Content' });
-    httpMock.expectOne('/api/buyers').flush([]);
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
 
