@@ -190,8 +190,13 @@ public sealed class AuthenticationServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult<UserSession?>(null);
 
-        public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
+        public Task<List<User>> GetPageAsync(
+            int skip,
+            int take,
+            CancellationToken cancellationToken) =>
             Task.FromResult(new List<User>());
+
+        public Task<int> CountAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 
         public Task<bool> ExistsByUsernameAsync(
             string username,

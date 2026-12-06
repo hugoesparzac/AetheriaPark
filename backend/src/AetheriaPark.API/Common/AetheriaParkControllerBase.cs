@@ -1,3 +1,4 @@
+using AetheriaPark.Business.Common;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Mvc;
@@ -38,6 +39,25 @@ public abstract class AetheriaParkControllerBase : ControllerBase
         }
 
         return BadRequest(CreateValidationProblem());
+    }
+
+    protected ActionResult? ValidatePagination(int page, int pageSize)
+    {
+        if (page < 1)
+        {
+            ModelState.AddModelError(
+                nameof(page),
+                "La página debe ser mayor o igual a 1.");
+        }
+
+        if (!PageRequest.AllowedPageSizes.Contains(pageSize))
+        {
+            ModelState.AddModelError(
+                nameof(pageSize),
+                "El tamaño de página debe ser 10, 30 o 100.");
+        }
+
+        return ModelState.IsValid ? null : BadRequest(CreateValidationProblem());
     }
 
     protected ValidationProblemDetails CreateValidationProblem() =>

@@ -7,8 +7,6 @@ namespace AetheriaPark.Data.Features.Buyers;
 
 public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRepository
 {
-    private const int MaxDirectoryResults = 500;
-
     public Task<Buyer?> FindByIdAsync(Guid buyerId, CancellationToken cancellationToken) =>
         dbContext.Buyers.SingleOrDefaultAsync(
             buyer => buyer.Id == buyerId,
@@ -23,9 +21,23 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
                 buyer => buyer.Id == buyerId,
                 cancellationToken);
 
-    public Task<List<Buyer>> GetAllAsync(
+    public Task<List<Buyer>> GetPageAsync(
         string? search,
-        CancellationToken cancellationToken)
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
+        BuildSearchQuery(search)
+            .OrderBy(buyer => buyer.LastName)
+            .ThenBy(buyer => buyer.FirstName)
+            .ThenBy(buyer => buyer.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> CountAsync(string? search, CancellationToken cancellationToken) =>
+        BuildSearchQuery(search).CountAsync(cancellationToken);
+
+    private IQueryable<Buyer> BuildSearchQuery(string? search)
     {
         IQueryable<Buyer> query = dbContext.Buyers.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(search))
@@ -40,12 +52,7 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
                 || (buyer.Phone != null && EF.Functions.ILike(buyer.Phone, pattern, "\\")));
         }
 
-        return query
-            .OrderBy(buyer => buyer.LastName)
-            .ThenBy(buyer => buyer.FirstName)
-            .ThenBy(buyer => buyer.Id)
-            .Take(MaxDirectoryResults)
-            .ToListAsync(cancellationToken);
+        return query;
     }
 
     [SuppressMessage(

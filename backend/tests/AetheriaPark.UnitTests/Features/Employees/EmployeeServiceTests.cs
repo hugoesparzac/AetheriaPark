@@ -639,7 +639,17 @@ public sealed class EmployeeServiceTests
             CancellationToken cancellationToken) =>
             FindByIdAsync(employeeId, cancellationToken);
 
-        public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
+        public Task<List<Employee>> GetPageAsync(
+            int skip,
+            int take,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Employees.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Employees.Count);
+
+        public Task<List<Employee>> GetAvailableForAccountAsync(
+            CancellationToken cancellationToken) =>
             Task.FromResult(Employees.ToList());
 
         public Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
@@ -736,6 +746,18 @@ public sealed class EmployeeServiceTests
 
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
+
+        public Task<List<Ride>> GetPageAsync(
+            Guid? assignedEmployeeId,
+            int skip,
+            int take,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(
+            Guid? assignedEmployeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.Count);
 
         public Task<List<Ride>> GetAssignedAsync(
             Guid employeeId,

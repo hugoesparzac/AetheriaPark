@@ -1,4 +1,6 @@
 using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,12 +17,34 @@ public sealed class UsersController(
     UserStatusRequestValidator userStatusRequestValidator) : AetheriaParkControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<UserResponse[]>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<UserResponse>>> GetUsers(
+    [ProducesResponseType<PagedResult<UserResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResult<UserResponse>>> GetUsers(
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        PagedResult<UserResponse> users = await userService.GetPageAsync(
+            page,
+            pageSize,
+            cancellationToken);
+        return Ok(users);
+    }
+
+    [HttpGet("available-employees")]
+    [ProducesResponseType<EmployeeOptionResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<EmployeeOptionResponse>>> GetAvailableEmployees(
         CancellationToken cancellationToken)
     {
-        List<UserResponse> users = await userService.GetAllAsync(cancellationToken);
-        return Ok(users);
+        List<EmployeeOptionResponse> employees =
+            await userService.GetAvailableEmployeesAsync(cancellationToken);
+        return Ok(employees);
     }
 
     [HttpPost]

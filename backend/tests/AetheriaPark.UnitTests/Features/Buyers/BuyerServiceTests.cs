@@ -224,10 +224,15 @@ public sealed class BuyerServiceTests
             CancellationToken cancellationToken) =>
             Task.FromResult(Buyers.SingleOrDefault(buyer => buyer.Id == buyerId));
 
-        public Task<List<Buyer>> GetAllAsync(
+        public Task<List<Buyer>> GetPageAsync(
             string? search,
+            int skip,
+            int take,
             CancellationToken cancellationToken) =>
-            Task.FromResult<List<Buyer>>([]);
+            Task.FromResult(Buyers.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(string? search, CancellationToken cancellationToken) =>
+            Task.FromResult(Buyers.Count);
 
         public Task<bool> ExistsByDocumentAsync(
             string documentNumber,

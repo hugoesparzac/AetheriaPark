@@ -1,18 +1,37 @@
+using AetheriaPark.Business.Common;
 using AetheriaPark.Data.Features.Rides;
 
 namespace AetheriaPark.Business.Features.Rides;
 
 public sealed class RideService(IRideRepository rideRepository)
 {
-    public async Task<List<RideResponse>> GetAllAsync(
+    public async Task<PagedResult<RideResponse>> GetPageAsync(
         string role,
         Guid actorEmployeeId,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken)
     {
-        List<Ride> rides = string.Equals(role, "Admin", StringComparison.Ordinal)
-            ? await rideRepository.GetAllAsync(cancellationToken)
-            : await rideRepository.GetAssignedAsync(actorEmployeeId, cancellationToken);
-        return rides.Select(ToResponse).ToList();
+        Guid? assignedEmployeeId = string.Equals(role, "Admin", StringComparison.Ordinal)
+            ? null
+            : actorEmployeeId;
+        int totalCount = await rideRepository.CountAsync(
+            assignedEmployeeId,
+            cancellationToken);
+        List<Ride> rides = await rideRepository.GetPageAsync(
+            assignedEmployeeId,
+            PageRequest.GetSkip(page, pageSize),
+            pageSize,
+            cancellationToken);
+        var items = rides.Select(ToResponse).ToList();
+        return new PagedResult<RideResponse>(items, page, pageSize, totalCount);
+    }
+
+    public async Task<List<RideOptionResponse>> GetOptionsAsync(
+        CancellationToken cancellationToken)
+    {
+        List<Ride> rides = await rideRepository.GetAllAsync(cancellationToken);
+        return rides.Select(ride => new RideOptionResponse(ride.Id, ride.Name)).ToList();
     }
 
     public async Task<RideResponse> CreateAsync(

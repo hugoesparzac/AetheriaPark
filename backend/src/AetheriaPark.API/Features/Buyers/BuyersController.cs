@@ -1,4 +1,5 @@
 using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Buyers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,14 +16,22 @@ public sealed class BuyersController(
     private const int MaxSearchLength = 255;
 
     [HttpGet]
-    [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PagedResult<BuyerResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> GetBuyers(
+    public async Task<ActionResult<PagedResult<BuyerResponse>>> GetBuyers(
         [FromQuery] string? search,
-        CancellationToken cancellationToken)
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
         if (search is { Length: > MaxSearchLength })
         {
             ModelState.AddModelError(
@@ -31,7 +40,11 @@ public sealed class BuyersController(
             return BadRequest(CreateValidationProblem());
         }
 
-        List<BuyerResponse> buyers = await buyerService.GetAllAsync(search, cancellationToken);
+        PagedResult<BuyerResponse> buyers = await buyerService.GetPageAsync(
+            search,
+            page,
+            pageSize,
+            cancellationToken);
         return Ok(buyers);
     }
 

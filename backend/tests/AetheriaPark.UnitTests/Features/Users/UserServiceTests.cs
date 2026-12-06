@@ -505,8 +505,14 @@ public sealed class UserServiceTests
                         user.Employee.Role));
         }
 
-        public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(Users.ToList());
+        public Task<List<User>> GetPageAsync(
+            int skip,
+            int take,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Users.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Users.Count);
 
         public Task<bool> ExistsByUsernameAsync(
             string username,
@@ -557,7 +563,17 @@ public sealed class UserServiceTests
             CancellationToken cancellationToken) =>
             FindByIdAsync(employeeId, cancellationToken);
 
-        public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
+        public Task<List<Employee>> GetPageAsync(
+            int skip,
+            int take,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Employees.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(Employees.Count);
+
+        public Task<List<Employee>> GetAvailableForAccountAsync(
+            CancellationToken cancellationToken) =>
             Task.FromResult(Employees.ToList());
 
         public Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(

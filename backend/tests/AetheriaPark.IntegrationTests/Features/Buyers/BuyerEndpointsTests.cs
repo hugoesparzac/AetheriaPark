@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
@@ -68,11 +69,11 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("555-0100", created.Phone);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
         BuyerResponse listed = Assert.Single(
-            buyers,
+            buyers.Items,
             buyer => buyer.Id == created.Id);
         Assert.Equal("Ada", listed.FirstName);
         Assert.Equal("Lovelace", listed.LastName);
@@ -180,11 +181,11 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("family@example.com", first.Email);
         Assert.Equal("family@example.com", second.Email);
 
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        Assert.Equal(2, buyers.Length);
-        Assert.All(buyers, buyer => Assert.Equal("family@example.com", buyer.Email));
+        Assert.Equal(2, buyers.Items.Count);
+        Assert.All(buyers.Items, buyer => Assert.Equal("family@example.com", buyer.Email));
     }
 
     [Fact]
@@ -228,10 +229,10 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal("grace@example.com", updated.Email);
         Assert.Equal("555-0200", updated.Phone);
 
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        BuyerResponse listed = Assert.Single(buyers);
+        BuyerResponse listed = Assert.Single(buyers.Items);
         Assert.Equal(created.Id, listed.Id);
         Assert.Equal("Grace", listed.FirstName);
         Assert.Equal("Hopper", listed.LastName);
@@ -522,10 +523,10 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
-        BuyerResponse[]? activeBuyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? activeBuyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(activeBuyers);
-        Assert.Empty(activeBuyers);
+        Assert.Empty(activeBuyers.Items);
 
         Assert.Equal(HttpStatusCode.Created, replacementResponse.StatusCode);
         BuyerResponse? replacement =
@@ -587,11 +588,11 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
             "Ya existe un comprador con ese número de documento.",
             problem.Detail);
 
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
         BuyerResponse unchanged = Assert.Single(
-            buyers,
+            buyers.Items,
             buyer => buyer.Id == secondBuyer.Id);
         Assert.Equal("Grace", unchanged.FirstName);
         Assert.Equal("Hopper", unchanged.LastName);
@@ -642,10 +643,10 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
             "Ya existe un comprador con ese número de documento.",
             problem.Detail);
 
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        BuyerResponse listed = Assert.Single(buyers);
+        BuyerResponse listed = Assert.Single(buyers.Items);
         Assert.Equal(firstBuyer.Id, listed.Id);
         Assert.Equal("Ada", listed.FirstName);
         Assert.Equal("Lovelace", listed.LastName);
@@ -668,9 +669,9 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers = await response.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        Assert.Equal(2, buyers.Length);
+        Assert.Equal(2, buyers.Items.Count);
     }
 
     [Fact]
@@ -689,11 +690,11 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
             new Uri("/api/buyers", UriKind.Relative));
 
         // Assert
-        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers = await response.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
         Assert.Equal(
             ["BUY-ORDER-002", "BUY-ORDER-003", "BUY-ORDER-001"],
-            buyers.Select(buyer => buyer.DocumentNumber));
+            buyers.Items.Select(buyer => buyer.DocumentNumber));
     }
 
     [Fact]
@@ -711,9 +712,9 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
             new Uri("/api/buyers?search=MU%C3%91OZ", UriKind.Relative));
 
         // Assert
-        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers = await response.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        BuyerResponse buyer = Assert.Single(buyers);
+        BuyerResponse buyer = Assert.Single(buyers.Items);
         Assert.Equal("BUY-ACCENT-001", buyer.DocumentNumber);
     }
 
@@ -782,7 +783,7 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
-    public async Task GetBuyers_CapsDirectoryAt500Results()
+    public async Task GetBuyers_PaginatesDirectoryWithTotalCount()
     {
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
@@ -790,14 +791,14 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         await AuthenticateAsAdminAsync(client);
         await using (AetheriaParkDbContext db = new(_options))
         {
-            for (int index = 0; index < 501; index++)
+            for (int index = 0; index < 25; index++)
             {
                 _ = db.Buyers.Add(new Buyer
                 {
                     Id = Guid.CreateVersion7(),
                     FirstName = "Same",
-                    LastName = "Cap",
-                    DocumentNumber = $"BUY-CAP-{index:D3}",
+                    LastName = "Paged",
+                    DocumentNumber = $"BUY-PAGE-{index:D3}",
                 });
             }
 
@@ -806,21 +807,59 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Act
         HttpResponseMessage firstResponse = await client.GetAsync(
-            new Uri("/api/buyers", UriKind.Relative));
+            new Uri("/api/buyers?page=1&pageSize=10", UriKind.Relative));
         HttpResponseMessage secondResponse = await client.GetAsync(
-            new Uri("/api/buyers", UriKind.Relative));
+            new Uri("/api/buyers?page=2&pageSize=10", UriKind.Relative));
+        HttpResponseMessage beyondResponse = await client.GetAsync(
+            new Uri("/api/buyers?page=999&pageSize=10", UriKind.Relative));
 
         // Assert
-        BuyerResponse[]? firstPage =
-            await firstResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
-        BuyerResponse[]? secondPage =
-            await secondResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+        PagedResult<BuyerResponse>? firstPage =
+            await firstResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
+        PagedResult<BuyerResponse>? secondPage =
+            await secondResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(firstPage);
         Assert.NotNull(secondPage);
-        Assert.Equal(500, firstPage.Length);
+        Assert.Equal(10, firstPage.Items.Count);
+        Assert.Equal(10, secondPage.Items.Count);
+        Assert.Equal(1, firstPage.Page);
+        Assert.Equal(10, firstPage.PageSize);
+        Assert.True(firstPage.TotalCount >= 25);
         Assert.Equal(
-            firstPage.Select(buyer => buyer.DocumentNumber),
-            secondPage.Select(buyer => buyer.DocumentNumber));
+            (firstPage.TotalCount + firstPage.PageSize - 1) / firstPage.PageSize,
+            firstPage.TotalPages);
+        Assert.NotEqual(
+            firstPage.Items[0].DocumentNumber,
+            secondPage.Items[0].DocumentNumber);
+        PagedResult<BuyerResponse>? beyondPage =
+            await beyondResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
+        Assert.NotNull(beyondPage);
+        Assert.Empty(beyondPage.Items);
+        Assert.Equal(firstPage.TotalCount, beyondPage.TotalCount);
+    }
+
+    [Theory]
+    [InlineData("page=0&pageSize=10", "page")]
+    [InlineData("page=1&pageSize=15", "pageSize")]
+    public async Task GetBuyers_RejectsInvalidPagination(string query, string expectedField)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/buyers?{query}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Contains(expectedField, problem.Errors.Keys);
     }
 
     public static IEnumerable<object[]> InvalidBuyerValues()
@@ -918,10 +957,10 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
             error.Key.Equals(field, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(expectedMessage, fieldErrors.Value);
 
-        BuyerResponse[]? buyers =
-            await listResponse.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
-        Assert.Empty(buyers);
+        Assert.Empty(buyers.Items);
     }
 
     public static IEnumerable<object?[]> SearchCases()
@@ -971,15 +1010,15 @@ public sealed class BuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        BuyerResponse[]? buyers = await response.Content.ReadFromJsonAsync<BuyerResponse[]>();
+        PagedResult<BuyerResponse>? buyers = await response.Content.ReadFromJsonAsync<PagedResult<BuyerResponse>>();
         Assert.NotNull(buyers);
         if (expectedDocumentNumber is null)
         {
-            Assert.Empty(buyers);
+            Assert.Empty(buyers.Items);
         }
         else
         {
-            BuyerResponse buyer = Assert.Single(buyers);
+            BuyerResponse buyer = Assert.Single(buyers.Items);
             Assert.Equal(expectedDocumentNumber, buyer.DocumentNumber);
         }
     }

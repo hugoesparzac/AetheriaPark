@@ -24,7 +24,25 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         dbContext.Rides
             .AsNoTracking()
             .OrderBy(ride => ride.Name)
+            .ThenBy(ride => ride.Id)
             .ToListAsync(cancellationToken);
+
+    public Task<List<Ride>> GetPageAsync(
+        Guid? assignedEmployeeId,
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
+        BuildQuery(assignedEmployeeId)
+            .OrderBy(ride => ride.Name)
+            .ThenBy(ride => ride.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> CountAsync(
+        Guid? assignedEmployeeId,
+        CancellationToken cancellationToken) =>
+        BuildQuery(assignedEmployeeId).CountAsync(cancellationToken);
 
     public Task<List<Ride>> GetAssignedAsync(
         Guid employeeId,
@@ -53,6 +71,14 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         _ = dbContext.Rides.Add(ride);
         return Task.CompletedTask;
     }
+
+    private IQueryable<Ride> BuildQuery(Guid? assignedEmployeeId) =>
+        assignedEmployeeId is null
+            ? dbContext.Rides.AsNoTracking()
+            : dbContext.EmployeeRides
+                .AsNoTracking()
+                .Where(assignment => assignment.EmployeeId == assignedEmployeeId)
+                .Select(assignment => assignment.Ride);
 
     public void Remove(Ride ride) => _ = dbContext.Rides.Remove(ride);
 

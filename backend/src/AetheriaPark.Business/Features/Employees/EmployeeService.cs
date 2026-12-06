@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
 
@@ -49,14 +50,22 @@ public sealed class EmployeeService(
         return ToResponse(employee, assignedRides);
     }
 
-    public async Task<List<EmployeeResponse>> GetAllAsync(CancellationToken cancellationToken)
+    public async Task<PagedResult<EmployeeResponse>> GetPageAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
     {
-        List<Employee> employees = await employeeRepository.GetAllAsync(cancellationToken);
-        return employees
+        int totalCount = await employeeRepository.CountAsync(cancellationToken);
+        List<Employee> employees = await employeeRepository.GetPageAsync(
+            PageRequest.GetSkip(page, pageSize),
+            pageSize,
+            cancellationToken);
+        var items = employees
             .Select(employee => ToResponse(
                 employee,
                 employee.RideAssignments.Select(assignment => assignment.Ride).ToArray()))
             .ToList();
+        return new PagedResult<EmployeeResponse>(items, page, pageSize, totalCount);
     }
 
     public async Task<EmployeeResponse> GetByIdAsync(

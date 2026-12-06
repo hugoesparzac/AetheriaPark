@@ -1,4 +1,5 @@
 using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Rides;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,15 +15,37 @@ public sealed class RidesController(
 {
     [HttpGet]
     [Authorize(Roles = "Admin,RideOperator")]
-    [ProducesResponseType<RideResponse[]>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<RideResponse>>> GetRides(
-        CancellationToken cancellationToken)
+    [ProducesResponseType<PagedResult<RideResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResult<RideResponse>>> GetRides(
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<RideResponse> rides = await rideService.GetAllAsync(
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        PagedResult<RideResponse> rides = await rideService.GetPageAsync(
             ActorRole,
             ActorEmployeeId ?? Guid.Empty,
+            page,
+            pageSize,
             cancellationToken);
         return Ok(rides);
+    }
+
+    [HttpGet("options")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType<RideOptionResponse[]>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<RideOptionResponse>>> GetRideOptions(
+        CancellationToken cancellationToken)
+    {
+        List<RideOptionResponse> options =
+            await rideService.GetOptionsAsync(cancellationToken);
+        return Ok(options);
     }
 
     [HttpGet("{id:guid}")]

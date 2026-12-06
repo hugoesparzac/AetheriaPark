@@ -8,7 +8,15 @@ public interface IEmployeeRepository
         Guid employeeId,
         CancellationToken cancellationToken);
 
-    Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken);
+    Task<List<Employee>> GetPageAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken);
+
+    Task<int> CountAsync(CancellationToken cancellationToken);
+
+    Task<List<Employee>> GetAvailableForAccountAsync(
+        CancellationToken cancellationToken);
 
     Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
         Guid employeeId,

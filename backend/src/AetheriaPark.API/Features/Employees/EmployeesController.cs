@@ -1,4 +1,5 @@
 using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Employees;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,12 +14,23 @@ public sealed class EmployeesController(
     EmployeeRequestValidator employeeRequestValidator) : AetheriaParkControllerBase
 {
     [HttpGet]
-    [ProducesResponseType<EmployeeResponse[]>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<EmployeeResponse>>> GetEmployees(
-        CancellationToken cancellationToken)
+    [ProducesResponseType<PagedResult<EmployeeResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResult<EmployeeResponse>>> GetEmployees(
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        List<EmployeeResponse> employees =
-            await employeeService.GetAllAsync(cancellationToken);
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        PagedResult<EmployeeResponse> employees = await employeeService.GetPageAsync(
+            page,
+            pageSize,
+            cancellationToken);
         return Ok(employees);
     }
 

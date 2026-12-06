@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Data.Features.Buyers;
 
 namespace AetheriaPark.Business.Features.Buyers;
@@ -28,12 +29,20 @@ public sealed class BuyerService(IBuyerRepository buyerRepository)
         return ToResponse(buyer);
     }
 
-    public async Task<List<BuyerResponse>> GetAllAsync(
+    public async Task<PagedResult<BuyerResponse>> GetPageAsync(
         string? search,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken)
     {
-        List<Buyer> buyers = await buyerRepository.GetAllAsync(search, cancellationToken);
-        return buyers.Select(ToResponse).ToList();
+        int totalCount = await buyerRepository.CountAsync(search, cancellationToken);
+        List<Buyer> buyers = await buyerRepository.GetPageAsync(
+            search,
+            PageRequest.GetSkip(page, pageSize),
+            pageSize,
+            cancellationToken);
+        var items = buyers.Select(ToResponse).ToList();
+        return new PagedResult<BuyerResponse>(items, page, pageSize, totalCount);
     }
 
     public async Task<BuyerResponse> GetByIdAsync(

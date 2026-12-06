@@ -23,13 +23,33 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
                 employee => employee.Id == employeeId,
                 cancellationToken);
 
-    public Task<List<Employee>> GetAllAsync(CancellationToken cancellationToken) =>
+    public Task<List<Employee>> GetPageAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
         dbContext.Employees
             .AsNoTracking()
+            .AsSplitQuery()
             .Include(employee => employee.RideAssignments)
             .ThenInclude(assignment => assignment.Ride)
             .OrderBy(employee => employee.LastName)
             .ThenBy(employee => employee.FirstName)
+            .ThenBy(employee => employee.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> CountAsync(CancellationToken cancellationToken) =>
+        dbContext.Employees.AsNoTracking().CountAsync(cancellationToken);
+
+    public Task<List<Employee>> GetAvailableForAccountAsync(
+        CancellationToken cancellationToken) =>
+        dbContext.Employees
+            .AsNoTracking()
+            .Where(employee => !dbContext.Users.Any(user => user.EmployeeId == employee.Id))
+            .OrderBy(employee => employee.LastName)
+            .ThenBy(employee => employee.FirstName)
+            .ThenBy(employee => employee.Id)
             .ToListAsync(cancellationToken);
 
     public Task<List<EmployeeRide>> GetActiveRideAssignmentsAsync(
