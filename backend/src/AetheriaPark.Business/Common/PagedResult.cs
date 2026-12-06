@@ -6,5 +6,8 @@ public sealed record PagedResult<T>(
     int PageSize,
     int TotalCount)
 {
-    public int TotalPages => TotalCount == 0 ? 0 : (TotalCount + PageSize - 1) / PageSize;
+    public int TotalPages =>
+        TotalCount == 0 || PageSize <= 0
+            ? 0
+            : (TotalCount + PageSize - 1) / PageSize;
 }
