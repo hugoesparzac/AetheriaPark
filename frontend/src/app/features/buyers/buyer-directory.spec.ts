@@ -6,7 +6,10 @@ import { afterEach, vi } from 'vitest';
 import { BuyerDirectory } from './buyer-directory';
 
 describe('BuyerDirectory', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it('buyerDirectory_RegistersBuyer_AndDisplaysDirectory', async () => {
     // Arrange
@@ -135,7 +138,7 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
 
     // Act
-    setInputValue(fixture.nativeElement, '#buyer-search', '  ada  ');
+    scheduleSearch(fixture.nativeElement, '  ada  ');
     await waitForSearchDebounce();
     const searchRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada');
     searchRequest.flush(
@@ -156,7 +159,7 @@ describe('BuyerDirectory', () => {
       '[data-testid="buyer-row"]'
     ) as NodeListOf<HTMLElement>;
 
-    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    scheduleSearch(fixture.nativeElement, 'zzz');
     await waitForSearchDebounce();
     httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
@@ -357,7 +360,7 @@ describe('BuyerDirectory', () => {
     const initialText = fixture.nativeElement.textContent as string;
 
     // Act
-    setInputValue(fixture.nativeElement, '#buyer-search', 'ada');
+    scheduleSearch(fixture.nativeElement, 'ada');
     await waitForSearchDebounce();
     httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada').flush(
       paged([
@@ -428,7 +431,7 @@ describe('BuyerDirectory', () => {
     httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
-    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    scheduleSearch(fixture.nativeElement, 'zzz');
     await waitForSearchDebounce();
     httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
@@ -539,10 +542,10 @@ describe('BuyerDirectory', () => {
     httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
-    setInputValue(fixture.nativeElement, '#buyer-search', 'a');
+    scheduleSearch(fixture.nativeElement, 'a');
     await waitForSearchDebounce();
     const firstRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=a');
-    setInputValue(fixture.nativeElement, '#buyer-search', 'ab');
+    scheduleSearch(fixture.nativeElement, 'ab');
     await waitForSearchDebounce();
     const secondRequest = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ab');
 
@@ -770,8 +773,8 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
 
     // Act
-    setInputValue(fixture.nativeElement, '#buyer-search', 'a');
-    setInputValue(fixture.nativeElement, '#buyer-search', 'ab');
+    scheduleSearch(fixture.nativeElement, 'a');
+    scheduleSearch(fixture.nativeElement, 'ab');
     await waitForSearchDebounce();
     const request = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ab');
     request.flush(paged([]));
@@ -808,7 +811,7 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
 
     // Act
-    setInputValue(fixture.nativeElement, '#buyer-search', 'ada');
+    scheduleSearch(fixture.nativeElement, 'ada');
     await waitForSearchDebounce();
     const request = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=ada');
     fixture.detectChanges();
@@ -839,7 +842,7 @@ describe('BuyerDirectory', () => {
     httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
-    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    scheduleSearch(fixture.nativeElement, 'zzz');
     await waitForSearchDebounce();
     httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz').flush(paged([]));
     await fixture.whenStable();
@@ -872,7 +875,7 @@ describe('BuyerDirectory', () => {
     fixture.detectChanges();
 
     // Act
-    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    scheduleSearch(fixture.nativeElement, 'zzz');
     await waitForSearchDebounce();
     const repeatedSearch = httpMock.expectOne('/api/buyers?page=1&pageSize=10&search=zzz');
     repeatedSearch.flush(paged([]));
@@ -1049,13 +1052,13 @@ describe('BuyerDirectory', () => {
     httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged([]));
     await fixture.whenStable();
     fixture.detectChanges();
-    setInputValue(fixture.nativeElement, '#buyer-search', 'zzz');
+    scheduleSearch(fixture.nativeElement, 'zzz');
     fillValidBuyerForm(fixture.nativeElement);
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
 
     // Act
     form.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
+    fixture.detectChanges();
     httpMock.expectOne({ method: 'POST', url: '/api/buyers' }).flush({
       id: 'buyer-1',
       firstName: 'Ada',
@@ -1076,7 +1079,6 @@ describe('BuyerDirectory', () => {
         },
       ])
     );
-    await fixture.whenStable();
     fixture.detectChanges();
     await waitForSearchDebounce();
 
@@ -1240,8 +1242,14 @@ function fillValidBuyerForm(root: HTMLElement): void {
   setInputValue(root, '#buyer-phone', '555-0100');
 }
 
+function scheduleSearch(root: HTMLElement, value: string): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  setInputValue(root, '#buyer-search', value);
+}
+
 async function waitForSearchDebounce(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 350));
+  await vi.advanceTimersByTimeAsync(300);
+  vi.useRealTimers();
 }
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
