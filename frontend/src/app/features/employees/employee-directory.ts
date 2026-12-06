@@ -36,6 +36,7 @@ export class EmployeeDirectory {
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly successMessage = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
   protected readonly ridesError = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
@@ -88,6 +89,7 @@ export class EmployeeDirectory {
     this.editingId.set(employee.id);
     this.editingName.set(`${employee.firstName} ${employee.lastName}`);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.form.setValue({
       firstName: employee.firstName,
       lastName: employee.lastName,
@@ -101,6 +103,7 @@ export class EmployeeDirectory {
 
   protected cancelEdit(): void {
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.clearEditState();
   }
 
@@ -121,6 +124,7 @@ export class EmployeeDirectory {
 
     this.busy.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.employeeService.remove(employee.id).subscribe({
       next: () => {
         this.busy.set(false);
@@ -164,6 +168,7 @@ export class EmployeeDirectory {
     this.busy.set(true);
     this.saving.set(true);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     const editingId = this.editingId();
     const request =
       editingId === null
@@ -174,6 +179,13 @@ export class EmployeeDirectory {
         this.busy.set(false);
         this.saving.set(false);
         this.clearEditState();
+        if (editingId === null) {
+          this.page.set(1);
+          this.successMessage.set('Empleado registrado.');
+        } else {
+          this.successMessage.set('Empleado actualizado.');
+        }
+
         this.loadEmployees();
       },
       error: (error: unknown) => {

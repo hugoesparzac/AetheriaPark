@@ -6,6 +6,10 @@
     </div>
   </header>
 
+  @if (successMessage()) {
+    <p class="form-success" role="status">{{ successMessage() }}</p>
+  }
+
   @if (listError()) {
     <p class="form-error" role="alert">{{ listError() }}</p>
   }

@@ -37,6 +37,7 @@ export class RideCatalog {
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingScheduleId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly successMessage = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
   protected readonly scheduleError = signal<string | null>(null);
   protected readonly editingRide = computed(
@@ -78,6 +79,7 @@ export class RideCatalog {
   protected editRide(ride: Ride): void {
     this.editingId.set(ride.id);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.scheduleError.set(null);
     this.resetScheduleForm();
     this.loadSchedules(ride.id);
@@ -94,6 +96,7 @@ export class RideCatalog {
     this.schedulesRequestId++;
     this.schedules.set([]);
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.scheduleError.set(null);
     this.resetForm();
     this.resetScheduleForm();
@@ -105,6 +108,7 @@ export class RideCatalog {
     }
 
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     this.rideService.remove(ride.id).subscribe({
       next: () => {
         if (this.editingId() === ride.id) {
@@ -133,6 +137,7 @@ export class RideCatalog {
     const editingId = this.editingId();
 
     this.errorMessage.set(null);
+    this.successMessage.set(null);
     const request =
       editingId === null
         ? this.rideService.create(input)
@@ -141,6 +146,13 @@ export class RideCatalog {
       next: () => {
         this.editingId.set(null);
         this.resetForm();
+        if (editingId === null) {
+          this.page.set(1);
+          this.successMessage.set('Atracción registrada.');
+        } else {
+          this.successMessage.set('Atracción actualizada.');
+        }
+
         this.loadRides();
       },
       error: (error: unknown) => this.errorMessage.set(rideErrorMessage(error)),

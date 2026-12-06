@@ -515,6 +515,59 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_resetsPageAndAnnouncesCreate', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const rides = Array.from({ length: 10 }, (_, index) => ({
+      id: `ride-${index}`,
+      name: `Ride${index}`,
+      description: null,
+      ticketPrice: 100,
+      isActive: true,
+    }));
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged(rides, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(
+      fixture.nativeElement.querySelectorAll('.pagination button')
+    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/rides?page=2&pageSize=10').flush(paged(rides, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(fixture.nativeElement, '#ride-name', 'Nueva Atracción');
+    setInputValue(fixture.nativeElement, '#ride-price', '100');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/rides' }).flush({
+      id: 'ride-new',
+      name: 'Nueva Atracción',
+      description: null,
+      ticketPrice: 100,
+      isActive: true,
+    });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged(rides, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Atracción registrada.');
+    expect(text).toContain('Página 1 de 3');
+    httpMock.verify();
+  });
+
   it('rideCatalog_showsSpanishFieldErrors_andSkipsRequest_whenFormIsInvalid', async () => {
     // Arrange
     TestBed.configureTestingModule({

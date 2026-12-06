@@ -223,6 +223,65 @@ describe('EmployeeDirectory', () => {
     httpMock.verify();
   });
 
+  it('employeeDirectory_resetsPageAndAnnouncesCreate', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const employees = Array.from({ length: 10 }, (_, index) => ({
+      id: `employee-${index}`,
+      firstName: `Employee${index}`,
+      lastName: 'Page',
+      documentNumber: `EMP-${index}`,
+      email: `employee${index}@example.com`,
+      phone: null,
+      role: 'RideOperator' as const,
+      assignedRides: [],
+    }));
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged(employees, 1, 10, 25));
+    httpMock.expectOne('/api/rides/options').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(
+      fixture.nativeElement.querySelectorAll('.pagination button')
+    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/employees?page=2&pageSize=10').flush(paged(employees, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fillValidEmployeeForm(fixture.nativeElement);
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/employees' }).flush({
+      id: 'employee-new',
+      firstName: 'Grace',
+      lastName: 'Hopper',
+      documentNumber: 'EMP-001',
+      email: 'grace@example.com',
+      phone: null,
+      role: 'RideOperator',
+      assignedRides: [],
+    });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged(employees, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Empleado registrado.');
+    expect(text).toContain('Página 1 de 3');
+    httpMock.verify();
+  });
+
   it('employeeDirectory_validatesRequiredFieldsAndEmailInSpanish', async () => {
     // Arrange
     TestBed.configureTestingModule({
