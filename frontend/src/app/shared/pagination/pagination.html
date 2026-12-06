@@ -5,9 +5,9 @@
   <div class="pagination-controls">
     <label class="pagination-size">
       <span>Por página</span>
-      <select [value]="pageSize()" [disabled]="disabled()" (change)="changePageSize($event)">
+      <select [disabled]="disabled()" (change)="changePageSize($event)">
         @for (size of pageSizes; track size) {
-          <option [value]="size">{{ size }}</option>
+          <option [value]="size" [selected]="size === pageSize()">{{ size }}</option>
         }
       </select>
     </label>

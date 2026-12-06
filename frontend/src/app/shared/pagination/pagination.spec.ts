@@ -79,6 +79,24 @@ describe('Pagination', () => {
     expect(host.pageSizeChanges).toEqual([30]);
   });
 
+  it('pagination_selectsCurrentPageSize', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.pageSize.set(30);
+
+    // Act
+    fixture.detectChanges();
+    const select = (fixture.nativeElement as HTMLElement).querySelector(
+      'select'
+    ) as HTMLSelectElement;
+    const selectedOption = Array.from(select.options).find((option) => option.selected);
+
+    // Assert
+    expect(select.value).toBe('30');
+    expect(selectedOption?.value).toBe('30');
+  });
+
   it('pagination_rendersEmptyRangeWithoutNavigation', () => {
     // Arrange
     TestBed.configureTestingModule({ imports: [PaginationHost] });
