@@ -10,7 +10,7 @@ These conventions apply to every backend endpoint and its Angular consumer. Keep
 - `RideAccessDeniedException` returns `403` with a `problem+json` body; it no longer returns an empty body.
 - Request validation uses `[ApiController]` model state plus FluentValidation through `ValidateRequestAsync`. Invalid requests return `ValidationProblemDetails` with Spanish UI messages.
 - `ValidatePagination` rejects invalid `page` / `pageSize` values with `400 ValidationProblemDetails`.
-- When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests.
+- When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests. Defensive mappings that HTTP validators cannot reach may be covered by a handler unit test instead.
 
 ## 2. Pagination
 
@@ -27,14 +27,15 @@ Directory endpoints return a paged envelope instead of a bare array:
 ```
 
 - Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
-- Paged endpoints: `GET /api/buyers` (also accepts `search`), `GET /api/employees`, `GET /api/rides`, and `GET /api/users`.
+- Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, and `GET /api/users`.
 - Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
 - Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
 - Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
 - Unpaged picker endpoints stay outside the envelope because selects need the complete catalog:
   - `GET /api/rides/options` (Admin only): `{ id, name, isActive }`
   - `GET /api/users/available-employees` (Admin only): `{ id, name, role }`
-- The Angular `shared/pagination` component renders the range, page-size selector, and previous/next controls. Services return `PagedResult<T>`; directory components own `page`, `pageSize`, and `totalCount` signals.
+- Angular directories extend `shared/pagination/paged-directory.ts`, which owns `page`, `pageSize`, and `totalCount`, sequences loads, and clamps the page when `totalCount` shrinks. Services return `PagedResult<T>`.
+- The shared `app-pagination` component renders the range, page-size selector, and previous/next controls. It hides when there are no records or everything fits on one default-size page, but keeps the pager visible for non-default page sizes so the selector remains reachable. Navigation uses `aria-disabled` to preserve focus.
 - Pagination needs no database migration.
 
 ## 3. Logging
@@ -45,13 +46,13 @@ Directory endpoints return a paged envelope instead of a bare array:
   - Daily rolling file `logs/aetheriapark-.log`, retaining 14 files, outside the `Testing` environment.
   - Tests run with console logging only and must not create log files.
 - `UseSerilogRequestLogging` wraps `UseExceptionHandler` so domain exceptions handled by the API keep their real status code in request logs. It enriches request completion events with `UserId` and `Role` when a token is present.
-- Warning-level events: mapped 4xx domain responses, rejected logins, invalidated sessions, and rate-limit rejections. Unhandled exceptions keep the built-in error path.
+- Warning-level events: mapped 4xx domain responses, rejected logins, and rate-limit rejections. Unhandled exceptions keep the built-in error path.
 - Never log passwords, tokens, or full request bodies. Prefer structured message templates (`{Property}`) over string interpolation.
 
 ## 4. Rate Limiting
 
 - Only the login endpoint is rate limited today: fixed window of **5 requests per minute per client IP**, no queue.
-- Behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so the limiter sees the real client IP.
+- Behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` (and optionally `ForwardedHeaders:ForwardLimit`, default `1`) so the limiter sees the real client IP.
 - When the client IP is unavailable (for example, a Unix-socket deployment), the limiter partitions by connection identifier. This avoids one shared bucket locking every client out, but a client that reconnects receives a fresh window.
 - Rejections return `429 problem+json`, a `Retry-After` header derived from `MetadataName.RetryAfter`, and a warning log entry.
 - A global API limiter is intentionally omitted for this internal portal. Revisit only as an explicit decision with tuning for integration tests.
