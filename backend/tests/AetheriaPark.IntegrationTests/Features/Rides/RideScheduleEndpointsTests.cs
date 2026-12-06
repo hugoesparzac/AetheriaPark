@@ -294,6 +294,61 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
     }
 
     [Fact]
+    public async Task PutSchedule_UnknownSchedule_Returns404SpanishProblem()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/rides/{rideId}/schedules/{Guid.CreateVersion7()}",
+            new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "10:00:00",
+                EndTime = "11:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Franja no encontrada", problem.Title);
+        Assert.Equal("La franja no existe.", problem.Detail);
+    }
+
+    [Fact]
     public async Task DeleteSchedule_SoftDeletesAndWindowReusable()
     {
         // Arrange
