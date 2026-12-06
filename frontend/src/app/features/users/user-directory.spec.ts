@@ -242,9 +242,9 @@ describe('UserDirectory', () => {
     httpMock.expectOne('/api/users/available-employees').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
-    const next = Array.from(
-      fixture.nativeElement.querySelectorAll('.pagination button')
-    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
 
     // Act
     next.click();

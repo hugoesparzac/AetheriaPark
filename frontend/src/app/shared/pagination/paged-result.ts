@@ -17,4 +17,3 @@ export function resolvePage(page: number, pageSize: number, totalCount: number):
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   return Math.min(Math.max(1, page), totalPages);
 }
-

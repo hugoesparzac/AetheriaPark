@@ -534,9 +534,9 @@ describe('RideCatalog', () => {
     httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged(rides, 1, 10, 25));
     await fixture.whenStable();
     fixture.detectChanges();
-    const next = Array.from(
-      fixture.nativeElement.querySelectorAll('.pagination button')
-    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
     next.click();
     await fixture.whenStable();
     httpMock.expectOne('/api/rides?page=2&pageSize=10').flush(paged(rides, 2, 10, 25));
@@ -587,9 +587,9 @@ describe('RideCatalog', () => {
     httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged(rides, 1, 10, 25));
     await fixture.whenStable();
     fixture.detectChanges();
-    const next = Array.from(
-      fixture.nativeElement.querySelectorAll('.pagination button')
-    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
 
     // Act
     next.click();
