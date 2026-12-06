@@ -193,7 +193,7 @@ try
         _ = options.AddPolicy(
             RateLimitPolicies.Login,
             context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                LoginRateLimitPartition.GetKey(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 5,
