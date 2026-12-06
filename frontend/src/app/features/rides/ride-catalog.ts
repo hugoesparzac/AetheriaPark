@@ -37,6 +37,7 @@ export class RideCatalog {
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingScheduleId = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
   protected readonly scheduleError = signal<string | null>(null);
   protected readonly editingRide = computed(
     () => this.rides().find((ride) => ride.id === this.editingId()) ?? null
@@ -288,6 +289,7 @@ export class RideCatalog {
 
   private loadRides(): void {
     this.ridesLoading.set(true);
+    this.listError.set(null);
     this.rideService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
         const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
@@ -300,10 +302,11 @@ export class RideCatalog {
         this.rides.set(result.items);
         this.totalCount.set(result.totalCount);
         this.ridesLoading.set(false);
+        this.listError.set(null);
       },
       error: () => {
         this.ridesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+        this.listError.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
       },
     });
   }

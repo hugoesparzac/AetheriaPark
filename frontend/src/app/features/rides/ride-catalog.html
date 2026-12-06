@@ -6,6 +6,10 @@
     </div>
   </header>
 
+  @if (listError()) {
+    <p class="form-error" role="alert">{{ listError() }}</p>
+  }
+
   @if (!isRideOperator() || editingId()) {
     <form class="ride-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
       <div class="field">

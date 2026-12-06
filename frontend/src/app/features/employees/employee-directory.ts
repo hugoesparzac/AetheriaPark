@@ -36,6 +36,8 @@ export class EmployeeDirectory {
   protected readonly busy = signal(false);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
+  protected readonly ridesError = signal<string | null>(null);
   protected readonly form = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
     lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -219,6 +221,7 @@ export class EmployeeDirectory {
 
   private loadEmployees(): void {
     this.employeesLoading.set(true);
+    this.listError.set(null);
     this.employeeService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
         const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
@@ -231,24 +234,27 @@ export class EmployeeDirectory {
         this.employees.set(result.items);
         this.totalCount.set(result.totalCount);
         this.employeesLoading.set(false);
+        this.listError.set(null);
       },
       error: () => {
         this.employeesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar los empleados. Intenta nuevamente.');
+        this.listError.set('No se pudieron cargar los empleados. Intenta nuevamente.');
       },
     });
   }
 
   private loadRides(): void {
     this.ridesLoading.set(true);
+    this.ridesError.set(null);
     this.rideService.options().subscribe({
       next: (rides) => {
         this.rides.set(rides);
         this.ridesLoading.set(false);
+        this.ridesError.set(null);
       },
       error: () => {
         this.ridesLoading.set(false);
-        this.errorMessage.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
+        this.ridesError.set('No se pudieron cargar las atracciones. Intenta nuevamente.');
       },
     });
   }

@@ -630,6 +630,38 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_rideOperator_seesCatalogLoadError', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock
+      .expectOne('/api/rides?page=1&pageSize=10')
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain(
+      'No se pudieron cargar las atracciones. Intenta nuevamente.'
+    );
+    httpMock.verify();
+  });
+
   it('rideCatalog_skipsDelete_whenConfirmationIsCancelled', async () => {
     // Arrange
     TestBed.configureTestingModule({

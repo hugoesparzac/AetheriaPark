@@ -10,6 +10,14 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  @if (listError()) {
+    <p class="form-error" role="alert">{{ listError() }}</p>
+  }
+
+  @if (ridesError()) {
+    <p class="form-error" role="alert">{{ ridesError() }}</p>
+  }
+
   <form class="employee-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <h3 class="form-title">
       {{ editingId() ? 'Editar empleado: ' + editingName() : 'Registrar empleado' }}

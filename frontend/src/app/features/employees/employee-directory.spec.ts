@@ -449,6 +449,90 @@ describe('EmployeeDirectory', () => {
     httpMock.verify();
   });
 
+  it('employeeDirectory_clearsListError_afterSuccessfulPageRetry', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const employees = Array.from({ length: 10 }, (_, index) => ({
+      id: `employee-${index}`,
+      firstName: `Employee${index}`,
+      lastName: 'Page',
+      documentNumber: `EMP-${index}`,
+      email: `employee${index}@example.com`,
+      phone: null,
+      role: 'RideOperator' as const,
+      assignedRides: [],
+    }));
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged(employees, 1, 10, 25));
+    httpMock.expectOne('/api/rides/options').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const buttons = (): HTMLButtonElement[] =>
+      Array.from(fixture.nativeElement.querySelectorAll('.pagination button'));
+    const next = buttons().find((button) =>
+      button.textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
+
+    // Act
+    next.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne('/api/employees?page=2&pageSize=10')
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const errorVisible = (fixture.nativeElement.textContent as string).includes(
+      'No se pudieron cargar los empleados. Intenta nuevamente.'
+    );
+    const previous = buttons().find((button) =>
+      button.textContent?.includes('Anterior')
+    ) as HTMLButtonElement;
+    previous.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged(employees, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(errorVisible).toBe(true);
+    expect(fixture.nativeElement.textContent).not.toContain(
+      'No se pudieron cargar los empleados. Intenta nuevamente.'
+    );
+    httpMock.verify();
+  });
+
+  it('employeeDirectory_showsRideOptionsError', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    // Act
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged([]));
+    httpMock
+      .expectOne('/api/rides/options')
+      .flush({ title: 'Error' }, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain(
+      'No se pudieron cargar las atracciones. Intenta nuevamente.'
+    );
+    httpMock.verify();
+  });
+
   it('employeeDirectory_showsServerErrorMessage', async () => {
     // Arrange
     TestBed.configureTestingModule({
