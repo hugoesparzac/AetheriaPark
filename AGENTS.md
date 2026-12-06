@@ -29,6 +29,10 @@ Internal web management system for a **single amusement park** (no multi-tenancy
   - Architecture: 3-layer **N-Tier** (`AetheriaPark.API -> AetheriaPark.Business -> AetheriaPark.Data`) organized **by feature** under `Features/` (`Auth`, `Users`, `Employees`, `Buyers`, `Rides`, `Sales`, `Tickets`, `Reports`).
   - **Strict Layer Boundary:** `AetheriaPark.API` MUST NOT reference `AetheriaPark.Data`. Register persistence in `AetheriaPark.Data/Persistence/DependencyInjection.cs` (`AddDataServices`) and invoke it from `AetheriaPark.Business/Common/DependencyInjection.cs` (`AddBusinessServices`).
   - **Response DTOs:** API controllers return Business-layer DTOs; never expose `AetheriaPark.Data` entities from endpoints.
+  - **API Error Contract:** Domain exceptions are mapped centrally by `AetheriaPark.API/Common/DomainExceptionHandler.cs` (`IExceptionHandler` + `ProblemDetails`); controllers inherit `AetheriaParkControllerBase` and MUST NOT catch or map domain exceptions themselves. Add every new domain exception to the handler and cover its status in integration tests. Unknown exceptions fall back to a generic `500` without stack traces.
+  - **Pagination Contract:** Directory endpoints (`buyers`, `employees`, `rides`, `users`) return `PagedResult<T>` (`items`, `page`, `pageSize`, `totalCount`, `totalPages`); `pageSize` accepts only `10`, `30`, or `100`. Repositories expose `CountAsync` + `GetPageAsync` with deterministic ordering and an `Id` tiebreaker; count and page queries run sequentially. Selection controls use the unpaged `GET /api/rides/options` and `GET /api/users/available-employees` endpoints. Angular directories use the shared `shared/pagination` component.
+  - **Logging:** Serilog.AspNetCore with console + daily rolling file sinks (`logs/`, 14 files); `UseSerilogRequestLogging` enriches `UserId`/`Role`; `Testing` uses console only. Never log passwords or tokens.
+  - **Rate Limiting:** Only `/api/auth/login` is limited (5/minute per client IP, fixed window, no queue). Rejections return `429 problem+json` with `Retry-After` from limiter metadata. A global limiter is intentionally omitted.
   - Persistence & Validation: PostgreSQL 16 (via `compose.yaml`), **EF Core Fluent API** (`IEntityTypeConfiguration<T>` per feature; avoid Data Annotations for schema mapping), `snake_case` schema naming, UUIDv7 PKs (`Guid.CreateVersion7()`), `SaveChangesInterceptor` for audit/soft-delete fields (`created_at`, `updated_at`, `created_by`/`updated_by` from the JWT `userId` claim, `deleted_at`), `xmin` optimistic concurrency, and **FluentValidation** in `AetheriaPark.Business`.
   - API Docs & Auth: JWT Bearer authentication + native .NET 10 OpenAPI (`Microsoft.OpenApi` v2.x; `Microsoft.OpenApi.Models` does not exist) with **Scalar** (`/scalar/v1`, `/openapi/v1.json`).
   - Testing Framework: Strictly **xUnit** (`[Fact]`, `[Theory]`). Never use MSTest or NUnit.
@@ -39,8 +43,9 @@ Internal web management system for a **single amusement park** (no multi-tenancy
   - Testing Framework: Strictly **Vitest**. Never use Jasmine/Karma or Jest.
 
 ## Reference Documentation (Source of Truth)
-Consult these files in `docs/` before creating or modifying entities, EF Core configurations, migrations, services, or reporting queries:
+Consult these files in `docs/` before creating or modifying entities, EF Core configurations, migrations, services, controllers, or reporting queries:
 - `docs/assumptions.md`: Authoritative domain rules, schedule boundary semantics (`start_time <= usage_time < end_time`), auditing, soft-delete cascading, and reporting definitions.
+- `docs/api_conventions.md`: Error mapping, pagination envelopes, Serilog logging, rate limiting, and DTO mapping rules.
 - `docs/uml_class_diagram.md`: Domain entities, `AuditableEntity` base class, `EmployeeRole` enum (`Admin`, `RideOperator`), and cardinalities.
 - `docs/relational_model.dbml`: PostgreSQL tables, foreign keys, partial unique indexes (`WHERE deleted_at IS NULL`), and check constraints.
 - `docs/data_dictionary.md`: Exact `snake_case` column names, data types, nullability, and index names.
@@ -58,7 +63,7 @@ Consult these files in `docs/` before creating or modifying entities, EF Core co
 
 ## Testing Strategy (for `/pair`)
 - **Business Logic & Validation (`AetheriaPark.UnitTests`):** xUnit `[Fact]` / `[Theory]` testing services and validators in isolation—especially operating-hour boundary checks, overlapping schedules, unique ticket code generation, and role/domain errors.
-- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, role authorization (`RideOperator` vs. `Admin`), immediate session revocation and live role updates on existing tokens, EF Core constraints (partial unique indexes including case-insensitive ride names via `LOWER(name)`, usernames via `LOWER(username)`, and buyer documents via `LOWER(document_number)`, unique ticket code, soft deletes), audit attribution, and the 7+ aggregate reporting queries.
+- **API, Persistence & Reports (`AetheriaPark.IntegrationTests`):** xUnit integration tests verifying HTTP contracts, paged envelopes and invalid page parameters, centralized exception mapping, role authorization (`RideOperator` vs. `Admin`), immediate session revocation and live role updates on existing tokens, EF Core constraints (partial unique indexes including case-insensitive ride names via `LOWER(name)`, usernames via `LOWER(username)`, and buyer documents via `LOWER(document_number)`, unique ticket code, soft deletes), audit attribution, and the 7+ aggregate reporting queries.
 - **Frontend Behavior (`frontend/`):** Vitest tests verifying role guards (`admin.guard.ts`, `ride-operator.guard.ts`), reactive form validation (including out-of-hours warnings), Signals state, catalog CRUD interactions, responsive portal navigation, and component interactions.
 - **Manual Verification:** Visual polish and responsive layout (desktop/mobile in a real browser), Scalar UI interactive auth flow, and full-stack smoke testing with Docker PostgreSQL.
 

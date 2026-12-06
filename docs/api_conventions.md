@@ -1,0 +1,61 @@
+# API & Cross-Cutting Conventions — AetheriaPark
+
+These conventions apply to every backend endpoint and its Angular consumer. Keep them in sync with the code when an API contract or cross-cutting policy changes.
+
+## 1. Error Handling
+
+- Domain exceptions are translated centrally by `AetheriaPark.API/Common/DomainExceptionHandler.cs`, an `IExceptionHandler` registered with `AddExceptionHandler` + `AddProblemDetails`.
+- Controllers inherit `AetheriaParkControllerBase` and do **not** catch domain exceptions. The handler maps each business exception to a `ProblemDetails` response (status, Spanish `Title`, domain `Detail`).
+- Unknown exceptions fall through to the built-in exception handler and return a generic `500 problem+json` without exposing stack traces or internal messages.
+- `RideAccessDeniedException` returns `403` with a `problem+json` body; it no longer returns an empty body.
+- Request validation uses `[ApiController]` model state plus FluentValidation through `ValidateRequestAsync`. Invalid requests return `ValidationProblemDetails` with Spanish UI messages.
+- `ValidatePagination` rejects invalid `page` / `pageSize` values with `400 ValidationProblemDetails`.
+- When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests.
+
+## 2. Pagination
+
+Directory endpoints return a paged envelope instead of a bare array:
+
+```json
+{
+  "items": [],
+  "page": 1,
+  "pageSize": 10,
+  "totalCount": 0,
+  "totalPages": 0
+}
+```
+
+- Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
+- Paged endpoints: `GET /api/buyers` (also accepts `search`), `GET /api/employees`, `GET /api/rides`, and `GET /api/users`.
+- Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
+- Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
+- Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
+- Unpaged picker endpoints stay outside the envelope because selects need the complete catalog:
+  - `GET /api/rides/options` (Admin only): `{ id, name, isActive }`
+  - `GET /api/users/available-employees` (Admin only): `{ id, name, role }`
+- The Angular `shared/pagination` component renders the range, page-size selector, and previous/next controls. Services return `PagedResult<T>`; directory components own `page`, `pageSize`, and `totalCount` signals.
+- Pagination needs no database migration.
+
+## 3. Logging
+
+- Logging uses **Serilog.AspNetCore** configured from the `Serilog` section in `appsettings.json` and replaced by the bootstrap logger + `AddSerilog` in `Program.cs`.
+- Sinks:
+  - Console for every environment.
+  - Daily rolling file `logs/aetheriapark-.log`, retaining 14 files, outside the `Testing` environment.
+  - Tests run with console logging only and must not create log files.
+- `UseSerilogRequestLogging` runs after `UseExceptionHandler` and enriches request completion events with `UserId` and `Role` when a token is present.
+- Warning-level events: mapped 4xx domain responses, rejected logins, invalidated sessions, and rate-limit rejections. Unhandled exceptions keep the built-in error path.
+- Never log passwords, tokens, or full request bodies. Prefer structured message templates (`{Property}`) over string interpolation.
+
+## 4. Rate Limiting
+
+- Only the login endpoint is rate limited today: fixed window of **5 requests per minute per client IP**, no queue.
+- Behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so the limiter sees the real client IP.
+- Rejections return `429 problem+json`, a `Retry-After` header derived from `MetadataName.RetryAfter`, and a warning log entry.
+- A global API limiter is intentionally omitted for this internal portal. Revisit only as an explicit decision with tuning for integration tests.
+
+## 5. DTO Mapping
+
+- No AutoMapper. Each Business service exposes private manual `ToResponse` mapping methods; keep DTOs read-only records.
+- Report queries (Admin only) project directly in the database with `Select` + `AsNoTracking()`; never load entity graphs and map them in memory.
