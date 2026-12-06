@@ -42,8 +42,10 @@ export class Pagination {
 
   protected changePageSize(event: Event): void {
     const value = Number((event.target as HTMLSelectElement).value);
-    if (value !== this.pageSize()) {
-      this.pageSizeChange.emit(value);
+    if (!PAGE_SIZES.some((size) => size === value) || value === this.pageSize()) {
+      return;
     }
+
+    this.pageSizeChange.emit(value);
   }
 }

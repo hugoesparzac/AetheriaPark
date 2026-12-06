@@ -99,6 +99,29 @@ describe('Pagination', () => {
     expect(host.pageSizeChanges).toEqual([30]);
   });
 
+  it('pagination_ignoresInvalidPageSize', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    const select = (fixture.nativeElement as HTMLElement).querySelector(
+      'select'
+    ) as HTMLSelectElement;
+    const tamperedOption = document.createElement('option');
+    tamperedOption.value = '25';
+    tamperedOption.text = '25';
+    select.appendChild(tamperedOption);
+
+    // Act
+    select.value = '25';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.pageSizeChanges).toEqual([]);
+  });
+
   it('pagination_selectsCurrentPageSize', () => {
     // Arrange
     TestBed.configureTestingModule({ imports: [PaginationHost] });
