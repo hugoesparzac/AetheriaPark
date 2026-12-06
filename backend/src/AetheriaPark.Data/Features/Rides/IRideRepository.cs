@@ -21,8 +21,6 @@ public interface IRideRepository
         Guid? assignedEmployeeId,
         CancellationToken cancellationToken);
 
-    Task<List<Ride>> GetAssignedAsync(Guid employeeId, CancellationToken cancellationToken);
-
     Task<bool> ExistsByNameAsync(
         string name,
         Guid? excludeRideId,

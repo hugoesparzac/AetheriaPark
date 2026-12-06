@@ -341,14 +341,6 @@ public sealed class RideServiceTests
             return Task.FromResult(count);
         }
 
-        public Task<List<Ride>> GetAssignedAsync(
-            Guid employeeId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(
-                Rides.Where(ride => AssignedRideIds.Contains(ride.Id))
-                    .OrderBy(ride => ride.Name, StringComparer.Ordinal)
-                    .ToList());
-
         public Task<bool> ExistsByNameAsync(
             string name,
             Guid? excludeRideId,
