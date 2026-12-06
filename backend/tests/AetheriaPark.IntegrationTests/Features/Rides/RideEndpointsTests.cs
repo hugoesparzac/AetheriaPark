@@ -550,7 +550,7 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
-    public async Task GetRide_RideOperatorUnassigned_Returns403WithoutPayload()
+    public async Task GetRide_RideOperatorUnassigned_Returns403Problem()
     {
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
@@ -581,7 +581,13 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Acceso denegado", problem.Title);
+        Assert.Equal((int)HttpStatusCode.Forbidden, problem.Status);
     }
 
     [Fact]

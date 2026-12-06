@@ -21,6 +21,7 @@ const string FrontendCorsPolicy = "Frontend";
 builder.Services.AddControllers(options =>
     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
 builder.Services.AddProblemDetails();
+_ = builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 _ = builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = context =>

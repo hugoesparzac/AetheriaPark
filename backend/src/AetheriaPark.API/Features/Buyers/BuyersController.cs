@@ -1,5 +1,5 @@
+using AetheriaPark.API.Common;
 using AetheriaPark.Business.Features.Buyers;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +10,7 @@ namespace AetheriaPark.API.Features.Buyers;
 [Authorize(Roles = "Admin")]
 public sealed class BuyersController(
     BuyerService buyerService,
-    BuyerRequestValidator buyerRequestValidator) : ControllerBase
+    BuyerRequestValidator buyerRequestValidator) : AetheriaParkControllerBase
 {
     private const int MaxSearchLength = 255;
 
@@ -44,20 +44,8 @@ public sealed class BuyersController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            BuyerResponse buyer = await buyerService.GetByIdAsync(id, cancellationToken);
-            return Ok(buyer);
-        }
-        catch (BuyerNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Comprador no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        BuyerResponse buyer = await buyerService.GetByIdAsync(id, cancellationToken);
+        return Ok(buyer);
     }
 
     [HttpPost]
@@ -70,50 +58,17 @@ public sealed class BuyersController(
         [FromBody] BuyerRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(buyerRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await buyerRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            BuyerResponse response = await buyerService.CreateAsync(request, cancellationToken);
-            return Created(
-                new Uri($"/api/buyers/{response.Id}", UriKind.Relative),
-                response);
-        }
-        catch (BuyerDocumentConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Documento duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (BuyerConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        BuyerResponse response = await buyerService.CreateAsync(request!, cancellationToken);
+        return Created(
+            new Uri($"/api/buyers/{response.Id}", UriKind.Relative),
+            response);
     }
 
     [HttpPut("{id:guid}")]
@@ -128,60 +83,18 @@ public sealed class BuyersController(
         [FromBody] BuyerRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(buyerRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await buyerRequestValidator.ValidateAsync(
-            request,
+        BuyerResponse response = await buyerService.UpdateAsync(
+            id,
+            request!,
             cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            BuyerResponse response = await buyerService.UpdateAsync(
-                id,
-                request,
-                cancellationToken);
-            return Ok(response);
-        }
-        catch (BuyerNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Comprador no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
-        catch (BuyerDocumentConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Documento duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (BuyerConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        return Ok(response);
     }
 
     [HttpDelete("{id:guid}")]
@@ -194,36 +107,7 @@ public sealed class BuyersController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await buyerService.DeleteAsync(id, cancellationToken);
-            return NoContent();
-        }
-        catch (BuyerNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Comprador no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
-        catch (BuyerConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
+        await buyerService.DeleteAsync(id, cancellationToken);
+        return NoContent();
     }
-
-    private ValidationProblemDetails CreateValidationProblem() =>
-        new(ModelState)
-        {
-            Title = "Datos inválidos",
-            Detail = "Revisa los campos del formulario.",
-            Status = StatusCodes.Status400BadRequest,
-        };
 }

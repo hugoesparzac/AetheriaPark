@@ -1,5 +1,5 @@
+using AetheriaPark.API.Common;
 using AetheriaPark.Business.Features.Employees;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +10,7 @@ namespace AetheriaPark.API.Features.Employees;
 [Authorize(Roles = "Admin")]
 public sealed class EmployeesController(
     EmployeeService employeeService,
-    EmployeeRequestValidator employeeRequestValidator) : ControllerBase
+    EmployeeRequestValidator employeeRequestValidator) : AetheriaParkControllerBase
 {
     [HttpGet]
     [ProducesResponseType<EmployeeResponse[]>(StatusCodes.Status200OK)]
@@ -29,22 +29,10 @@ public sealed class EmployeesController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            EmployeeResponse employee = await employeeService.GetByIdAsync(
-                id,
-                cancellationToken);
-            return Ok(employee);
-        }
-        catch (EmployeeNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Empleado no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        EmployeeResponse employee = await employeeService.GetByIdAsync(
+            id,
+            cancellationToken);
+        return Ok(employee);
     }
 
     [HttpPost]
@@ -55,61 +43,19 @@ public sealed class EmployeesController(
         [FromBody] EmployeeRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(employeeRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await employeeRequestValidator.ValidateAsync(
-            request,
+        EmployeeResponse response = await employeeService.CreateAsync(
+            request!,
             cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        try
-        {
-            EmployeeResponse response = await employeeService.CreateAsync(
-                request,
-                cancellationToken);
-            return Created(
-                new Uri($"/api/employees/{response.Id}", UriKind.Relative),
-                response);
-        }
-        catch (EmployeeDocumentConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Documento duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeEmailConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Correo duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeRideAssignmentException exception)
-        {
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Asignación inválida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest,
-            });
-        }
+        return Created(
+            new Uri($"/api/employees/{response.Id}", UriKind.Relative),
+            response);
     }
 
     [HttpPut("{id:guid}")]
@@ -122,89 +68,19 @@ public sealed class EmployeesController(
         [FromBody] EmployeeRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(employeeRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
-        ValidationResult validation = await employeeRequestValidator.ValidateAsync(
-            request,
+        EmployeeResponse response = await employeeService.UpdateAsync(
+            id,
+            ActorEmployeeId,
+            request!,
             cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
-        }
-
-        Guid? actorEmployeeId = GetActorEmployeeId();
-        try
-        {
-            EmployeeResponse response = await employeeService.UpdateAsync(
-                id,
-                actorEmployeeId,
-                request,
-                cancellationToken);
-            return Ok(response);
-        }
-        catch (EmployeeDocumentConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Documento duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeEmailConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Correo duplicado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeRideAssignmentException exception)
-        {
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Asignación inválida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest,
-            });
-        }
-        catch (EmployeeSelfDemotionException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Cambio de rol no permitido",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Empleado no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        return Ok(response);
     }
 
     [HttpDelete("{id:guid}")]
@@ -215,53 +91,10 @@ public sealed class EmployeesController(
         Guid id,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            await employeeService.DeleteAsync(
-                id,
-                GetActorEmployeeId(),
-                cancellationToken);
-            return NoContent();
-        }
-        catch (EmployeeSelfRemovalException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Operación no permitida",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeConcurrencyConflictException exception)
-        {
-            return Conflict(new ProblemDetails
-            {
-                Title = "Conflicto de actualización",
-                Detail = exception.Message,
-                Status = StatusCodes.Status409Conflict,
-            });
-        }
-        catch (EmployeeNotFoundException exception)
-        {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Empleado no encontrado",
-                Detail = exception.Message,
-                Status = StatusCodes.Status404NotFound,
-            });
-        }
+        await employeeService.DeleteAsync(
+            id,
+            ActorEmployeeId,
+            cancellationToken);
+        return NoContent();
     }
-
-    private Guid? GetActorEmployeeId() =>
-        Guid.TryParse(User.FindFirst("sub")?.Value, out Guid employeeId)
-            ? employeeId
-            : null;
-
-    private ValidationProblemDetails CreateValidationProblem() =>
-        new(ModelState)
-        {
-            Title = "Datos inválidos",
-            Detail = "Revisa los campos del formulario.",
-            Status = StatusCodes.Status400BadRequest,
-        };
 }
