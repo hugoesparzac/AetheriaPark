@@ -7,7 +7,7 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
@@ -274,6 +274,14 @@ export class BuyerDirectory {
     this.buyerService.list(this.searchTerm(), this.page(), this.pageSize()).subscribe({
       next: (result) => {
         if (sequence !== this.loadSequence) {
+          return;
+        }
+
+        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
+        if (resolvedPage !== this.page()) {
+          this.hasLoadedOnce = true;
+          this.page.set(resolvedPage);
+          this.loadBuyers(showSearching);
           return;
         }
 

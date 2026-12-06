@@ -7,7 +7,7 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
 import { Pagination } from '../../shared/pagination/pagination';
 import { RideOption, RideService } from '../rides/ride.service';
 import { Employee, EmployeeInput, EmployeeService } from './employee.service';
@@ -221,6 +221,13 @@ export class EmployeeDirectory {
     this.employeesLoading.set(true);
     this.employeeService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
+        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
+        if (resolvedPage !== this.page()) {
+          this.page.set(resolvedPage);
+          this.loadEmployees();
+          return;
+        }
+
         this.employees.set(result.items);
         this.totalCount.set(result.totalCount);
         this.employeesLoading.set(false);

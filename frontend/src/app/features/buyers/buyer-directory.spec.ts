@@ -933,6 +933,68 @@ describe('BuyerDirectory', () => {
     httpMock.verify();
   });
 
+  it('buyerDirectory_clampsToLastPage_afterDeletingTheOnlyRowOnTheLastPage', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [BuyerDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(BuyerDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const firstPage = Array.from({ length: 10 }, (_, index) => ({
+      id: `buyer-${index}`,
+      firstName: `Buyer${index}`,
+      lastName: 'Page',
+      documentNumber: `BUY-PAGE-${index}`,
+      email: null,
+      phone: null,
+    }));
+    const lastBuyer = {
+      id: 'buyer-last',
+      firstName: 'Last',
+      lastName: 'Buyer',
+      documentNumber: 'BUY-LAST',
+      email: null,
+      phone: null,
+    };
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged(firstPage, 1, 10, 11));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/buyers?page=2&pageSize=10').flush(paged([lastBuyer], 2, 10, 11));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const deleteButton = fixture.nativeElement.querySelector(
+      '[data-testid="delete-buyer"]'
+    ) as HTMLButtonElement;
+
+    // Act
+    deleteButton.click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/buyers/buyer-last' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/buyers?page=2&pageSize=10').flush(paged([], 2, 10, 10));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/buyers?page=1&pageSize=10').flush(paged(firstPage, 1, 10, 10));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Mostrando 1–10 de 10');
+    expect(text).toContain('Página 1 de 1');
+    expect(confirmSpy).toHaveBeenCalled();
+    httpMock.verify();
+  });
+
   it('buyerDirectory_ClearsStaleConflict_WhenSubmittingInvalidForm', async () => {
     // Arrange
     TestBed.configureTestingModule({

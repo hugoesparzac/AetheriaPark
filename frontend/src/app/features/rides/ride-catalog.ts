@@ -9,7 +9,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
-import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Ride, RideInput, RideSchedule, RideScheduleInput, RideService } from './ride.service';
 
@@ -290,6 +290,13 @@ export class RideCatalog {
     this.ridesLoading.set(true);
     this.rideService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
+        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
+        if (resolvedPage !== this.page()) {
+          this.page.set(resolvedPage);
+          this.loadRides();
+          return;
+        }
+
         this.rides.set(result.items);
         this.totalCount.set(result.totalCount);
         this.ridesLoading.set(false);

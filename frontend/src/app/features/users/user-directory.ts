@@ -6,7 +6,7 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE } from '../../shared/pagination/paged-result';
+import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
 import { Pagination } from '../../shared/pagination/pagination';
 import { EmployeeOption, User, UserService } from './user.service';
 
@@ -272,6 +272,13 @@ export class UserDirectory {
     this.usersError.set(null);
     this.userService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
+        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
+        if (resolvedPage !== this.page()) {
+          this.page.set(resolvedPage);
+          this.loadUsers(false);
+          return;
+        }
+
         this.users.set(result.items);
         this.totalCount.set(result.totalCount);
         this.loading.set(false);

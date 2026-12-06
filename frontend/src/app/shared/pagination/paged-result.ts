@@ -9,6 +9,15 @@ export interface PagedResult<T> {
   totalPages: number;
 }
 
+export function resolvePage(page: number, pageSize: number, totalCount: number): number {
+  if (!Number.isFinite(pageSize) || pageSize <= 0) {
+    return 1;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  return Math.min(Math.max(1, page), totalPages);
+}
+
 export function paged<T>(
   items: T[],
   page = 1,
