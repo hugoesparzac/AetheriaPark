@@ -1,7 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { PagedResult, paged } from '../../shared/pagination/paged-result';
+import { PagedResult } from '../../shared/pagination/paged-result';
+import { paged } from '../../shared/pagination/paged-result.spec-helper';
 import { Buyer, BuyerService } from './buyer.service';
 
 describe('BuyerService', () => {

@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { paged } from '../../shared/pagination/paged-result';
+import { paged } from '../../shared/pagination/paged-result.spec-helper';
 import { afterEach, vi } from 'vitest';
 import { BuyerDirectory } from './buyer-directory';
 
