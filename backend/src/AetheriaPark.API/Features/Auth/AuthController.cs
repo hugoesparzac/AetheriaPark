@@ -11,7 +11,8 @@ namespace AetheriaPark.API.Features.Auth;
 public sealed class AuthController(
     AuthenticationService authenticationService,
     JwtTokenIssuer tokenIssuer,
-    SignInRequestValidator signInRequestValidator) : AetheriaParkControllerBase
+    SignInRequestValidator signInRequestValidator,
+    ILogger<AuthController> logger) : AetheriaParkControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -37,6 +38,7 @@ public sealed class AuthController(
 
         if (user is null)
         {
+            logger.LogWarning("Login rejected for username {Username}.", request!.Username);
             return Unauthorized(new ProblemDetails
             {
                 Title = "Credenciales inválidas",

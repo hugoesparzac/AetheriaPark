@@ -165,6 +165,8 @@ dotnet user-secrets set "BootstrapAdmin:Password" "change_me_admin_password" --p
 Use the same PostgreSQL values as `.env`. Never commit real secrets. On startup the API applies EF Core migrations and idempotently seeds the bootstrap Admin account.
 If the API sits behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so rate limiting and audit see the real client IP.
 
+Structured logging uses Serilog: console output plus daily rolling files under `backend/src/AetheriaPark.API/logs/` (14 files retained). The `Testing` environment logs to the console only.
+
 ```bash
 dotnet restore backend/AetheriaPark.slnx
 dotnet build backend/AetheriaPark.slnx
