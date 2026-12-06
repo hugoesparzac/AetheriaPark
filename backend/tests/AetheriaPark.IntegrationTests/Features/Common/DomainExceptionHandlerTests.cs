@@ -107,6 +107,8 @@ public sealed class DomainExceptionHandlerTests
         {
             RequestServices = services,
         };
+        httpContext.Response.StatusCode = StatusCodes.Status418ImATeapot;
+        httpContext.Response.Body = new MemoryStream();
 
         // Act
         bool handled = await handler.TryHandleAsync(
@@ -116,6 +118,7 @@ public sealed class DomainExceptionHandlerTests
 
         // Assert
         Assert.False(handled);
-        Assert.Equal(StatusCodes.Status200OK, httpContext.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status418ImATeapot, httpContext.Response.StatusCode);
+        Assert.Equal(0, httpContext.Response.Body.Length);
     }
 }

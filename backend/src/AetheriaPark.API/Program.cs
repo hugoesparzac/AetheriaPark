@@ -305,6 +305,10 @@ try
     _ = app.UseAuthentication();
     _ = app.UseAuthorization();
     _ = app.MapControllers();
+    if (app.Environment.IsEnvironment("Testing"))
+    {
+        _ = app.MapGet("/api/test/unhandled", ThrowUnhandledException);
+    }
 
     await app.Services.InitializeDatabaseAsync();
 
@@ -319,6 +323,10 @@ finally
 {
     await Log.CloseAndFlushAsync();
 }
+
+
+static IResult ThrowUnhandledException() =>
+    throw new InvalidOperationException("Unexpected failure.");
 
 
 public partial class Program;
