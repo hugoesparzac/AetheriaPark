@@ -1,5 +1,5 @@
 import { Component, computed, input, output } from '@angular/core';
-import { PAGE_SIZES } from './paged-result';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from './paged-result';
 
 @Component({
   selector: 'app-pagination',
@@ -28,7 +28,7 @@ export class Pagination {
   protected readonly canGoPrevious = computed(() => this.page() > 1);
   protected readonly canGoNext = computed(() => this.page() < this.totalPages());
   protected readonly showPager = computed(
-    () => this.totalCount() > 0 && (this.totalPages() > 1 || this.pageSize() !== PAGE_SIZES[0])
+    () => this.totalCount() > 0 && (this.totalPages() > 1 || this.pageSize() !== DEFAULT_PAGE_SIZE)
   );
 
   protected previous(): void {

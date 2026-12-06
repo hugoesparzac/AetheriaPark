@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from './paged-result';
 import { Pagination } from './pagination';
 
 @Component({
@@ -215,6 +216,22 @@ describe('Pagination', () => {
     expect(select.value).toBe('30');
     expect(element.textContent).toContain('Mostrando 1–10 de 10');
     expect(element.textContent).toContain('Página 1 de 1');
+  });
+
+  it('pagination_usesDefaultPageSizeAsFirstAllowedOption', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.pageSize.set(DEFAULT_PAGE_SIZE);
+    fixture.componentInstance.totalCount.set(DEFAULT_PAGE_SIZE);
+
+    // Act
+    fixture.detectChanges();
+    const nav = (fixture.nativeElement as HTMLElement).querySelector('nav');
+
+    // Assert
+    expect(PAGE_SIZES[0]).toBe(DEFAULT_PAGE_SIZE);
+    expect(nav).toBeNull();
   });
 
   it('pagination_hidesWhenEverythingFitsOnOnePage', () => {
