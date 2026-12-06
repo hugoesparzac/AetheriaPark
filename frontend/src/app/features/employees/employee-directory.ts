@@ -7,7 +7,7 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
 import { RideOption, RideService } from '../rides/ride.service';
 import { Employee, EmployeeInput, EmployeeService } from './employee.service';
@@ -18,15 +18,12 @@ import { Employee, EmployeeInput, EmployeeService } from './employee.service';
   templateUrl: './employee-directory.html',
   styleUrl: './employee-directory.css',
 })
-export class EmployeeDirectory {
+export class EmployeeDirectory extends PagedDirectory {
   private readonly employeeService = inject(EmployeeService);
   private readonly rideService = inject(RideService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
 
   protected readonly employees = signal<Employee[]>([]);
-  protected readonly page = signal(1);
-  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
-  protected readonly totalCount = signal(0);
   protected readonly rides = signal<RideOption[]>([]);
   protected readonly selectedRideIds = signal<string[]>([]);
   protected readonly editingId = signal<string | null>(null);
@@ -49,6 +46,7 @@ export class EmployeeDirectory {
   });
 
   constructor() {
+    super();
     this.form.controls.role.valueChanges.pipe(takeUntilDestroyed()).subscribe((role) => {
       if (role === 'Admin') {
         this.selectedRideIds.set([]);
@@ -213,42 +211,37 @@ export class EmployeeDirectory {
   }
 
   protected changePage(page: number): void {
-    if (page === this.page()) {
-      return;
-    }
-
-    this.page.set(page);
-    this.loadEmployees();
+    this.goToPage(page, () => this.loadEmployees());
   }
 
   protected changePageSize(pageSize: number): void {
-    if (pageSize === this.pageSize()) {
-      return;
-    }
-
-    this.pageSize.set(pageSize);
-    this.page.set(1);
-    this.loadEmployees();
+    this.setPageSize(pageSize, () => this.loadEmployees());
   }
 
   private loadEmployees(): void {
+    const sequence = this.beginLoad();
     this.employeesLoading.set(true);
     this.listError.set(null);
     this.employeeService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
-        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
-        if (resolvedPage !== this.page()) {
-          this.page.set(resolvedPage);
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        if (this.reconcilePage(result.totalCount)) {
           this.loadEmployees();
           return;
         }
 
         this.employees.set(result.items);
-        this.totalCount.set(result.totalCount);
         this.employeesLoading.set(false);
         this.listError.set(null);
       },
       error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
         this.employeesLoading.set(false);
         this.listError.set('No se pudieron cargar los empleados. Intenta nuevamente.');
       },

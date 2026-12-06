@@ -6,7 +6,7 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
 import { EmployeeOption, User, UserService } from './user.service';
 
@@ -16,16 +16,13 @@ import { EmployeeOption, User, UserService } from './user.service';
   templateUrl: './user-directory.html',
   styleUrl: './user-directory.css',
 })
-export class UserDirectory {
+export class UserDirectory extends PagedDirectory {
   private readonly userService = inject(UserService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
   private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
 
   protected readonly users = signal<User[]>([]);
-  protected readonly page = signal(1);
-  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
-  protected readonly totalCount = signal(0);
   protected readonly employees = signal<EmployeeOption[]>([]);
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
@@ -46,6 +43,7 @@ export class UserDirectory {
   });
 
   constructor() {
+    super();
     this.loadUsers();
     this.loadEmployees();
   }
@@ -244,25 +242,15 @@ export class UserDirectory {
   }
 
   protected changePage(page: number): void {
-    if (page === this.page()) {
-      return;
-    }
-
-    this.page.set(page);
-    this.loadUsers(false);
+    this.goToPage(page, () => this.loadUsers(false));
   }
 
   protected changePageSize(pageSize: number): void {
-    if (pageSize === this.pageSize()) {
-      return;
-    }
-
-    this.pageSize.set(pageSize);
-    this.page.set(1);
-    this.loadUsers(false);
+    this.setPageSize(pageSize, () => this.loadUsers(false));
   }
 
   private loadUsers(initial = true): void {
+    const sequence = this.beginLoad();
     if (initial) {
       this.loading.set(true);
     } else {
@@ -272,19 +260,24 @@ export class UserDirectory {
     this.usersError.set(null);
     this.userService.list(this.page(), this.pageSize()).subscribe({
       next: (result) => {
-        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
-        if (resolvedPage !== this.page()) {
-          this.page.set(resolvedPage);
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        if (this.reconcilePage(result.totalCount)) {
           this.loadUsers(false);
           return;
         }
 
         this.users.set(result.items);
-        this.totalCount.set(result.totalCount);
         this.loading.set(false);
         this.refreshing.set(false);
       },
       error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
         this.loading.set(false);
         this.refreshing.set(false);
         this.usersError.set('No se pudieron cargar las cuentas de acceso. Intenta nuevamente.');

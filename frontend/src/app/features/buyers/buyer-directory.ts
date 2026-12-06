@@ -7,7 +7,7 @@ import {
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { DEFAULT_PAGE_SIZE, resolvePage } from '../../shared/pagination/paged-result';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
@@ -17,7 +17,7 @@ import { Buyer, BuyerInput, BuyerService } from './buyer.service';
   templateUrl: './buyer-directory.html',
   styleUrl: './buyer-directory.css',
 })
-export class BuyerDirectory {
+export class BuyerDirectory extends PagedDirectory {
   private readonly buyerService = inject(BuyerService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly directoryTitle = viewChild<ElementRef<HTMLElement>>('directoryTitle');
@@ -25,14 +25,10 @@ export class BuyerDirectory {
   private readonly firstNameInput = viewChild<ElementRef<HTMLInputElement>>('firstNameInput');
   private readonly formElement = viewChild<ElementRef<HTMLFormElement>>('buyerForm');
   private readonly destroyRef = inject(DestroyRef);
-  private loadSequence = 0;
   private hasLoadedOnce = false;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly buyers = signal<Buyer[]>([]);
-  protected readonly page = signal(1);
-  protected readonly pageSize = signal(DEFAULT_PAGE_SIZE);
-  protected readonly totalCount = signal(0);
   protected readonly searchTerm = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingName = signal<string | null>(null);
@@ -54,6 +50,7 @@ export class BuyerDirectory {
   });
 
   constructor() {
+    super();
     this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
       const normalizedSearch = search.trim();
       this.cancelPendingSearch();
@@ -243,26 +240,15 @@ export class BuyerDirectory {
   }
 
   protected changePage(page: number): void {
-    if (page === this.page()) {
-      return;
-    }
-
-    this.page.set(page);
-    this.loadBuyers(false);
+    this.goToPage(page, () => this.loadBuyers(false));
   }
 
   protected changePageSize(pageSize: number): void {
-    if (pageSize === this.pageSize()) {
-      return;
-    }
-
-    this.pageSize.set(pageSize);
-    this.page.set(1);
-    this.loadBuyers(false);
+    this.setPageSize(pageSize, () => this.loadBuyers(false));
   }
 
   private loadBuyers(showSearching = true): void {
-    const sequence = ++this.loadSequence;
+    const sequence = this.beginLoad();
     const initialLoad = !this.hasLoadedOnce;
     if (initialLoad) {
       this.loading.set(true);
@@ -273,26 +259,22 @@ export class BuyerDirectory {
     this.listError.set(null);
     this.buyerService.list(this.searchTerm(), this.page(), this.pageSize()).subscribe({
       next: (result) => {
-        if (sequence !== this.loadSequence) {
-          return;
-        }
-
-        const resolvedPage = resolvePage(this.page(), this.pageSize(), result.totalCount);
-        if (resolvedPage !== this.page()) {
-          this.hasLoadedOnce = true;
-          this.page.set(resolvedPage);
-          this.loadBuyers(showSearching);
+        if (!this.isCurrentLoad(sequence)) {
           return;
         }
 
         this.hasLoadedOnce = true;
+        if (this.reconcilePage(result.totalCount)) {
+          this.loadBuyers(showSearching);
+          return;
+        }
+
         this.buyers.set(result.items);
-        this.totalCount.set(result.totalCount);
         this.loading.set(false);
         this.searching.set(false);
       },
       error: () => {
-        if (sequence !== this.loadSequence) {
+        if (!this.isCurrentLoad(sequence)) {
           return;
         }
 
