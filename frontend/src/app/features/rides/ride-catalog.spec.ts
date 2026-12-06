@@ -568,6 +568,51 @@ describe('RideCatalog', () => {
     httpMock.verify();
   });
 
+  it('rideCatalog_paginatesCatalogAndChangesPageSize', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [RideCatalog],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(RideCatalog);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const rides = Array.from({ length: 10 }, (_, index) => ({
+      id: `ride-${index}`,
+      name: `Ride${index}`,
+      description: null,
+      ticketPrice: 100,
+      isActive: true,
+    }));
+    httpMock.expectOne('/api/rides?page=1&pageSize=10').flush(paged(rides, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(
+      fixture.nativeElement.querySelectorAll('.pagination button')
+    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+
+    // Act
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/rides?page=2&pageSize=10').flush(paged(rides, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const pageTwoText = fixture.nativeElement.textContent as string;
+    const select = fixture.nativeElement.querySelector('.pagination select') as HTMLSelectElement;
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/rides?page=1&pageSize=30').flush(paged(rides, 1, 30, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(pageTwoText).toContain('Mostrando 11–20 de 25');
+    expect(pageTwoText).toContain('Página 2 de 3');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+    httpMock.verify();
+  });
+
   it('rideCatalog_showsSpanishFieldErrors_andSkipsRequest_whenFormIsInvalid', async () => {
     // Arrange
     TestBed.configureTestingModule({

@@ -282,6 +282,55 @@ describe('EmployeeDirectory', () => {
     httpMock.verify();
   });
 
+  it('employeeDirectory_paginatesDirectoryAndChangesPageSize', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [EmployeeDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(EmployeeDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const employees = Array.from({ length: 10 }, (_, index) => ({
+      id: `employee-${index}`,
+      firstName: `Employee${index}`,
+      lastName: 'Page',
+      documentNumber: `EMP-${index}`,
+      email: `employee${index}@example.com`,
+      phone: null,
+      role: 'RideOperator' as const,
+      assignedRides: [],
+    }));
+    httpMock.expectOne('/api/employees?page=1&pageSize=10').flush(paged(employees, 1, 10, 25));
+    httpMock.expectOne('/api/rides/options').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(
+      fixture.nativeElement.querySelectorAll('.pagination button')
+    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+
+    // Act
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/employees?page=2&pageSize=10').flush(paged(employees, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const pageTwoText = fixture.nativeElement.textContent as string;
+    const select = fixture.nativeElement.querySelector('.pagination select') as HTMLSelectElement;
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/employees?page=1&pageSize=30').flush(paged(employees, 1, 30, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(pageTwoText).toContain('Mostrando 11–20 de 25');
+    expect(pageTwoText).toContain('Página 2 de 3');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+    httpMock.verify();
+  });
+
   it('employeeDirectory_validatesRequiredFieldsAndEmailInSpanish', async () => {
     // Arrange
     TestBed.configureTestingModule({

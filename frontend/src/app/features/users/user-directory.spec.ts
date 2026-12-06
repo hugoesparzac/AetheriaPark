@@ -220,6 +220,54 @@ describe('UserDirectory', () => {
     httpMock.verify();
   });
 
+  it('userDirectory_paginatesDirectoryAndChangesPageSize', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const users = Array.from({ length: 10 }, (_, index) => ({
+      id: `user-${index}`,
+      employeeId: `employee-${index}`,
+      employeeName: `User ${index}`,
+      role: 'RideOperator' as const,
+      username: `user${index}`,
+      isActive: true,
+      lastLoginAt: null,
+    }));
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged(users, 1, 10, 25));
+    httpMock.expectOne('/api/users/available-employees').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(
+      fixture.nativeElement.querySelectorAll('.pagination button')
+    ).find((button) => (button as HTMLElement).textContent?.includes('Siguiente')) as HTMLButtonElement;
+
+    // Act
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/users?page=2&pageSize=10').flush(paged(users, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const pageTwoText = fixture.nativeElement.textContent as string;
+    const select = fixture.nativeElement.querySelector('.pagination select') as HTMLSelectElement;
+    select.value = '30';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/users?page=1&pageSize=30').flush(paged(users, 1, 30, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(pageTwoText).toContain('Mostrando 11–20 de 25');
+    expect(pageTwoText).toContain('Página 2 de 3');
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+    httpMock.verify();
+  });
+
   it('userDirectory_updatesUsernameAndOptionalPassword_KeepingEmployeeFixed', async () => {
     // Arrange
     TestBed.configureTestingModule({

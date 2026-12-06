@@ -9,6 +9,7 @@ import { Pagination } from './pagination';
       [page]="page()"
       [pageSize]="pageSize()"
       [totalCount]="totalCount()"
+      [disabled]="disabled()"
       (pageChange)="page.set($event)"
       (pageSizeChange)="pageSizeChanges.push($event)"
     />
@@ -18,6 +19,7 @@ class PaginationHost {
   readonly page = signal(1);
   readonly pageSize = signal(10);
   readonly totalCount = signal(25);
+  readonly disabled = signal(false);
   readonly pageSizeChanges: number[] = [];
 }
 
@@ -120,6 +122,46 @@ describe('Pagination', () => {
 
     // Assert
     expect(host.pageSizeChanges).toEqual([]);
+  });
+
+  it('pagination_ignoresRepeatedPageSize', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    const select = (fixture.nativeElement as HTMLElement).querySelector(
+      'select'
+    ) as HTMLSelectElement;
+
+    // Act
+    select.value = '10';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // Assert
+    expect(host.pageSizeChanges).toEqual([]);
+  });
+
+  it('pagination_disablesControlsWhileBusy', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.disabled.set(true);
+    fixture.detectChanges();
+    const host = fixture.componentInstance;
+    const element = fixture.nativeElement as HTMLElement;
+    const select = element.querySelector('select') as HTMLSelectElement;
+    const buttons = Array.from(element.querySelectorAll('button'));
+
+    // Act
+    buttons[1].click();
+    fixture.detectChanges();
+
+    // Assert
+    expect(select.disabled).toBe(true);
+    expect(buttons.every((button) => button.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(host.page()).toBe(1);
   });
 
   it('pagination_selectsCurrentPageSize', () => {
