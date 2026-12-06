@@ -189,6 +189,7 @@ try
             policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
     _ = builder.Services.AddRateLimiter(options =>
     {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         _ = options.AddPolicy(
             RateLimitPolicies.Login,
             context => RateLimitPartition.GetFixedWindowLimiter(
@@ -201,8 +202,24 @@ try
                 }));
         options.OnRejected = async (context, cancellationToken) =>
         {
+            if (context.Lease.TryGetMetadata(
+                MetadataName.RetryAfter,
+                out TimeSpan retryAfter))
+            {
+                context.HttpContext.Response.Headers.RetryAfter =
+                    ((long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(
+                        NumberFormatInfo.InvariantInfo);
+            }
+
+            Microsoft.Extensions.Logging.ILogger logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>()
+                .CreateLogger("AetheriaPark.API.RateLimiting");
+            logger.LogWarning(
+                "Rate limit rejected request to {Path} from {RemoteIp}.",
+                context.HttpContext.Request.Path,
+                context.HttpContext.Connection.RemoteIpAddress);
+
             context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            context.HttpContext.Response.Headers["Retry-After"] = "60";
             ProblemDetails problem = new()
             {
                 Title = "Demasiados intentos",
