@@ -609,7 +609,9 @@ describe('RideCatalog', () => {
     // Assert
     expect(pageTwoText).toContain('Mostrando 11–20 de 25');
     expect(pageTwoText).toContain('Página 2 de 3');
-    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.pagination')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Mostrando 1–25 de 25');
+    expect(fixture.nativeElement.textContent).toContain('Página 1 de 1');
     httpMock.verify();
   });
 

@@ -27,6 +27,9 @@ export class Pagination {
   );
   protected readonly canGoPrevious = computed(() => this.page() > 1);
   protected readonly canGoNext = computed(() => this.page() < this.totalPages());
+  protected readonly showPager = computed(
+    () => this.totalCount() > 0 && (this.totalPages() > 1 || this.pageSize() !== PAGE_SIZES[0])
+  );
 
   protected previous(): void {
     if (!this.disabled() && this.canGoPrevious()) {

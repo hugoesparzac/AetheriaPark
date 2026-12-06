@@ -198,6 +198,25 @@ describe('Pagination', () => {
     expect(element.textContent).not.toContain('Mostrando');
   });
 
+  it('pagination_keepsPageSizeSelectorWhenNonDefaultSizeFitsOnePage', () => {
+    // Arrange
+    TestBed.configureTestingModule({ imports: [PaginationHost] });
+    const fixture = TestBed.createComponent(PaginationHost);
+    fixture.componentInstance.totalCount.set(10);
+    fixture.componentInstance.pageSize.set(30);
+
+    // Act
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const select = element.querySelector('select') as HTMLSelectElement;
+
+    // Assert
+    expect(select).not.toBeNull();
+    expect(select.value).toBe('30');
+    expect(element.textContent).toContain('Mostrando 1–10 de 10');
+    expect(element.textContent).toContain('Página 1 de 1');
+  });
+
   it('pagination_hidesWhenEverythingFitsOnOnePage', () => {
     // Arrange
     TestBed.configureTestingModule({ imports: [PaginationHost] });

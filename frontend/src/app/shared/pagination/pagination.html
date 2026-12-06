@@ -1,4 +1,4 @@
-@if (totalPages() > 1) {
+@if (showPager()) {
   <nav class="pagination" aria-label="Paginación">
     <p class="pagination-range" role="status">
       Mostrando {{ rangeStart() }}–{{ rangeEnd() }} de {{ totalCount() }}

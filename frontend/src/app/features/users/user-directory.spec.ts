@@ -264,7 +264,75 @@ describe('UserDirectory', () => {
     // Assert
     expect(pageTwoText).toContain('Mostrando 11–20 de 25');
     expect(pageTwoText).toContain('Página 2 de 3');
-    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.pagination')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Mostrando 1–25 de 25');
+    expect(fixture.nativeElement.textContent).toContain('Página 1 de 1');
+    httpMock.verify();
+  });
+
+  it('userDirectory_resetsPageAndAnnouncesCreate', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [UserDirectory],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(UserDirectory);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const users = Array.from({ length: 10 }, (_, index) => ({
+      id: `user-${index}`,
+      employeeId: `employee-${index}`,
+      employeeName: `User ${index}`,
+      role: 'RideOperator' as const,
+      username: `user${index}`,
+      isActive: true,
+      lastLoginAt: null,
+    }));
+    const employeeOptions = [
+      { id: 'employee-new', name: 'Grace Hopper', role: 'RideOperator' as const },
+    ];
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged(users, 1, 10, 25));
+    httpMock.expectOne('/api/users/available-employees').flush(employeeOptions);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const next = Array.from(fixture.nativeElement.querySelectorAll('.pagination button')).find(
+      (button) => (button as HTMLElement).textContent?.includes('Siguiente')
+    ) as HTMLButtonElement;
+    next.click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/users?page=2&pageSize=10').flush(paged(users, 2, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const employeeSelect = fixture.nativeElement.querySelector(
+      '#user-employee'
+    ) as HTMLSelectElement;
+    employeeSelect.value = 'employee-new';
+    employeeSelect.dispatchEvent(new Event('change'));
+    setInputValue(fixture.nativeElement, '#user-username', 'grace.new');
+    setInputValue(fixture.nativeElement, '#user-password', 'Segura1!');
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+
+    // Act
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/users' }).flush({
+      id: 'user-new',
+      employeeId: 'employee-new',
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+      username: 'grace.new',
+      isActive: true,
+      lastLoginAt: null,
+    });
+    httpMock.expectOne('/api/users/available-employees').flush([]);
+    httpMock.expectOne('/api/users?page=1&pageSize=10').flush(paged(users, 1, 10, 25));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Cuenta de acceso creada.');
+    expect(text).toContain('Página 1 de 3');
     httpMock.verify();
   });
 
