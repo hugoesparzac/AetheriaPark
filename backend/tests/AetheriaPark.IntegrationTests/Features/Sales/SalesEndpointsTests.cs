@@ -228,6 +228,87 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(30m, storedTicket.UnitPrice);
     }
 
+    [Fact]
+    public async Task GetSalesRides_ReturnsOnlyActiveAssignedRides_AndEmptyWhenNone()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient assignedClient = factory.CreateClient();
+        using HttpClient unassignedClient = factory.CreateClient();
+        (Guid assignedUserId, Guid assignedEmployeeId) =
+            await CreateRideOperatorUserAsync();
+        (Guid unassignedUserId, Guid unassignedEmployeeId) =
+            await CreateRideOperatorUserAsync();
+        Ride activeAssigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 20m,
+            IsActive = true,
+        };
+        Ride inactiveAssigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tren Fantasma",
+            TicketPrice = 35m,
+            IsActive = false,
+        };
+        Ride activeUnassigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 50m,
+            IsActive = true,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            db.Rides.AddRange(activeAssigned, inactiveAssigned, activeUnassigned);
+            db.EmployeeRides.AddRange(
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = assignedEmployeeId,
+                    RideId = activeAssigned.Id,
+                },
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = assignedEmployeeId,
+                    RideId = inactiveAssigned.Id,
+                });
+            _ = await db.SaveChangesAsync();
+        }
+
+        assignedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", assignedUserId, assignedEmployeeId));
+        unassignedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", unassignedUserId, unassignedEmployeeId));
+
+        // Act
+        HttpResponseMessage assignedResponse = await assignedClient.GetAsync(
+            new Uri("/api/sales/rides", UriKind.Relative));
+        HttpResponseMessage unassignedResponse = await unassignedClient.GetAsync(
+            new Uri("/api/sales/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, assignedResponse.StatusCode);
+        List<SaleRideResponse>? rides =
+            await assignedResponse.Content.ReadFromJsonAsync<List<SaleRideResponse>>();
+        Assert.NotNull(rides);
+        SaleRideResponse ride = Assert.Single(rides);
+        Assert.Equal(activeAssigned.Id, ride.Id);
+        Assert.Equal("Carrusel", ride.Name);
+        Assert.Equal(20m, ride.TicketPrice);
+
+        Assert.Equal(HttpStatusCode.OK, unassignedResponse.StatusCode);
+        List<SaleRideResponse>? unassignedRides =
+            await unassignedResponse.Content.ReadFromJsonAsync<List<SaleRideResponse>>();
+        Assert.NotNull(unassignedRides);
+        Assert.Empty(unassignedRides);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];

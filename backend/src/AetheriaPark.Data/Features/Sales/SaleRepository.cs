@@ -15,6 +15,18 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
             .AsNoTracking()
             .SingleOrDefaultAsync(buyer => buyer.Id == buyerId, cancellationToken);
 
+    public Task<List<Ride>> GetActiveAssignedRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment =>
+                assignment.EmployeeId == employeeId && assignment.Ride.IsActive)
+            .Select(assignment => assignment.Ride)
+            .OrderBy(ride => ride.Name)
+            .ThenBy(ride => ride.Id)
+            .ToListAsync(cancellationToken);
+
     public Task<Ride?> FindAssignedRideAsync(
         Guid rideId,
         Guid employeeId,

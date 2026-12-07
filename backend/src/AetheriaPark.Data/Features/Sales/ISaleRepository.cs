@@ -7,6 +7,10 @@ public interface ISaleRepository
 {
     Task<Buyer?> FindBuyerAsync(Guid buyerId, CancellationToken cancellationToken);
 
+    Task<List<Ride>> GetActiveAssignedRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
     Task<Ride?> FindAssignedRideAsync(
         Guid rideId,
         Guid employeeId,

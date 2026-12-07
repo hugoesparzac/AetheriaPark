@@ -11,6 +11,18 @@ public sealed class SaleService(
     ISaleRepository saleRepository,
     ParkClock parkClock)
 {
+    public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken)
+    {
+        List<Ride> rides = await saleRepository.GetActiveAssignedRidesAsync(
+            employeeId,
+            cancellationToken);
+        return rides
+            .Select(ride => new SaleRideResponse(ride.Id, ride.Name, ride.TicketPrice))
+            .ToList();
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,

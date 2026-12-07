@@ -112,6 +112,11 @@ public sealed class CreateSaleTests
             CancellationToken cancellationToken) =>
             Task.FromResult(Buyer);
 
+        public Task<List<Ride>> GetActiveAssignedRidesAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<Ride>>([]);
+
         public Task<Ride?> FindAssignedRideAsync(
             Guid rideId,
             Guid employeeId,
