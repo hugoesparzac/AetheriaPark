@@ -330,6 +330,49 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
         Assert.Equal(1, await db.Buyers.CountAsync());
     }
 
+    [Theory]
+    [InlineData("GET", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "Admin", HttpStatusCode.Forbidden)]
+    [InlineData("POST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
+    public async Task SalesBuyerEndpoints_DenyAdminAndAnonymous(
+        string method,
+        string? role,
+        HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        if (role is not null)
+        {
+            await AuthenticateAsAdminAsync(client);
+        }
+
+        using HttpRequestMessage request = method == "GET"
+            ? new HttpRequestMessage(
+                HttpMethod.Get,
+                "/api/sales/buyers?search=Ada")
+            : new HttpRequestMessage(HttpMethod.Post, "/api/sales/buyers")
+            {
+                Content = JsonContent.Create(new
+                {
+                    FirstName = "Ada",
+                    LastName = "Lovelace",
+                    DocumentNumber = "DOC-DENIED-001",
+                    Email = (string?)null,
+                    Phone = (string?)null,
+                }),
+            };
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(0, await db.Buyers.CountAsync());
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
@@ -382,4 +425,18 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 }
