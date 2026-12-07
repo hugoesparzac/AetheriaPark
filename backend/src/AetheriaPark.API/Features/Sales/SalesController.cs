@@ -1,6 +1,7 @@
 using AetheriaPark.API.Common;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Sales;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,7 +12,8 @@ namespace AetheriaPark.API.Features.Sales;
 [Authorize(Roles = "RideOperator")]
 public sealed class SalesController(
     BuyerService buyerService,
-    BuyerRequestValidator buyerRequestValidator) : AetheriaParkControllerBase
+    BuyerRequestValidator buyerRequestValidator,
+    SaleService saleService) : AetheriaParkControllerBase
 {
     private const int BuyerSearchLimit = 20;
     private const int MaxSearchLength = 255;
@@ -70,4 +72,44 @@ public sealed class SalesController(
             new Uri($"/api/sales/buyers/{response.Id}", UriKind.Relative),
             response);
     }
+
+    [HttpPost]
+    [ProducesResponseType<SaleResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SaleResponse>> CreateSale(
+        [FromBody] SaleRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        SaleResponse response = await saleService.CreateSaleAsync(
+            employeeId.Value,
+            request,
+            cancellationToken);
+        return Created(
+            new Uri($"/api/sales/{response.Id}", UriKind.Relative),
+            response);
+    }
+
+    private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
+        Unauthorized(new ProblemDetails
+        {
+            Title = "Sesión inválida",
+            Detail = "La sesión no identifica una cuenta de acceso.",
+            Status = StatusCodes.Status401Unauthorized,
+        });
 }

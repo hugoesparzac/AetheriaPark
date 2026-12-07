@@ -2,6 +2,7 @@ using AetheriaPark.Business.Features.Auth;
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
@@ -37,6 +38,7 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<RideScheduleRequestValidator>();
         _ = services.AddScoped<RideScheduleService>();
         _ = services.AddScoped<RideService>();
+        _ = services.AddScoped<SaleService>();
         _ = services.AddScoped<SessionValidator>();
         _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddScoped<UserCreateRequestValidator>();

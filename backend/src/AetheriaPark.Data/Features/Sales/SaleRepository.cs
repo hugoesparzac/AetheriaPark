@@ -1,0 +1,91 @@
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace AetheriaPark.Data.Features.Sales;
+
+public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepository
+{
+    public Task<Buyer?> FindBuyerAsync(
+        Guid buyerId,
+        CancellationToken cancellationToken) =>
+        dbContext.Buyers
+            .AsNoTracking()
+            .SingleOrDefaultAsync(buyer => buyer.Id == buyerId, cancellationToken);
+
+    public Task<Ride?> FindAssignedRideAsync(
+        Guid rideId,
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment =>
+                assignment.EmployeeId == employeeId && assignment.RideId == rideId)
+            .Select(assignment => assignment.Ride)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<List<RideSchedule>> GetSchedulesAsync(
+        Guid rideId,
+        CancellationToken cancellationToken) =>
+        dbContext.RideSchedules
+            .AsNoTracking()
+            .Where(schedule => schedule.RideId == rideId)
+            .ToListAsync(cancellationToken);
+
+    public Task<int> CountActiveTicketsAsync(
+        Guid rideId,
+        DateOnly usageDate,
+        TimeOnly usageTime,
+        CancellationToken cancellationToken) =>
+        dbContext.Tickets.CountAsync(
+            ticket => ticket.RideId == rideId
+                && ticket.UsageDate == usageDate
+                && ticket.UsageTime == usageTime,
+            cancellationToken);
+
+    public async Task<IRideWriteLock> LockRidesAsync(
+        IReadOnlyCollection<Guid> rideIds,
+        CancellationToken cancellationToken)
+    {
+        IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(
+            cancellationToken);
+        try
+        {
+            if (rideIds.Count > 0)
+            {
+                Guid[] orderedRideIds = rideIds.Order().ToArray();
+                _ = await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM rides WHERE id = ANY({orderedRideIds}) ORDER BY id FOR UPDATE",
+                    cancellationToken);
+            }
+
+            return new SaleWriteLock(transaction);
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    public Task AddAsync(Sale sale, CancellationToken cancellationToken)
+    {
+        _ = dbContext.Sales.Add(sale);
+        return Task.CompletedTask;
+    }
+
+    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        _ = await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private sealed class SaleWriteLock(IDbContextTransaction transaction) : IRideWriteLock
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) =>
+            transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
+}
