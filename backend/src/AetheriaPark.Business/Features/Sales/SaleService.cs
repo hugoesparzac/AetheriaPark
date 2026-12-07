@@ -1,0 +1,103 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
+
+namespace AetheriaPark.Business.Features.Sales;
+
+public sealed class SaleService(
+    ISaleRepository saleRepository,
+    ParkClock parkClock)
+{
+    public async Task<SaleResponse> CreateSaleAsync(
+        Guid employeeId,
+        SaleRequest request,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = parkClock.Now;
+        var parkDate = DateOnly.FromDateTime(now.DateTime);
+        IReadOnlyCollection<Guid> rideIds = request.Tickets
+            .Select(ticket => ticket.RideId)
+            .Distinct()
+            .ToList();
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            rideIds,
+            cancellationToken);
+
+        Buyer buyer = await saleRepository.FindBuyerAsync(
+            request.BuyerId,
+            cancellationToken)
+            ?? throw new BuyerNotFoundException("El comprador no existe.");
+        Dictionary<Guid, Ride> rides = [];
+        foreach (Guid rideId in rideIds)
+        {
+            Ride ride = await saleRepository.FindAssignedRideAsync(
+                rideId,
+                employeeId,
+                cancellationToken)
+                ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            rides[rideId] = ride;
+        }
+
+        var saleId = Guid.CreateVersion7();
+        List<Ticket> tickets = [];
+        foreach (SaleTicketRequest ticketRequest in request.Tickets)
+        {
+            Ride ride = rides[ticketRequest.RideId];
+            tickets.Add(new Ticket
+            {
+                Id = Guid.CreateVersion7(),
+                SaleId = saleId,
+                RideId = ride.Id,
+                TicketCode = TicketCodeGenerator.Generate(parkDate),
+                UsageDate = ticketRequest.UsageDate,
+                UsageTime = ticketRequest.UsageTime,
+                UnitPrice = ride.TicketPrice,
+            });
+        }
+
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = now.ToUniversalTime(),
+            TotalAmount = tickets.Sum(ticket => ticket.UnitPrice),
+        };
+        foreach (Ticket ticket in tickets)
+        {
+            sale.Tickets.Add(ticket);
+        }
+
+        await saleRepository.AddAsync(sale, cancellationToken);
+        await saleRepository.SaveChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
+
+        return new SaleResponse(
+            sale.Id,
+            ToBuyerResponse(buyer),
+            sale.SaleDate,
+            sale.TotalAmount,
+            tickets
+                .Select(ticket => new SaleTicketResponse(
+                    ticket.Id,
+                    ticket.TicketCode,
+                    ticket.RideId,
+                    rides[ticket.RideId].Name,
+                    ticket.UsageDate,
+                    ticket.UsageTime,
+                    ticket.UnitPrice))
+                .ToList());
+    }
+
+    private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
+        new(
+            buyer.Id,
+            buyer.FirstName,
+            buyer.LastName,
+            buyer.DocumentNumber,
+            buyer.Email,
+            buyer.Phone);
+}
