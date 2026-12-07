@@ -649,6 +649,160 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(1, await readDb.Tickets.CountAsync());
     }
 
+    [Theory]
+    [InlineData("POST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
+    [InlineData("GET_RIDES", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET_RIDES", "Admin", HttpStatusCode.Forbidden)]
+    [InlineData("GET_SLOTS", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET_SLOTS", "Admin", HttpStatusCode.Forbidden)]
+    public async Task SalesEndpoints_DenyAdminAndUnauthenticated(
+        string action,
+        string? role,
+        HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        if (role is not null)
+        {
+            await AuthenticateAsAdminAsync(client);
+        }
+
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        object payload = new
+        {
+            BuyerId = Guid.CreateVersion7(),
+            Tickets = Array.Empty<object>(),
+        };
+        using HttpRequestMessage request = action switch
+        {
+            "POST" => new HttpRequestMessage(HttpMethod.Post, "/api/sales")
+            {
+                Content = JsonContent.Create(payload),
+            },
+            "GET_RIDES" => new HttpRequestMessage(HttpMethod.Get, "/api/sales/rides"),
+            _ => new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/api/sales/rides/{Guid.CreateVersion7()}/slots"
+                + $"?date={usageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"),
+        };
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(0, await db.Sales.CountAsync());
+    }
+
+    [Fact]
+    public async Task PostSale_UnassignedOrInactiveRide_Returns403Or400Spanish()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-RIDE-ACCESS-001",
+            Email = "ada.access@example.com",
+        };
+        Ride inactiveAssignedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tren Fantasma",
+            TicketPrice = 30m,
+            IsActive = false,
+        };
+        Ride activeUnassignedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 40m,
+            IsActive = true,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = inactiveAssignedRide.Id,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            db.Rides.AddRange(inactiveAssignedRide, activeUnassignedRide);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = await db.SaveChangesAsync();
+        }
+
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage inactiveResponse = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = inactiveAssignedRide.Id,
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "10:00:00",
+                    },
+                },
+            });
+        HttpResponseMessage unassignedResponse = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = activeUnassignedRide.Id,
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "10:00:00",
+                    },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, inactiveResponse.StatusCode);
+        ProblemDetails? inactiveProblem =
+            await inactiveResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(inactiveProblem);
+        Assert.Equal("Atracción no disponible", inactiveProblem.Title);
+        Assert.Equal(
+            "La atracción no está disponible para la venta.",
+            inactiveProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Forbidden, unassignedResponse.StatusCode);
+        ProblemDetails? unassignedProblem =
+            await unassignedResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(unassignedProblem);
+        Assert.Equal("Acceso denegado", unassignedProblem.Title);
+        Assert.Equal("No tienes acceso a esta atracción.", unassignedProblem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(0, await readDb.Sales.CountAsync());
+        Assert.Equal(0, await readDb.Tickets.CountAsync());
+    }
+
     private static Ticket CreateSoldTicket(
         Guid saleId,
         Guid rideId,
@@ -718,4 +872,18 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 }
