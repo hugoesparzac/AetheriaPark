@@ -177,7 +177,7 @@ public sealed class CreateSaleTests
                 buyer.Id,
                 ride.Id,
                 new DateOnly(2026, 12, 7),
-                new TimeOnly(12, 1)),
+                new TimeOnly(12, 30)),
             CancellationToken.None);
         _ = await saleService.CreateSaleAsync(
             employeeId,
@@ -189,6 +189,102 @@ public sealed class CreateSaleTests
             CancellationToken.None);
         Assert.Equal(2, saleRepository.AddedSales.Count);
     }
+
+    [Fact]
+    public async Task CreateSale_RejectsTimeOutsideActiveScheduleDayOrUnalignedToSlot()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        var usageDate = new DateOnly(2026, 12, 8);
+        saleRepository.Schedules =
+        [
+            CreateSchedule(
+                ride.Id,
+                null,
+                new TimeOnly(10, 0),
+                new TimeOnly(12, 0),
+                slotDurationMinutes: 30,
+                slotCapacity: 10),
+        ];
+
+        // Act
+        Func<Task> outsideScheduleAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                usageDate,
+                new TimeOnly(9, 0)),
+            CancellationToken.None);
+        Func<Task> unalignedSlotAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                usageDate,
+                new TimeOnly(10, 15)),
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<SaleSlotUnavailableException>(outsideScheduleAct);
+        _ = await Assert.ThrowsAsync<SaleSlotUnavailableException>(unalignedSlotAct);
+        Assert.Empty(saleRepository.AddedSales);
+
+        _ = await saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                usageDate,
+                new TimeOnly(10, 30)),
+            CancellationToken.None);
+        _ = Assert.Single(saleRepository.AddedSales);
+
+        short otherDay = (short)(((int)usageDate.DayOfWeek + 1) % 7);
+        (SaleService otherDayService, FakeSaleRepository otherDayRepository,
+            Buyer otherDayBuyer, Ride otherDayRide, Guid otherDayEmployeeId) =
+            CreateSaleFixture(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        otherDayRepository.Schedules =
+        [
+            CreateSchedule(
+                otherDayRide.Id,
+                otherDay,
+                new TimeOnly(10, 0),
+                new TimeOnly(12, 0),
+                slotDurationMinutes: 30,
+                slotCapacity: 10),
+        ];
+        Func<Task> wrongDayAct = () => otherDayService.CreateSaleAsync(
+            otherDayEmployeeId,
+            CreateRequest(
+                otherDayBuyer.Id,
+                otherDayRide.Id,
+                usageDate,
+                new TimeOnly(10, 30)),
+            CancellationToken.None);
+        _ = await Assert.ThrowsAsync<SaleSlotUnavailableException>(wrongDayAct);
+        Assert.Empty(otherDayRepository.AddedSales);
+    }
+
+    private static RideSchedule CreateSchedule(
+        Guid rideId,
+        short? dayOfWeek,
+        TimeOnly startTime,
+        TimeOnly endTime,
+        int slotDurationMinutes,
+        int slotCapacity) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = rideId,
+            DayOfWeek = dayOfWeek,
+            StartTime = startTime,
+            EndTime = endTime,
+            SlotDurationMinutes = slotDurationMinutes,
+            SlotCapacity = slotCapacity,
+        };
 
     private static (
         SaleService Service,
@@ -245,6 +341,8 @@ public sealed class CreateSaleTests
 
         public List<Sale> AddedSales { get; } = [];
 
+        public List<RideSchedule>? Schedules { get; set; }
+
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,
             CancellationToken cancellationToken) =>
@@ -264,7 +362,18 @@ public sealed class CreateSaleTests
         public Task<List<RideSchedule>> GetSchedulesAsync(
             Guid rideId,
             CancellationToken cancellationToken) =>
-            Task.FromResult<List<RideSchedule>>([]);
+            Task.FromResult(Schedules ?? CreateDefaultSchedule(rideId));
+
+        private static List<RideSchedule> CreateDefaultSchedule(Guid rideId) =>
+        [
+            CreateSchedule(
+                rideId,
+                null,
+                new TimeOnly(8, 0),
+                new TimeOnly(23, 0),
+                slotDurationMinutes: 30,
+                slotCapacity: 100),
+        ];
 
         public Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
             Guid rideId,

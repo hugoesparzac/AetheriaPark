@@ -86,6 +86,7 @@ public sealed class SaleService(
             cancellationToken)
             ?? throw new BuyerNotFoundException("El comprador no existe.");
         Dictionary<Guid, Ride> rides = [];
+        Dictionary<Guid, List<RideSchedule>> schedulesByRide = [];
         foreach (Guid rideId in rideIds)
         {
             Ride ride = await saleRepository.FindAssignedRideAsync(
@@ -94,6 +95,9 @@ public sealed class SaleService(
                 cancellationToken)
                 ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
             rides[rideId] = ride;
+            schedulesByRide[rideId] = await saleRepository.GetSchedulesAsync(
+                rideId,
+                cancellationToken);
         }
 
         var saleId = Guid.CreateVersion7();
@@ -101,6 +105,9 @@ public sealed class SaleService(
         foreach (SaleTicketRequest ticketRequest in request.Tickets)
         {
             Ride ride = rides[ticketRequest.RideId];
+            EnsureSlotMatchesSchedule(
+                schedulesByRide[ticketRequest.RideId],
+                ticketRequest);
             tickets.Add(new Ticket
             {
                 Id = Guid.CreateVersion7(),
@@ -145,6 +152,24 @@ public sealed class SaleService(
                     ticket.UsageTime,
                     ticket.UnitPrice))
                 .ToList());
+    }
+
+    private static void EnsureSlotMatchesSchedule(
+        IReadOnlyList<RideSchedule> schedules,
+        SaleTicketRequest ticket)
+    {
+        bool matchesSchedule = schedules.Any(schedule =>
+            (schedule.DayOfWeek is null
+                || schedule.DayOfWeek == (short)ticket.UsageDate.DayOfWeek)
+            && ticket.UsageTime >= schedule.StartTime
+            && ticket.UsageTime < schedule.EndTime
+            && (ticket.UsageTime - schedule.StartTime).TotalMinutes
+                % schedule.SlotDurationMinutes == 0);
+        if (!matchesSchedule)
+        {
+            throw new SaleSlotUnavailableException(
+                "La franja seleccionada no está disponible para esta atracción.");
+        }
     }
 
     private static void EnsureUsageSlotsNotInPast(
