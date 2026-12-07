@@ -166,6 +166,66 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
         Assert.Empty(removedDocumentResults);
     }
 
+    [Fact]
+    public async Task SalesBuyerQuickRegister_TrimsNormalizesAndAllowsSharedEmail()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage firstResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "  Ada  ",
+                LastName = "  Lovelace  ",
+                DocumentNumber = "  DOC-QUICK-001  ",
+                Email = "  FAMILY@EXAMPLE.COM  ",
+                Phone = "  555-0100  ",
+            });
+        HttpResponseMessage secondResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "DOC-QUICK-002",
+                Email = "family@example.com",
+                Phone = (string?)null,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        BuyerResponse? first =
+            await firstResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(first);
+        Assert.Equal("Ada", first.FirstName);
+        Assert.Equal("Lovelace", first.LastName);
+        Assert.Equal("DOC-QUICK-001", first.DocumentNumber);
+        Assert.Equal("family@example.com", first.Email);
+        Assert.Equal("555-0100", first.Phone);
+
+        Assert.Equal(HttpStatusCode.Created, secondResponse.StatusCode);
+        BuyerResponse? second =
+            await secondResponse.Content.ReadFromJsonAsync<BuyerResponse>();
+        Assert.NotNull(second);
+        Assert.Equal("family@example.com", second.Email);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Buyer? storedFirst = await db.Buyers.SingleOrDefaultAsync(
+            buyer => buyer.Id == first.Id);
+        Assert.NotNull(storedFirst);
+        Assert.Equal("Ada", storedFirst.FirstName);
+        Assert.Equal("DOC-QUICK-001", storedFirst.DocumentNumber);
+        Assert.Equal("family@example.com", storedFirst.Email);
+        Assert.Equal("555-0100", storedFirst.Phone);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];

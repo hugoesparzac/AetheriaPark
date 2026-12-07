@@ -9,7 +9,9 @@ namespace AetheriaPark.API.Features.Sales;
 [ApiController]
 [Route("api/sales")]
 [Authorize(Roles = "RideOperator")]
-public sealed class SalesController(BuyerService buyerService) : AetheriaParkControllerBase
+public sealed class SalesController(
+    BuyerService buyerService,
+    BuyerRequestValidator buyerRequestValidator) : AetheriaParkControllerBase
 {
     private const int BuyerSearchLimit = 20;
     private const int MaxSearchLength = 255;
@@ -42,5 +44,30 @@ public sealed class SalesController(BuyerService buyerService) : AetheriaParkCon
             BuyerSearchLimit,
             cancellationToken);
         return Ok(buyers.Items);
+    }
+
+    [HttpPost("buyers")]
+    [ProducesResponseType<BuyerResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<BuyerResponse>> QuickRegisterBuyer(
+        [FromBody] BuyerRequest? request,
+        CancellationToken cancellationToken)
+    {
+        ActionResult? validationProblem = await ValidateRequestAsync(
+            buyerRequestValidator,
+            request,
+            cancellationToken);
+        if (validationProblem is not null)
+        {
+            return validationProblem;
+        }
+
+        BuyerResponse response = await buyerService.CreateAsync(request!, cancellationToken);
+        return Created(
+            new Uri($"/api/sales/buyers/{response.Id}", UriKind.Relative),
+            response);
     }
 }
