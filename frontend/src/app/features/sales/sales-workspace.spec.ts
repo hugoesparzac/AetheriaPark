@@ -20,6 +20,15 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Carrusel',
+        ticketPrice: 20,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
 
     // Act: search and select an existing buyer
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -135,7 +144,97 @@ describe('SalesWorkspace', () => {
     httpMock.expectNone({ method: 'POST', url: '/api/sales/buyers' });
     httpMock.verify();
   });
+
+  it('salesWorkspace_FlagsOutOfWindowOutOfHoursAndFullSlots', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Carrusel',
+        ticketPrice: 20,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const loadSlotsButton = root.querySelector('#load-slots') as HTMLButtonElement;
+
+    // Act: date beyond the seven-day window
+    setInputValue(root, '#sales-date', formatDate(addDays(new Date(), 8)));
+    loadSlotsButton.click();
+    fixture.detectChanges();
+    const outOfWindowText = root.textContent as string;
+
+    // Act: valid date without slots
+    const noSlotsDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', noSlotsDate);
+    loadSlotsButton.click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${noSlotsDate}`).flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const noSlotsText = root.textContent as string;
+
+    // Act: available date with a full and an open slot
+    const slotsDate = formatDate(addDays(new Date(), 2));
+    setInputValue(root, '#sales-date', slotsDate);
+    loadSlotsButton.click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${slotsDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 0,
+      },
+      {
+        startTime: '10:30:00',
+        endTime: '11:00:00',
+        capacity: 2,
+        remaining: 2,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(outOfWindowText).toContain('La fecha debe estar dentro de los próximos 7 días.');
+    expect(noSlotsText).toContain('No hay franjas disponibles para esa fecha.');
+    const slots = root.querySelectorAll('[data-testid="sales-slot"]') as NodeListOf<HTMLElement>;
+    expect(slots.length).toBe(2);
+    expect(slots[0].textContent).toContain('10:00');
+    expect(slots[0].textContent).toContain('Agotado');
+    const fullSlotButton = slots[0].querySelector('button') as HTMLButtonElement;
+    expect(fullSlotButton.disabled).toBe(true);
+    expect(slots[1].textContent).toContain('2 lugares disponibles');
+    const openSlotButton = slots[1].querySelector('button') as HTMLButtonElement;
+    expect(openSlotButton.disabled).toBe(false);
+    httpMock.verify();
+  });
 });
+
+function addDays(date: Date, days: number): Date {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+function formatDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
   const input = root.querySelector(selector) as HTMLInputElement;

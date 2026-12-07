@@ -18,6 +18,7 @@
 }
 
 .buyer-panel,
+.slot-panel,
 .buyer-quick-form {
   display: grid;
   gap: 1rem;
@@ -28,6 +29,7 @@
 }
 
 .buyer-panel h3,
+.slot-panel h3,
 .buyer-quick-form h3 {
   margin: 0;
 }
@@ -53,7 +55,8 @@
 }
 
 .search-field input,
-.field input {
+.field input,
+.field select {
   box-sizing: border-box;
   width: 100%;
   padding: 0.65rem 0.75rem;
@@ -83,6 +86,32 @@
   margin: 0;
   color: #64748b;
   font-size: 0.9rem;
+}
+
+.slot-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot-list li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+}
+
+.slot-list li span:first-child {
+  font-weight: 600;
+}
+
+.slot-full {
+  color: #b91c1c;
+  font-weight: 600;
 }
 
 .buyer-results {

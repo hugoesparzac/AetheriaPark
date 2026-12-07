@@ -58,6 +58,65 @@
     }
   </section>
 
+  <section class="slot-panel" [formGroup]="slotForm" aria-labelledby="sales-slots-title">
+    <h3 id="sales-slots-title">Atracción y horario</h3>
+
+    @if (ridesLoading()) {
+      <p class="hint" role="status">Cargando atracciones…</p>
+    } @else if (ridesError()) {
+      <p class="form-error" role="alert">{{ ridesError() }}</p>
+    } @else if (rides().length === 0) {
+      <p class="hint">No tienes atracciones activas asignadas.</p>
+    } @else {
+      <div class="field">
+        <label for="sales-ride">Atracción</label>
+        <select id="sales-ride" formControlName="rideId">
+          <option value="">Selecciona una atracción</option>
+          @for (ride of rides(); track ride.id) {
+            <option [value]="ride.id">{{ ride.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sales-date">Fecha</label>
+        <input id="sales-date" type="date" formControlName="date" />
+      </div>
+
+      <button type="button" id="load-slots" [disabled]="slotsLoading()" (click)="loadSlots()">
+        Consultar franjas
+      </button>
+    }
+
+    @if (slotsLoading()) {
+      <p class="hint" role="status">Cargando franjas…</p>
+    }
+
+    @if (slotsError()) {
+      <p class="form-error" role="alert">{{ slotsError() }}</p>
+    }
+
+    @if (slotsQueried() && slots().length === 0) {
+      <p class="hint">No hay franjas disponibles para esa fecha.</p>
+    }
+
+    @if (slots().length > 0) {
+      <ul class="slot-list">
+        @for (slot of slots(); track slot.startTime) {
+          <li data-testid="sales-slot">
+            <span>{{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}</span>
+            @if (slot.remaining === 0) {
+              <span class="slot-full">Agotado</span>
+            } @else {
+              <span>{{ slot.remaining }} lugares disponibles</span>
+            }
+            <button type="button" [disabled]="slot.remaining === 0">Agregar</button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
   <form
     class="buyer-quick-form"
     [formGroup]="buyerForm"

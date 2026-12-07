@@ -8,7 +8,7 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
-import { SaleService } from './sale.service';
+import { SaleRide, SaleService, SaleSlot } from './sale.service';
 
 @Component({
   selector: 'app-sales-workspace',
@@ -25,6 +25,13 @@ export class SalesWorkspace {
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
+  protected readonly rides = signal<SaleRide[]>([]);
+  protected readonly slots = signal<SaleSlot[]>([]);
+  protected readonly ridesLoading = signal(true);
+  protected readonly slotsLoading = signal(false);
+  protected readonly slotsQueried = signal(false);
+  protected readonly ridesError = signal<string | null>(null);
+  protected readonly slotsError = signal<string | null>(null);
   protected readonly searching = signal(false);
   protected readonly saving = signal(false);
   protected readonly searchTerm = signal('');
@@ -32,6 +39,10 @@ export class SalesWorkspace {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
   protected readonly searchControl = this.formBuilder.control('');
+  protected readonly slotForm = this.formBuilder.group({
+    rideId: ['', trimmedRequired],
+    date: [formatDate(new Date()), trimmedRequired],
+  });
   protected readonly buyerForm = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
     lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -54,6 +65,40 @@ export class SalesWorkspace {
       }, 300);
     });
     this.destroyRef.onDestroy(() => this.cancelPendingSearch());
+    this.loadRides();
+  }
+
+  protected loadSlots(): void {
+    const { rideId, date } = this.slotForm.getRawValue();
+    this.slots.set([]);
+    this.slotsQueried.set(false);
+    this.slotsError.set(null);
+    if (rideId.length === 0 || date.length === 0) {
+      this.slotsError.set('Selecciona una atracción y una fecha.');
+      return;
+    }
+
+    if (!isWithinSaleWindow(date)) {
+      this.slotsError.set('La fecha debe estar dentro de los próximos 7 días.');
+      return;
+    }
+
+    this.slotsLoading.set(true);
+    this.saleService.slots(rideId, date).subscribe({
+      next: (slots) => {
+        this.slotsLoading.set(false);
+        this.slotsQueried.set(true);
+        this.slots.set(slots);
+      },
+      error: () => {
+        this.slotsLoading.set(false);
+        this.slotsError.set('No se pudieron cargar las franjas. Intenta nuevamente.');
+      },
+    });
+  }
+
+  protected formatTime(time: string): string {
+    return time.slice(0, 5);
   }
 
   protected selectBuyer(buyer: Buyer): void {
@@ -101,6 +146,21 @@ export class SalesWorkspace {
       error: (error: unknown) => {
         this.saving.set(false);
         this.errorMessage.set(buyerErrorMessage(error));
+      },
+    });
+  }
+
+  private loadRides(): void {
+    this.ridesLoading.set(true);
+    this.ridesError.set(null);
+    this.saleService.rides().subscribe({
+      next: (rides) => {
+        this.rides.set(rides);
+        this.ridesLoading.set(false);
+      },
+      error: () => {
+        this.ridesLoading.set(false);
+        this.ridesError.set('No se pudieron cargar tus atracciones. Intenta nuevamente.');
       },
     });
   }
@@ -171,6 +231,26 @@ function trimmedEmail(control: AbstractControl): ValidationErrors | null {
     atIndex === value.indexOf('@') &&
     !host.startsWith('[');
   return isValid ? null : { email: true };
+}
+
+function formatDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function isWithinSaleWindow(value: string): boolean {
+  const [year, month, day] = value.split('-').map(Number);
+  const selected = new Date(year, month - 1, day);
+  const today = startOfDay(new Date());
+  const latest = startOfDay(new Date());
+  latest.setDate(latest.getDate() + 7);
+  return selected >= today && selected <= latest;
+}
+
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 function buyerErrorMessage(error: unknown): string {
