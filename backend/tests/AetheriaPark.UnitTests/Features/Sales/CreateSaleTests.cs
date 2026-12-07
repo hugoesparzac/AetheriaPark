@@ -149,6 +149,47 @@ public sealed class CreateSaleTests
         _ = Assert.Single(boundaryRepository.AddedSales);
     }
 
+    [Fact]
+    public async Task CreateSale_RejectsPastSlotOnCurrentParkDate()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+
+        // Act
+        Func<Task> pastSlotAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                new DateOnly(2026, 12, 7),
+                new TimeOnly(11, 59)),
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<SaleSlotUnavailableException>(pastSlotAct);
+        Assert.Empty(saleRepository.AddedSales);
+
+        _ = await saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                new DateOnly(2026, 12, 7),
+                new TimeOnly(12, 1)),
+            CancellationToken.None);
+        _ = await saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(8, 0)),
+            CancellationToken.None);
+        Assert.Equal(2, saleRepository.AddedSales.Count);
+    }
+
     private static (
         SaleService Service,
         FakeSaleRepository Repository,

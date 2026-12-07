@@ -72,6 +72,7 @@ public sealed class SaleService(
         DateTimeOffset now = parkClock.Now;
         var parkDate = DateOnly.FromDateTime(now.DateTime);
         EnsureUsageDatesWithinWindow(parkDate, request.Tickets);
+        EnsureUsageSlotsNotInPast(parkDate, now, request.Tickets);
         IReadOnlyCollection<Guid> rideIds = request.Tickets
             .Select(ticket => ticket.RideId)
             .Distinct()
@@ -144,6 +145,22 @@ public sealed class SaleService(
                     ticket.UsageTime,
                     ticket.UnitPrice))
                 .ToList());
+    }
+
+    private static void EnsureUsageSlotsNotInPast(
+        DateOnly parkDate,
+        DateTimeOffset now,
+        IReadOnlyList<SaleTicketRequest> tickets)
+    {
+        var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
+        foreach (SaleTicketRequest ticket in tickets)
+        {
+            if (ticket.UsageDate == parkDate && ticket.UsageTime < currentParkTime)
+            {
+                throw new SaleSlotUnavailableException(
+                    "La franja seleccionada ya pasó. Elige una franja futura.");
+            }
+        }
     }
 
     private static void EnsureUsageDatesWithinWindow(
