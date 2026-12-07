@@ -145,6 +145,29 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+
+    // Act
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.textContent).toContain('No tienes atracciones activas asignadas.');
+    expect(root.querySelector('#sales-ride')).toBeNull();
+    expect(root.querySelector('#load-slots')).toBeNull();
+    httpMock.verify();
+  });
+
   it('salesWorkspace_FlagsOutOfWindowOutOfHoursAndFullSlots', async () => {
     // Arrange
     TestBed.configureTestingModule({
