@@ -1,0 +1,46 @@
+using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Buyers;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AetheriaPark.API.Features.Sales;
+
+[ApiController]
+[Route("api/sales")]
+[Authorize(Roles = "RideOperator")]
+public sealed class SalesController(BuyerService buyerService) : AetheriaParkControllerBase
+{
+    private const int BuyerSearchLimit = 20;
+    private const int MaxSearchLength = 255;
+
+    [HttpGet("buyers")]
+    [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> SearchBuyers(
+        [FromQuery] string? search,
+        CancellationToken cancellationToken)
+    {
+        string normalizedSearch = search?.Trim() ?? string.Empty;
+        if (normalizedSearch.Length == 0)
+        {
+            ModelState.AddModelError(nameof(search), "Ingresa un término de búsqueda.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        if (normalizedSearch.Length > MaxSearchLength)
+        {
+            ModelState.AddModelError(nameof(search), "El término de búsqueda es demasiado largo.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        PagedResult<BuyerResponse> buyers = await buyerService.GetPageAsync(
+            normalizedSearch,
+            1,
+            BuyerSearchLimit,
+            cancellationToken);
+        return Ok(buyers.Items);
+    }
+}

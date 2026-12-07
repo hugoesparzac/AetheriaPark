@@ -1,0 +1,165 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Users;
+using AetheriaPark.Data.Persistence;
+using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace AetheriaPark.IntegrationTests.Features.Sales;
+
+[Collection(PostgreSqlCollection.Name)]
+public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifetime
+{
+    private readonly DbContextOptions<AetheriaParkDbContext> _options =
+        new DbContextOptionsBuilder<AetheriaParkDbContext>()
+            .UseNpgsql(fixture.ConnectionString)
+            .Options;
+
+    public async ValueTask InitializeAsync()
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        _ = await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    [Fact]
+    public async Task SalesBuyerSearch_FindsActiveBuyersByNameDocumentEmailPhone()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer ada = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-ADA-001",
+            Email = "ada@example.com",
+            Phone = "555-1111",
+        };
+        Buyer grace = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "DOC-GRACE-001",
+            Email = "grace@example.com",
+            Phone = "555-2222",
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(ada);
+            _ = db.Buyers.Add(grace);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage byNameResponse = await client.GetAsync(
+            new Uri("/api/sales/buyers?search=Ada", UriKind.Relative));
+        HttpResponseMessage byDocumentResponse = await client.GetAsync(
+            new Uri("/api/sales/buyers?search=DOC-GRACE-001", UriKind.Relative));
+        HttpResponseMessage byEmailResponse = await client.GetAsync(
+            new Uri(
+                $"/api/sales/buyers?search={Uri.EscapeDataString("ada@example.com")}",
+                UriKind.Relative));
+        HttpResponseMessage byPhoneResponse = await client.GetAsync(
+            new Uri("/api/sales/buyers?search=555-2222", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, byNameResponse.StatusCode);
+        List<BuyerResponse>? byName =
+            await byNameResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(byName);
+        BuyerResponse nameMatch = Assert.Single(byName);
+        Assert.Equal(ada.Id, nameMatch.Id);
+
+        Assert.Equal(HttpStatusCode.OK, byDocumentResponse.StatusCode);
+        List<BuyerResponse>? byDocument =
+            await byDocumentResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(byDocument);
+        BuyerResponse documentMatch = Assert.Single(byDocument);
+        Assert.Equal(grace.Id, documentMatch.Id);
+
+        Assert.Equal(HttpStatusCode.OK, byEmailResponse.StatusCode);
+        List<BuyerResponse>? byEmail =
+            await byEmailResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(byEmail);
+        BuyerResponse emailMatch = Assert.Single(byEmail);
+        Assert.Equal(ada.Id, emailMatch.Id);
+
+        Assert.Equal(HttpStatusCode.OK, byPhoneResponse.StatusCode);
+        List<BuyerResponse>? byPhone =
+            await byPhoneResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(byPhone);
+        BuyerResponse phoneMatch = Assert.Single(byPhone);
+        Assert.Equal(grace.Id, phoneMatch.Id);
+    }
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
+    {
+        string suffix = Guid.CreateVersion7().ToString("N")[..20];
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = $"OP-{suffix}",
+            Email = $"{suffix}@example.com",
+            Phone = null,
+            Role = EmployeeRole.RideOperator,
+        };
+        User user = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            Employee = employee,
+            Username = $"operator-{suffix}",
+            PasswordHash = "hash",
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Users.Add(user);
+        _ = await db.SaveChangesAsync();
+        return (user.Id, employee.Id);
+    }
+
+    private static string CreateTokenForRole(string role, Guid userId, Guid employeeId)
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", employeeId.ToString()),
+                new Claim("name", "Grace Hopper"),
+                new Claim("role", role),
+                new Claim("userId", userId.ToString()),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+}
