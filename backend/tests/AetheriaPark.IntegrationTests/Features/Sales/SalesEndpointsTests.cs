@@ -12,6 +12,7 @@ using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -426,6 +427,134 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
                 Assert.Equal(3, slot.Capacity);
                 Assert.Equal(3, slot.Remaining);
             });
+    }
+
+    [Fact]
+    public async Task PostSale_InvalidSlot_CreatesNothingAndKeepsCapacity()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-INVALID-SLOT-001",
+            Email = "ada.invalid@example.com",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 1,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        Sale existingSale = new()
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 10m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = db.Sales.Add(existingSale);
+            _ = db.Tickets.Add(
+                CreateSoldTicket(
+                    existingSale.Id,
+                    ride.Id,
+                    "AP-INVALID-SLOT-001",
+                    usageDate,
+                    new TimeOnly(10, 0)));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage fullSlotResponse = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = ride.Id,
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "10:00:00",
+                    },
+                },
+            });
+        HttpResponseMessage outsideScheduleResponse = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = ride.Id,
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "09:00:00",
+                    },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, fullSlotResponse.StatusCode);
+        ProblemDetails? fullSlotProblem =
+            await fullSlotResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(fullSlotProblem);
+        Assert.Equal("Franja no disponible", fullSlotProblem.Title);
+        Assert.Equal(
+            "La franja seleccionada ya no tiene capacidad disponible.",
+            fullSlotProblem.Detail);
+
+        Assert.Equal(HttpStatusCode.Conflict, outsideScheduleResponse.StatusCode);
+        ProblemDetails? outsideScheduleProblem =
+            await outsideScheduleResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(outsideScheduleProblem);
+        Assert.Equal("Franja no disponible", outsideScheduleProblem.Title);
+        Assert.Equal(
+            "La franja seleccionada no está disponible para esta atracción.",
+            outsideScheduleProblem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(1, await readDb.Sales.CountAsync());
+        Assert.Equal(1, await readDb.Tickets.CountAsync());
     }
 
     private static Ticket CreateSoldTicket(
