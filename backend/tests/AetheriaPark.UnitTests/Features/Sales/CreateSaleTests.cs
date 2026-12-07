@@ -303,6 +303,60 @@ public sealed class CreateSaleTests
         Assert.Empty(saleRepository.AddedSales);
     }
 
+    [Theory]
+    [InlineData(2, 1, false)]
+    [InlineData(2, 2, true)]
+    [InlineData(0, 3, false)]
+    [InlineData(0, 4, true)]
+    public async Task CreateSale_CountsExistingAndSameSaleTicketsAgainstCapacity(
+        int existingTickets,
+        int requestedTickets,
+        bool shouldReject)
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        var usageDate = new DateOnly(2026, 12, 8);
+        var usageTime = new TimeOnly(10, 0);
+        saleRepository.Schedules =
+        [
+            CreateSchedule(
+                ride.Id,
+                null,
+                new TimeOnly(10, 0),
+                new TimeOnly(12, 0),
+                slotDurationMinutes: 30,
+                slotCapacity: 3),
+        ];
+        saleRepository.ExistingTicketCounts[(ride.Id, usageDate, usageTime)] =
+            existingTickets;
+        SaleRequest request = new(
+            buyer.Id,
+            Enumerable.Range(0, requestedTickets)
+                .Select(_ => new SaleTicketRequest(ride.Id, usageDate, usageTime))
+                .ToList());
+
+        // Act
+        Func<Task> act = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        if (shouldReject)
+        {
+            _ = await Assert.ThrowsAsync<SaleSlotUnavailableException>(act);
+            Assert.Empty(saleRepository.AddedSales);
+        }
+        else
+        {
+            await act();
+            Sale sale = Assert.Single(saleRepository.AddedSales);
+            Assert.Equal(requestedTickets, sale.Tickets.Count);
+        }
+    }
+
     private static RideSchedule CreateSchedule(
         Guid rideId,
         short? dayOfWeek,
@@ -378,6 +432,10 @@ public sealed class CreateSaleTests
 
         public List<RideSchedule>? Schedules { get; set; }
 
+        public Dictionary<(Guid RideId, DateOnly UsageDate, TimeOnly UsageTime), int>
+            ExistingTicketCounts
+        { get; } = [];
+
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,
             CancellationToken cancellationToken) =>
@@ -421,7 +479,12 @@ public sealed class CreateSaleTests
             DateOnly usageDate,
             TimeOnly usageTime,
             CancellationToken cancellationToken) =>
-            Task.FromResult(0);
+            Task.FromResult(
+                ExistingTicketCounts.TryGetValue(
+                    (rideId, usageDate, usageTime),
+                    out int count)
+                    ? count
+                    : 0);
 
         public Task<IRideWriteLock> LockRidesAsync(
             IReadOnlyCollection<Guid> rideIds,

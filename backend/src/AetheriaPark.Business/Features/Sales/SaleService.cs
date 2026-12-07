@@ -106,14 +106,41 @@ public sealed class SaleService(
                 cancellationToken);
         }
 
+        Dictionary<(Guid RideId, DateOnly UsageDate, TimeOnly UsageTime), int>
+            requestedCounts = [];
+        foreach (SaleTicketRequest ticket in request.Tickets)
+        {
+            (Guid RideId, DateOnly UsageDate, TimeOnly UsageTime) slotKey =
+                (ticket.RideId, ticket.UsageDate, ticket.UsageTime);
+            requestedCounts[slotKey] = requestedCounts.GetValueOrDefault(slotKey) + 1;
+        }
+
+        foreach (KeyValuePair<
+            (Guid RideId, DateOnly UsageDate, TimeOnly UsageTime),
+            int> slotGroup in requestedCounts)
+        {
+            (Guid rideId, DateOnly usageDate, TimeOnly usageTime) = slotGroup.Key;
+            int capacity = GetSlotCapacity(
+                schedulesByRide[rideId],
+                usageDate,
+                usageTime);
+            int existingTickets = await saleRepository.CountActiveTicketsAsync(
+                rideId,
+                usageDate,
+                usageTime,
+                cancellationToken);
+            if (existingTickets + slotGroup.Value > capacity)
+            {
+                throw new SaleSlotUnavailableException(
+                    "La franja seleccionada ya no tiene capacidad disponible.");
+            }
+        }
+
         var saleId = Guid.CreateVersion7();
         List<Ticket> tickets = [];
         foreach (SaleTicketRequest ticketRequest in request.Tickets)
         {
             Ride ride = rides[ticketRequest.RideId];
-            EnsureSlotMatchesSchedule(
-                schedulesByRide[ticketRequest.RideId],
-                ticketRequest);
             tickets.Add(new Ticket
             {
                 Id = Guid.CreateVersion7(),
@@ -160,22 +187,22 @@ public sealed class SaleService(
                 .ToList());
     }
 
-    private static void EnsureSlotMatchesSchedule(
+    private static int GetSlotCapacity(
         IReadOnlyList<RideSchedule> schedules,
-        SaleTicketRequest ticket)
+        DateOnly usageDate,
+        TimeOnly usageTime)
     {
-        bool matchesSchedule = schedules.Any(schedule =>
-            (schedule.DayOfWeek is null
-                || schedule.DayOfWeek == (short)ticket.UsageDate.DayOfWeek)
-            && ticket.UsageTime >= schedule.StartTime
-            && ticket.UsageTime < schedule.EndTime
-            && (ticket.UsageTime - schedule.StartTime).TotalMinutes
-                % schedule.SlotDurationMinutes == 0);
-        if (!matchesSchedule)
-        {
-            throw new SaleSlotUnavailableException(
+        RideSchedule schedule = schedules.FirstOrDefault(candidate =>
+            (candidate.DayOfWeek is null
+                || candidate.DayOfWeek == (short)usageDate.DayOfWeek)
+            && usageTime >= candidate.StartTime
+            && usageTime < candidate.EndTime
+            && (usageTime - candidate.StartTime).TotalMinutes
+                % candidate.SlotDurationMinutes == 0)
+            ?? throw new SaleSlotUnavailableException(
                 "La franja seleccionada no está disponible para esta atracción.");
-        }
+
+        return schedule.SlotCapacity;
     }
 
     private static void EnsureUsageSlotsNotInPast(
