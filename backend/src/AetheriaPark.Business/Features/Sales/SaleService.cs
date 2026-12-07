@@ -94,6 +94,12 @@ public sealed class SaleService(
                 employeeId,
                 cancellationToken)
                 ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            if (!ride.IsActive)
+            {
+                throw new SaleRideUnavailableException(
+                    "La atracción no está disponible para la venta.");
+            }
+
             rides[rideId] = ride;
             schedulesByRide[rideId] = await saleRepository.GetSchedulesAsync(
                 rideId,

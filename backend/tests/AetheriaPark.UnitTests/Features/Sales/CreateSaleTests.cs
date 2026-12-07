@@ -1,5 +1,6 @@
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
@@ -268,6 +269,40 @@ public sealed class CreateSaleTests
         Assert.Empty(otherDayRepository.AddedSales);
     }
 
+    [Fact]
+    public async Task CreateSale_RejectsInactiveOrUnassignedRide()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        var usageDate = new DateOnly(2026, 12, 8);
+        ride.IsActive = false;
+        SaleRequest request = CreateRequest(
+            buyer.Id,
+            ride.Id,
+            usageDate,
+            new TimeOnly(10, 30));
+
+        // Act
+        Func<Task> inactiveRideAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<SaleRideUnavailableException>(inactiveRideAct);
+        Assert.Empty(saleRepository.AddedSales);
+
+        saleRepository.AssignedRide = null;
+        Func<Task> unassignedRideAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+        _ = await Assert.ThrowsAsync<RideAccessDeniedException>(unassignedRideAct);
+        Assert.Empty(saleRepository.AddedSales);
+    }
+
     private static RideSchedule CreateSchedule(
         Guid rideId,
         short? dayOfWeek,
@@ -337,7 +372,7 @@ public sealed class CreateSaleTests
     {
         public Buyer? Buyer { get; init; }
 
-        public Ride? AssignedRide { get; init; }
+        public Ride? AssignedRide { get; set; }
 
         public List<Sale> AddedSales { get; } = [];
 
