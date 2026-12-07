@@ -24,6 +24,9 @@ public static class BusinessServiceCollectionExtensions
         _ = services.Configure<BootstrapAdminOptions>(
             configuration.GetSection(BootstrapAdminOptions.SectionName));
         _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        _ = services.Configure<ParkOptions>(configuration.GetSection(ParkOptions.SectionName));
+        _ = services.AddSingleton(TimeProvider.System);
+        _ = services.AddSingleton<ParkClock>();
         _ = services.AddScoped<AuthenticationService>();
         _ = services.AddScoped<BootstrapAdminSeeder>();
         _ = services.AddScoped<BuyerRequestValidator>();
