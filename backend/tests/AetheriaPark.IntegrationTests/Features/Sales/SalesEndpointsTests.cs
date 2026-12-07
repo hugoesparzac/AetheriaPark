@@ -137,6 +137,97 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(userId, storedTicket.CreatedBy);
     }
 
+    [Fact]
+    public async Task PostSale_PriceSnapshotSurvivesRidePriceEdit()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-SNAPSHOT-001",
+            Email = "ada.snapshot@example.com",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(14, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = await db.SaveChangesAsync();
+        }
+
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = ride.Id,
+                        UsageDate = usageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                        UsageTime = "12:00:00",
+                    },
+                },
+            });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        SaleResponse? sale = await response.Content.ReadFromJsonAsync<SaleResponse>();
+        Assert.NotNull(sale);
+
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride storedRide = await db.Rides.SingleAsync(stored => stored.Id == ride.Id);
+            storedRide.TicketPrice = 99m;
+            _ = await db.SaveChangesAsync();
+        }
+
+        // Assert
+        await using AetheriaParkDbContext readDb = new(_options);
+        Sale? storedSale = await readDb.Sales
+            .AsNoTracking()
+            .Include(stored => stored.Tickets)
+            .SingleOrDefaultAsync(stored => stored.Id == sale.Id);
+        Assert.NotNull(storedSale);
+        Assert.Equal(30m, storedSale.TotalAmount);
+        Ticket storedTicket = Assert.Single(storedSale.Tickets);
+        Assert.Equal(30m, storedTicket.UnitPrice);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
