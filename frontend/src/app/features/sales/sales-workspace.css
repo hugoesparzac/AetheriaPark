@@ -1,0 +1,135 @@
+.sales-workspace {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 960px;
+}
+
+.workspace-header .eyebrow {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.workspace-header h2 {
+  margin: 0.2rem 0 0;
+}
+
+.buyer-panel,
+.buyer-quick-form {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid #d8dee9;
+  border-radius: 0.75rem;
+  background: #ffffff;
+}
+
+.buyer-panel h3,
+.buyer-quick-form h3 {
+  margin: 0;
+}
+
+.selected-buyer {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 600;
+}
+
+.search-field,
+.field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.search-field label,
+.field label {
+  font-weight: 600;
+}
+
+.search-field input,
+.field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+
+.field-error,
+.form-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
+
+.form-success {
+  margin: 0;
+  color: #047857;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.buyer-results {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.buyer-results li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+}
+
+.buyer-results li div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.buyer-results li span {
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+button {
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #0f766e;
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+button[type='submit'] {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}

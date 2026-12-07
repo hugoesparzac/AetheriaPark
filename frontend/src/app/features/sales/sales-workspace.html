@@ -1,0 +1,184 @@
+<section class="sales-workspace">
+  <header class="workspace-header">
+    <div>
+      <p class="eyebrow">Taquilla</p>
+      <h2 id="sales-workspace-title" tabindex="-1">Ventas</h2>
+    </div>
+  </header>
+
+  <section class="buyer-panel" aria-labelledby="sales-buyer-title">
+    <h3 id="sales-buyer-title">Comprador</h3>
+
+    @if (selectedBuyer(); as buyer) {
+      <p class="selected-buyer" data-testid="selected-buyer" role="status">
+        Comprador seleccionado: {{ buyer.firstName }} {{ buyer.lastName }} —
+        {{ buyer.documentNumber }}
+      </p>
+    }
+
+    <div class="search-field">
+      <label for="sales-buyer-search">Buscar comprador</label>
+      <input
+        id="sales-buyer-search"
+        type="search"
+        [formControl]="searchControl"
+        maxlength="255"
+        placeholder="Nombre, documento, correo o teléfono"
+      />
+      @if (searching()) {
+        <p class="hint" role="status">Buscando compradores…</p>
+      }
+    </div>
+
+    @if (searchError()) {
+      <p class="form-error" role="alert">{{ searchError() }}</p>
+    }
+
+    @if (buyers().length > 0) {
+      <ul class="buyer-results">
+        @for (buyer of buyers(); track buyer.id) {
+          <li data-testid="sales-buyer-option">
+            <div>
+              <strong>{{ buyer.firstName }} {{ buyer.lastName }}</strong>
+              <span>{{ buyer.documentNumber }}</span>
+              <span>{{ buyer.email ?? '—' }}</span>
+              <span>{{ buyer.phone ?? '—' }}</span>
+            </div>
+            <button
+              type="button"
+              data-testid="select-sales-buyer"
+              [attr.aria-label]="'Seleccionar ' + buyer.firstName + ' ' + buyer.lastName"
+              (click)="selectBuyer(buyer)"
+            >
+              Seleccionar
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <form
+    class="buyer-quick-form"
+    [formGroup]="buyerForm"
+    (ngSubmit)="quickRegisterBuyer()"
+    novalidate
+  >
+    <h3>Registrar comprador</h3>
+
+    @if (errorMessage()) {
+      <p class="form-error" role="alert">{{ errorMessage() }}</p>
+    }
+
+    @if (successMessage()) {
+      <p class="form-success" role="status">{{ successMessage() }}</p>
+    }
+
+    <div class="field">
+      <label for="sales-buyer-first-name">Nombre</label>
+      <input
+        id="sales-buyer-first-name"
+        type="text"
+        formControlName="firstName"
+        maxlength="101"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.firstName.touched && buyerForm.controls.firstName.invalid
+        "
+      />
+      @if (buyerForm.controls.firstName.touched && buyerForm.controls.firstName.invalid) {
+        <p class="field-error">
+          @if (buyerForm.controls.firstName.hasError('blank')) {
+            Ingresa el nombre del comprador.
+          } @else {
+            El nombre no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-last-name">Apellido</label>
+      <input
+        id="sales-buyer-last-name"
+        type="text"
+        formControlName="lastName"
+        maxlength="101"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.lastName.touched && buyerForm.controls.lastName.invalid
+        "
+      />
+      @if (buyerForm.controls.lastName.touched && buyerForm.controls.lastName.invalid) {
+        <p class="field-error">
+          @if (buyerForm.controls.lastName.hasError('blank')) {
+            Ingresa el apellido del comprador.
+          } @else {
+            El apellido no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-document">Documento</label>
+      <input
+        id="sales-buyer-document"
+        type="text"
+        formControlName="documentNumber"
+        maxlength="31"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.documentNumber.touched && buyerForm.controls.documentNumber.invalid
+        "
+      />
+      @if (buyerForm.controls.documentNumber.touched && buyerForm.controls.documentNumber.invalid) {
+        <p class="field-error">
+          @if (buyerForm.controls.documentNumber.hasError('blank')) {
+            Ingresa el número de documento.
+          } @else {
+            El documento no debe superar 30 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-email">Correo electrónico (opcional)</label>
+      <input
+        id="sales-buyer-email"
+        type="email"
+        formControlName="email"
+        maxlength="256"
+        [attr.aria-invalid]="buyerForm.controls.email.touched && buyerForm.controls.email.invalid"
+      />
+      @if (buyerForm.controls.email.touched && buyerForm.controls.email.invalid) {
+        <p class="field-error">
+          @if (buyerForm.controls.email.hasError('email')) {
+            Ingresa un correo electrónico válido.
+          } @else {
+            El correo no debe superar 255 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-phone">Teléfono (opcional)</label>
+      <input
+        id="sales-buyer-phone"
+        type="tel"
+        formControlName="phone"
+        maxlength="31"
+        [attr.aria-invalid]="buyerForm.controls.phone.touched && buyerForm.controls.phone.invalid"
+      />
+      @if (buyerForm.controls.phone.touched && buyerForm.controls.phone.invalid) {
+        <p class="field-error">El teléfono no debe superar 30 caracteres.</p>
+      }
+    </div>
+
+    <button type="submit" [disabled]="saving()">
+      {{ saving() ? 'Guardando…' : 'Registrar y seleccionar' }}
+    </button>
+  </form>
+</section>

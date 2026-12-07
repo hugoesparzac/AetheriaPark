@@ -9,6 +9,7 @@ import { Login } from './features/login/login';
 import { PortalPlaceholder } from './features/portal/portal-placeholder';
 import { PortalShell } from './features/portal/portal-shell';
 import { RideCatalog } from './features/rides/ride-catalog';
+import { SalesWorkspace } from './features/sales/sales-workspace';
 import { UserDirectory } from './features/users/user-directory';
 
 export const routes: Routes = [
@@ -50,7 +51,7 @@ export const routes: Routes = [
       },
       {
         path: 'sales',
-        component: PortalPlaceholder,
+        component: SalesWorkspace,
         canActivate: [rideOperatorGuard],
         data: { title: 'Ventas' },
       },
