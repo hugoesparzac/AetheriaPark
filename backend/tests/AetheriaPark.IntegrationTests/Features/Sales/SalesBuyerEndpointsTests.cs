@@ -110,6 +110,62 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
         Assert.Equal(grace.Id, phoneMatch.Id);
     }
 
+    [Fact]
+    public async Task SalesBuyerSearch_ExcludesRemovedBuyers()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer activeBuyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Active",
+            LastName = "Buyer",
+            DocumentNumber = "DOC-ACTIVE-001",
+            Email = "active@example.com",
+        };
+        Buyer removedBuyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Removed",
+            LastName = "Buyer",
+            DocumentNumber = "DOC-REMOVED-001",
+            Email = "removed@example.com",
+            DeletedAt = DateTimeOffset.UtcNow,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(activeBuyer);
+            _ = db.Buyers.Add(removedBuyer);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage sharedTermResponse = await client.GetAsync(
+            new Uri("/api/sales/buyers?search=Buyer", UriKind.Relative));
+        HttpResponseMessage removedDocumentResponse = await client.GetAsync(
+            new Uri("/api/sales/buyers?search=DOC-REMOVED-001", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, sharedTermResponse.StatusCode);
+        List<BuyerResponse>? sharedTermResults =
+            await sharedTermResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(sharedTermResults);
+        BuyerResponse match = Assert.Single(sharedTermResults);
+        Assert.Equal(activeBuyer.Id, match.Id);
+
+        Assert.Equal(HttpStatusCode.OK, removedDocumentResponse.StatusCode);
+        List<BuyerResponse>? removedDocumentResults =
+            await removedDocumentResponse.Content.ReadFromJsonAsync<List<BuyerResponse>>();
+        Assert.NotNull(removedDocumentResults);
+        Assert.Empty(removedDocumentResults);
+    }
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
