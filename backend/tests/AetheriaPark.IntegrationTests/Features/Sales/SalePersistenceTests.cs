@@ -7,6 +7,7 @@ using AetheriaPark.Data.Persistence;
 using AetheriaPark.Data.Persistence.Interceptors;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AetheriaPark.IntegrationTests.Features.Sales;
 
@@ -76,14 +77,14 @@ public sealed class SalePersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
             saleId,
             ride.Id,
             "AP-20261207-00000001",
-            saleDate.UtcDateTime.Date,
+            new DateOnly(2026, 12, 7),
             new TimeOnly(18, 30),
             ride.TicketPrice);
         Ticket secondTicket = CreateTicket(
             saleId,
             ride.Id,
             "AP-20261207-00000002",
-            saleDate.UtcDateTime.Date,
+            new DateOnly(2026, 12, 7),
             new TimeOnly(18, 30),
             ride.TicketPrice);
         Sale sale = new()
@@ -133,22 +134,204 @@ public sealed class SalePersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.NotEqual(default, storedTicket.CreatedAt);
     }
 
+    [Fact]
+    public async Task SalePersistence_EnforcesUniqueTicketCodeAndCheckConstraints()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-CONSTRAINT-001",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-CONSTRAINT-001",
+            Email = "grace.constraints@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 40m,
+            IsActive = true,
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        var firstSaleId = Guid.CreateVersion7();
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Sales.Add(
+                CreateSale(firstSaleId, buyer.Id, operatorEmployee.Id, 40m));
+            Ticket ticket = CreateTicket(
+                firstSaleId,
+                ride.Id,
+                "AP-20261207-00000001",
+                new DateOnly(2026, 12, 7),
+                new TimeOnly(10, 0),
+                40m);
+            _ = db.Tickets.Add(ticket);
+            _ = await db.SaveChangesAsync();
+            ticket.DeletedAt = DateTimeOffset.UtcNow;
+            _ = await db.SaveChangesAsync();
+        }
+
+        // Act
+        DbUpdateException duplicateCodeException = await SaveInvalidAsync(db =>
+        {
+            var duplicateSaleId = Guid.CreateVersion7();
+            _ = db.Sales.Add(
+                CreateSale(duplicateSaleId, buyer.Id, operatorEmployee.Id, 40m));
+            _ = db.Tickets.Add(
+                CreateTicket(
+                    duplicateSaleId,
+                    ride.Id,
+                    "AP-20261207-00000001",
+                    new DateOnly(2026, 12, 7),
+                    new TimeOnly(10, 0),
+                    40m));
+        });
+
+        // Assert
+        AssertConstraintViolation(duplicateCodeException, "ux_tickets_ticket_code");
+
+        // Arrange
+        DbUpdateException negativeTotalException = await SaveInvalidAsync(db =>
+            _ = db.Sales.Add(
+                CreateSale(Guid.CreateVersion7(), buyer.Id, operatorEmployee.Id, -1m)));
+
+        // Act
+        // Assert
+        AssertConstraintViolation(
+            negativeTotalException,
+            "ck_sales_total_amount_non_negative");
+
+        // Arrange
+        DbUpdateException negativePriceException = await SaveInvalidAsync(db =>
+        {
+            var invalidSaleId = Guid.CreateVersion7();
+            _ = db.Sales.Add(
+                CreateSale(invalidSaleId, buyer.Id, operatorEmployee.Id, 0m));
+            _ = db.Tickets.Add(
+                CreateTicket(
+                    invalidSaleId,
+                    ride.Id,
+                    "AP-20261207-00000002",
+                    new DateOnly(2026, 12, 7),
+                    new TimeOnly(11, 0),
+                    -0.01m));
+        });
+
+        // Assert
+        AssertConstraintViolation(
+            negativePriceException,
+            "ck_tickets_unit_price_non_negative");
+
+        // Arrange
+        DbUpdateException rescheduleException = await SaveInvalidAsync(db =>
+        {
+            var invalidSaleId = Guid.CreateVersion7();
+            _ = db.Sales.Add(
+                CreateSale(invalidSaleId, buyer.Id, operatorEmployee.Id, 40m));
+            _ = db.Tickets.Add(
+                CreateTicket(
+                    invalidSaleId,
+                    ride.Id,
+                    "AP-20261207-00000003",
+                    new DateOnly(2026, 12, 7),
+                    new TimeOnly(12, 0),
+                    40m,
+                    rescheduleCount: 2));
+        });
+
+        // Assert
+        AssertConstraintViolation(rescheduleException, "ck_tickets_reschedule_count");
+
+        // Arrange
+        DbUpdateException checkInPairException = await SaveInvalidAsync(db =>
+        {
+            var invalidSaleId = Guid.CreateVersion7();
+            _ = db.Sales.Add(
+                CreateSale(invalidSaleId, buyer.Id, operatorEmployee.Id, 40m));
+            _ = db.Tickets.Add(
+                CreateTicket(
+                    invalidSaleId,
+                    ride.Id,
+                    "AP-20261207-00000004",
+                    new DateOnly(2026, 12, 7),
+                    new TimeOnly(13, 0),
+                    40m,
+                    checkedInAt: DateTimeOffset.UtcNow));
+        });
+
+        // Assert
+        AssertConstraintViolation(checkInPairException, "ck_tickets_checked_in_pair");
+    }
+
+    private static Sale CreateSale(
+        Guid saleId,
+        Guid buyerId,
+        Guid employeeId,
+        decimal totalAmount) =>
+        new()
+        {
+            Id = saleId,
+            BuyerId = buyerId,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = totalAmount,
+        };
+
+    private async Task<DbUpdateException> SaveInvalidAsync(
+        Action<AetheriaParkDbContext> arrange)
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        arrange(db);
+        return await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    private static void AssertConstraintViolation(
+        DbUpdateException exception,
+        string constraintName)
+    {
+        PostgresException postgresException =
+            Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal(constraintName, postgresException.ConstraintName);
+    }
+
     private static Ticket CreateTicket(
         Guid saleId,
         Guid rideId,
         string ticketCode,
-        DateTime usageDate,
+        DateOnly usageDate,
         TimeOnly usageTime,
-        decimal unitPrice) =>
+        decimal unitPrice,
+        short rescheduleCount = 0,
+        DateTimeOffset? checkedInAt = null,
+        Guid? checkedInByEmployeeId = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
             SaleId = saleId,
             RideId = rideId,
             TicketCode = ticketCode,
-            UsageDate = DateOnly.FromDateTime(usageDate),
+            UsageDate = usageDate,
             UsageTime = usageTime,
             UnitPrice = unitPrice,
+            RescheduleCount = rescheduleCount,
+            CheckedInAt = checkedInAt,
+            CheckedInByEmployeeId = checkedInByEmployeeId,
         };
 
     private sealed class FixedAuditActorAccessor(Guid userId) : IAuditActorAccessor
