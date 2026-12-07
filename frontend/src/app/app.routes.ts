@@ -51,6 +51,7 @@ export const routes: Routes = [
       {
         path: 'sales',
         component: PortalPlaceholder,
+        canActivate: [rideOperatorGuard],
         data: { title: 'Ventas' },
       },
       {
