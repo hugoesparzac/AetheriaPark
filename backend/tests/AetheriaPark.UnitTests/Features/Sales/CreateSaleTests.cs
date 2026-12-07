@@ -128,6 +128,12 @@ public sealed class CreateSaleTests
             CancellationToken cancellationToken) =>
             Task.FromResult<List<RideSchedule>>([]);
 
+        public Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
+            Guid rideId,
+            DateOnly usageDate,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new Dictionary<TimeOnly, int>());
+
         public Task<int> CountActiveTicketsAsync(
             Guid rideId,
             DateOnly usageDate,

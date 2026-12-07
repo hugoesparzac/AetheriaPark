@@ -46,6 +46,20 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
             .Where(schedule => schedule.RideId == rideId)
             .ToListAsync(cancellationToken);
 
+    public async Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
+        Guid rideId,
+        DateOnly usageDate,
+        CancellationToken cancellationToken)
+    {
+        var counts = await dbContext.Tickets
+            .Where(ticket =>
+                ticket.RideId == rideId && ticket.UsageDate == usageDate)
+            .GroupBy(ticket => ticket.UsageTime)
+            .Select(group => new { group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        return counts.ToDictionary(entry => entry.Key, entry => entry.Count);
+    }
+
     public Task<int> CountActiveTicketsAsync(
         Guid rideId,
         DateOnly usageDate,

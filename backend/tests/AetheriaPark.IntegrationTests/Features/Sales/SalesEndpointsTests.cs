@@ -309,6 +309,142 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Empty(unassignedRides);
     }
 
+    [Fact]
+    public async Task GetSalesSlots_ReturnsRemainingCapacityAndFullSlots()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-SLOTS-001",
+            Email = "ada.slots@example.com",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 3,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        Sale sale = new()
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 40m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = db.Sales.Add(sale);
+            for (int index = 0; index < 3; index++)
+            {
+                _ = db.Tickets.Add(
+                    CreateSoldTicket(
+                        sale.Id,
+                        ride.Id,
+                        $"AP-SLOT-FULL-{index}",
+                        usageDate,
+                        new TimeOnly(10, 0)));
+            }
+
+            _ = db.Tickets.Add(
+                CreateSoldTicket(
+                    sale.Id,
+                    ride.Id,
+                    "AP-SLOT-OPEN-1",
+                    usageDate,
+                    new TimeOnly(10, 30)));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri(
+                $"/api/sales/rides/{ride.Id}/slots?date={usageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        List<SaleSlotResponse>? slots =
+            await response.Content.ReadFromJsonAsync<List<SaleSlotResponse>>();
+        Assert.NotNull(slots);
+        Assert.Collection(
+            slots,
+            slot =>
+            {
+                Assert.Equal(new TimeOnly(10, 0), slot.StartTime);
+                Assert.Equal(new TimeOnly(10, 30), slot.EndTime);
+                Assert.Equal(3, slot.Capacity);
+                Assert.Equal(0, slot.Remaining);
+            },
+            slot =>
+            {
+                Assert.Equal(new TimeOnly(10, 30), slot.StartTime);
+                Assert.Equal(3, slot.Capacity);
+                Assert.Equal(2, slot.Remaining);
+            },
+            slot =>
+            {
+                Assert.Equal(new TimeOnly(11, 0), slot.StartTime);
+                Assert.Equal(3, slot.Capacity);
+                Assert.Equal(3, slot.Remaining);
+            },
+            slot =>
+            {
+                Assert.Equal(new TimeOnly(11, 30), slot.StartTime);
+                Assert.Equal(3, slot.Capacity);
+                Assert.Equal(3, slot.Remaining);
+            });
+    }
+
+    private static Ticket CreateSoldTicket(
+        Guid saleId,
+        Guid rideId,
+        string ticketCode,
+        DateOnly usageDate,
+        TimeOnly usageTime) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            RideId = rideId,
+            TicketCode = ticketCode,
+            UsageDate = usageDate,
+            UsageTime = usageTime,
+            UnitPrice = 10m,
+        };
+
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];

@@ -23,6 +23,47 @@ public sealed class SaleService(
             .ToList();
     }
 
+    public async Task<IReadOnlyList<SaleSlotResponse>> GetSlotsAsync(
+        Guid employeeId,
+        Guid rideId,
+        DateOnly usageDate,
+        CancellationToken cancellationToken)
+    {
+        _ = await saleRepository.FindAssignedRideAsync(
+            rideId,
+            employeeId,
+            cancellationToken)
+            ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
+            rideId,
+            cancellationToken);
+        Dictionary<TimeOnly, int> ticketCounts =
+            await saleRepository.GetSlotTicketCountsAsync(
+                rideId,
+                usageDate,
+                cancellationToken);
+
+        List<SaleSlotResponse> slots = [];
+        foreach (RideSchedule schedule in schedules.Where(schedule =>
+            schedule.DayOfWeek is null || schedule.DayOfWeek == (short)usageDate.DayOfWeek))
+        {
+            for (TimeOnly startTime = schedule.StartTime;
+                startTime.AddMinutes(schedule.SlotDurationMinutes) <= schedule.EndTime;
+                startTime = startTime.AddMinutes(schedule.SlotDurationMinutes))
+            {
+                _ = ticketCounts.TryGetValue(startTime, out int soldTickets);
+                int remaining = Math.Max(0, schedule.SlotCapacity - soldTickets);
+                slots.Add(new SaleSlotResponse(
+                    startTime,
+                    startTime.AddMinutes(schedule.SlotDurationMinutes),
+                    schedule.SlotCapacity,
+                    remaining));
+            }
+        }
+
+        return slots.OrderBy(slot => slot.StartTime).ToList();
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,

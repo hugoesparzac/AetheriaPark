@@ -20,6 +20,11 @@ public interface ISaleRepository
         Guid rideId,
         CancellationToken cancellationToken);
 
+    Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
+        Guid rideId,
+        DateOnly usageDate,
+        CancellationToken cancellationToken);
+
     Task<int> CountActiveTicketsAsync(
         Guid rideId,
         DateOnly usageDate,
