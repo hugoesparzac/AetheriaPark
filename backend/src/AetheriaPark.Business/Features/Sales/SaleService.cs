@@ -71,6 +71,7 @@ public sealed class SaleService(
     {
         DateTimeOffset now = parkClock.Now;
         var parkDate = DateOnly.FromDateTime(now.DateTime);
+        EnsureUsageDatesWithinWindow(parkDate, request.Tickets);
         IReadOnlyCollection<Guid> rideIds = request.Tickets
             .Select(ticket => ticket.RideId)
             .Distinct()
@@ -143,6 +144,22 @@ public sealed class SaleService(
                     ticket.UsageTime,
                     ticket.UnitPrice))
                 .ToList());
+    }
+
+    private static void EnsureUsageDatesWithinWindow(
+        DateOnly parkDate,
+        IReadOnlyList<SaleTicketRequest> tickets)
+    {
+        DateOnly latestDate = parkDate.AddDays(7);
+        foreach (SaleTicketRequest ticket in tickets)
+        {
+            if (ticket.UsageDate < parkDate || ticket.UsageDate > latestDate)
+            {
+                throw new SaleDateWindowException(
+                    "La fecha de uso debe estar entre la fecha actual del parque "
+                    + "y 7 días posteriores.");
+            }
+        }
     }
 
     private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
