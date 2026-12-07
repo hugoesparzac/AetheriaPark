@@ -9,6 +9,7 @@ using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -224,6 +225,109 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
         Assert.Equal("DOC-QUICK-001", storedFirst.DocumentNumber);
         Assert.Equal("family@example.com", storedFirst.Email);
         Assert.Equal("555-0100", storedFirst.Phone);
+    }
+
+    [Fact]
+    public async Task SalesBuyerQuickRegister_RejectsBlankLongMalformedAndDuplicateDocument()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        HttpResponseMessage existingResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "DOC-DUP-001",
+                Email = "ada@example.com",
+                Phone = (string?)null,
+            });
+        Assert.Equal(HttpStatusCode.Created, existingResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage blankResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "   ",
+                LastName = "Lovelace",
+                DocumentNumber = "DOC-BLANK-001",
+                Email = (string?)null,
+                Phone = (string?)null,
+            });
+        HttpResponseMessage longResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = new string('a', 101),
+                LastName = "Lovelace",
+                DocumentNumber = "DOC-LONG-001",
+                Email = (string?)null,
+                Phone = (string?)null,
+            });
+        HttpResponseMessage malformedEmailResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                DocumentNumber = "DOC-EMAIL-001",
+                Email = "correo-invalido",
+                Phone = (string?)null,
+            });
+        HttpResponseMessage duplicateDocumentResponse = await client.PostAsJsonAsync(
+            "/api/sales/buyers",
+            new
+            {
+                FirstName = "Grace",
+                LastName = "Hopper",
+                DocumentNumber = "  doc-dup-001  ",
+                Email = (string?)null,
+                Phone = (string?)null,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, blankResponse.StatusCode);
+        ValidationProblemDetails? blankProblem =
+            await blankResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(blankProblem);
+        Assert.Equal("Datos inválidos", blankProblem.Title);
+        KeyValuePair<string, string[]> blankNameErrors = blankProblem.Errors.Single(error =>
+            error.Key.Equals(nameof(BuyerRequest.FirstName), StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("El nombre es obligatorio.", blankNameErrors.Value);
+
+        Assert.Equal(HttpStatusCode.BadRequest, longResponse.StatusCode);
+        ValidationProblemDetails? longProblem =
+            await longResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(longProblem);
+        KeyValuePair<string, string[]> longNameErrors = longProblem.Errors.Single(error =>
+            error.Key.Equals(nameof(BuyerRequest.FirstName), StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("El nombre es demasiado largo.", longNameErrors.Value);
+
+        Assert.Equal(HttpStatusCode.BadRequest, malformedEmailResponse.StatusCode);
+        ValidationProblemDetails? emailProblem =
+            await malformedEmailResponse.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(emailProblem);
+        KeyValuePair<string, string[]> emailErrors = emailProblem.Errors.Single(error =>
+            error.Key.Equals(nameof(BuyerRequest.Email), StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("El correo electrónico no es válido.", emailErrors.Value);
+
+        Assert.Equal(HttpStatusCode.Conflict, duplicateDocumentResponse.StatusCode);
+        ProblemDetails? duplicateProblem =
+            await duplicateDocumentResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(duplicateProblem);
+        Assert.Equal("Documento duplicado", duplicateProblem.Title);
+        Assert.Equal(
+            "Ya existe un comprador con ese número de documento.",
+            duplicateProblem.Detail);
+
+        await using AetheriaParkDbContext db = new(_options);
+        Assert.Equal(1, await db.Buyers.CountAsync());
     }
 
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
