@@ -557,6 +557,98 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(1, await readDb.Tickets.CountAsync());
     }
 
+    [Fact]
+    public async Task PostSale_ConcurrentLastSeat_DoesNotOversell()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient firstClient = factory.CreateClient();
+        using HttpClient secondClient = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "DOC-CONCURRENT-001",
+            Email = "ada.concurrent@example.com",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 1,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = await db.SaveChangesAsync();
+        }
+
+        var usageDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1));
+        string token = CreateTokenForRole("RideOperator", userId, employeeId);
+        firstClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        secondClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        var payload = new
+        {
+            BuyerId = buyer.Id,
+            Tickets = new[]
+            {
+                new
+                {
+                    RideId = ride.Id,
+                    UsageDate = usageDate.ToString(
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture),
+                    UsageTime = "10:00:00",
+                },
+            },
+        };
+
+        // Act
+        HttpResponseMessage[] responses = await Task.WhenAll(
+            firstClient.PostAsJsonAsync("/api/sales", payload),
+            secondClient.PostAsJsonAsync("/api/sales", payload));
+
+        // Assert
+        _ = Assert.Single(
+            responses,
+            response => response.StatusCode == HttpStatusCode.Created);
+        HttpResponseMessage rejected = Assert.Single(
+            responses,
+            response => response.StatusCode == HttpStatusCode.Conflict);
+        ProblemDetails? problem =
+            await rejected.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Franja no disponible", problem.Title);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(1, await readDb.Sales.CountAsync());
+        Assert.Equal(1, await readDb.Tickets.CountAsync());
+    }
+
     private static Ticket CreateSoldTicket(
         Guid saleId,
         Guid rideId,
