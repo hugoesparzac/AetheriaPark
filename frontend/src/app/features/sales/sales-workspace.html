@@ -110,12 +110,58 @@
             } @else {
               <span>{{ slot.remaining }} lugares disponibles</span>
             }
-            <button type="button" [disabled]="slot.remaining === 0">Agregar</button>
+            <button type="button" [disabled]="slot.remaining === 0" (click)="addSlot(slot)">
+              Agregar
+            </button>
           </li>
         }
       </ul>
     }
   </section>
+
+  @if (cart().length > 0) {
+    <section class="cart-panel" aria-labelledby="sales-cart-title">
+      <h3 id="sales-cart-title">Tickets seleccionados</h3>
+      <ul class="cart-list">
+        @for (ticket of cart(); track $index) {
+          <li data-testid="cart-ticket">
+            <span>{{ ticket.rideName }}</span>
+            <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
+            <span>{{ formatAmount(ticket.unitPrice) }}</span>
+          </li>
+        }
+      </ul>
+      <p class="cart-total">Total: {{ formatAmount(cartTotal()) }}</p>
+      <button type="button" id="submit-sale" [disabled]="saleSaving()" (click)="submitSale()">
+        {{ saleSaving() ? 'Registrando…' : 'Confirmar venta' }}
+      </button>
+    </section>
+  }
+
+  @if (saleError()) {
+    <p class="form-error" role="alert">{{ saleError() }}</p>
+  }
+
+  @if (completedSale(); as sale) {
+    <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
+      <h3 id="sale-summary-title">Venta completada</h3>
+      <p>
+        Comprador: {{ sale.buyer.firstName }} {{ sale.buyer.lastName }} —
+        {{ sale.buyer.documentNumber }}
+      </p>
+      <p class="sale-total">Total: {{ formatAmount(sale.totalAmount) }}</p>
+      <ul class="cart-list">
+        @for (ticket of sale.tickets; track ticket.id) {
+          <li data-testid="sale-ticket">
+            <span>{{ ticket.ticketCode }}</span>
+            <span>{{ ticket.rideName }}</span>
+            <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
+            <span>{{ formatAmount(ticket.unitPrice) }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
 
   <form
     class="buyer-quick-form"

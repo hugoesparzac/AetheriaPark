@@ -244,6 +244,146 @@ describe('SalesWorkspace', () => {
     expect(openSlotButton.disabled).toBe(false);
     httpMock.verify();
   });
+
+  it('salesWorkspace_BuildsMultiTicketSaleAndDisplaysSummary', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([
+      {
+        id: 'ride-1',
+        name: 'Carrusel',
+        ticketPrice: 20,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    setInputValue(root, '#sales-buyer-first-name', 'Ada');
+    setInputValue(root, '#sales-buyer-last-name', 'Lovelace');
+    setInputValue(root, '#sales-buyer-document', 'BUY-MULTI-001');
+    setInputValue(root, '#sales-buyer-email', 'ada@example.com');
+    setInputValue(root, '#sales-buyer-phone', '555-0300');
+    const buyerForm = root.querySelector('form') as HTMLFormElement;
+    buyerForm.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/sales/buyers' }).flush({
+      id: 'buyer-multi',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      documentNumber: 'BUY-MULTI-001',
+      email: 'ada@example.com',
+      phone: '555-0300',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const saleDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', saleDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 2,
+      },
+      {
+        startTime: '10:30:00',
+        endTime: '11:00:00',
+        capacity: 2,
+        remaining: 2,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    let addButtons = root.querySelectorAll(
+      '[data-testid="sales-slot"] button'
+    ) as NodeListOf<HTMLButtonElement>;
+    addButtons[0].click();
+    fixture.detectChanges();
+    addButtons = root.querySelectorAll(
+      '[data-testid="sales-slot"] button'
+    ) as NodeListOf<HTMLButtonElement>;
+    addButtons[1].click();
+    fixture.detectChanges();
+    const cartTickets = root.querySelectorAll('[data-testid="cart-ticket"]');
+    const cartText = root.textContent as string;
+
+    // Act
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const saleRequest = httpMock.expectOne({ method: 'POST', url: '/api/sales' });
+    const payload = saleRequest.request.body as {
+      buyerId: string;
+      tickets: { rideId: string; usageDate: string; usageTime: string }[];
+    };
+    saleRequest.flush({
+      id: 'sale-multi',
+      buyer: {
+        id: 'buyer-multi',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-MULTI-001',
+        email: 'ada@example.com',
+        phone: '555-0300',
+      },
+      saleDate: '2026-12-07T18:00:00Z',
+      totalAmount: 40,
+      tickets: [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261207-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: saleDate,
+          usageTime: '10:00:00',
+          unitPrice: 20,
+        },
+        {
+          id: 'ticket-2',
+          ticketCode: 'AP-20261207-BBBBBBBB',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: saleDate,
+          usageTime: '10:30:00',
+          unitPrice: 20,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(cartTickets.length).toBe(2);
+    expect(cartText).toContain('Total: 40.00');
+    expect(payload).toEqual({
+      buyerId: 'buyer-multi',
+      tickets: [
+        { rideId: 'ride-1', usageDate: saleDate, usageTime: '10:00:00' },
+        { rideId: 'ride-1', usageDate: saleDate, usageTime: '10:30:00' },
+      ],
+    });
+    const summary = root.querySelector('[data-testid="sale-summary"]') as HTMLElement;
+    expect(summary.textContent).toContain('Ada Lovelace');
+    expect(summary.textContent).toContain('40.00');
+    expect(summary.textContent).toContain('AP-20261207-AAAAAAAA');
+    expect(summary.textContent).toContain('AP-20261207-BBBBBBBB');
+    expect(summary.textContent).toContain('Carrusel');
+    expect(summary.textContent).toContain('10:00');
+    httpMock.verify();
+  });
 });
 
 function addDays(date: Date, days: number): Date {

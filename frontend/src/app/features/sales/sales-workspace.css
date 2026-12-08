@@ -19,6 +19,8 @@
 
 .buyer-panel,
 .slot-panel,
+.cart-panel,
+.sale-summary,
 .buyer-quick-form {
   display: grid;
   gap: 1rem;
@@ -30,6 +32,8 @@
 
 .buyer-panel h3,
 .slot-panel h3,
+.cart-panel h3,
+.sale-summary h3,
 .buyer-quick-form h3 {
   margin: 0;
 }
@@ -88,7 +92,8 @@
   font-size: 0.9rem;
 }
 
-.slot-list {
+.slot-list,
+.cart-list {
   display: grid;
   gap: 0.5rem;
   margin: 0;
@@ -96,7 +101,8 @@
   list-style: none;
 }
 
-.slot-list li {
+.slot-list li,
+.cart-list li {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -105,8 +111,24 @@
   border-radius: 0.5rem;
 }
 
-.slot-list li span:first-child {
+.slot-list li span:first-child,
+.cart-list li span:first-child {
   font-weight: 600;
+}
+
+.cart-total,
+.sale-total {
+  margin: 0;
+  font-weight: 700;
+}
+
+.sale-summary {
+  background: #f0fdfa;
+}
+
+#submit-sale {
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .slot-full {

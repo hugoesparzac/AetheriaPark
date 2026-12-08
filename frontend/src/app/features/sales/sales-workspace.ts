@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -8,7 +8,7 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
-import { SaleRide, SaleService, SaleSlot } from './sale.service';
+import { SaleInput, SaleRide, SaleService, SaleSlot, SaleSummary } from './sale.service';
 
 @Component({
   selector: 'app-sales-workspace',
@@ -25,6 +25,13 @@ export class SalesWorkspace {
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
+  protected readonly cart = signal<CartTicket[]>([]);
+  protected readonly completedSale = signal<SaleSummary | null>(null);
+  protected readonly saleSaving = signal(false);
+  protected readonly saleError = signal<string | null>(null);
+  protected readonly cartTotal = computed(() =>
+    this.cart().reduce((total, ticket) => total + ticket.unitPrice, 0)
+  );
   protected readonly rides = signal<SaleRide[]>([]);
   protected readonly slots = signal<SaleSlot[]>([]);
   protected readonly ridesLoading = signal(true);
@@ -99,6 +106,76 @@ export class SalesWorkspace {
 
   protected formatTime(time: string): string {
     return time.slice(0, 5);
+  }
+
+  protected formatAmount(amount: number): string {
+    return amount.toFixed(2);
+  }
+
+  protected addSlot(slot: SaleSlot): void {
+    if (slot.remaining === 0) {
+      return;
+    }
+
+    const { rideId, date } = this.slotForm.getRawValue();
+    const ride = this.rides().find((candidate) => candidate.id === rideId);
+    if (ride === undefined) {
+      return;
+    }
+
+    this.cart.update((tickets) => [
+      ...tickets,
+      {
+        rideId,
+        rideName: ride.name,
+        usageDate: date,
+        usageTime: slot.startTime,
+        unitPrice: ride.ticketPrice,
+      },
+    ]);
+    this.completedSale.set(null);
+    this.saleError.set(null);
+  }
+
+  protected submitSale(): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
+    const buyer = this.selectedBuyer();
+    if (buyer === null) {
+      this.saleError.set('Selecciona o registra un comprador.');
+      return;
+    }
+
+    if (this.cart().length === 0) {
+      this.saleError.set('Agrega al menos un ticket.');
+      return;
+    }
+
+    const input: SaleInput = {
+      buyerId: buyer.id,
+      tickets: this.cart().map((ticket) => ({
+        rideId: ticket.rideId,
+        usageDate: ticket.usageDate,
+        usageTime: ticket.usageTime,
+      })),
+    };
+    this.saleSaving.set(true);
+    this.saleError.set(null);
+    this.successMessage.set(null);
+    this.saleService.create(input).subscribe({
+      next: (sale) => {
+        this.saleSaving.set(false);
+        this.completedSale.set(sale);
+        this.cart.set([]);
+        this.successMessage.set('Venta registrada.');
+      },
+      error: (error: unknown) => {
+        this.saleSaving.set(false);
+        this.saleError.set(saleErrorMessage(error));
+      },
+    });
   }
 
   protected selectBuyer(buyer: Buyer): void {
@@ -231,6 +308,23 @@ function trimmedEmail(control: AbstractControl): ValidationErrors | null {
     atIndex === value.indexOf('@') &&
     !host.startsWith('[');
   return isValid ? null : { email: true };
+}
+
+interface CartTicket {
+  rideId: string;
+  rideName: string;
+  usageDate: string;
+  usageTime: string;
+  unitPrice: number;
+}
+
+function saleErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    return detail ?? 'No se pudo registrar la venta.';
+  }
+
+  return 'No se pudo registrar la venta. Intenta nuevamente.';
 }
 
 function formatDate(date: Date): string {

@@ -16,6 +16,35 @@ export interface SaleSlot {
   remaining: number;
 }
 
+export interface SaleTicketInput {
+  rideId: string;
+  usageDate: string;
+  usageTime: string;
+}
+
+export interface SaleInput {
+  buyerId: string;
+  tickets: SaleTicketInput[];
+}
+
+export interface SaleTicketSummary {
+  id: string;
+  ticketCode: string;
+  rideId: string;
+  rideName: string;
+  usageDate: string;
+  usageTime: string;
+  unitPrice: number;
+}
+
+export interface SaleSummary {
+  id: string;
+  buyer: Buyer;
+  saleDate: string;
+  totalAmount: number;
+  tickets: SaleTicketSummary[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class SaleService {
   private readonly http = inject(HttpClient);
@@ -36,5 +65,9 @@ export class SaleService {
   slots(rideId: string, date: string): Observable<SaleSlot[]> {
     const params = new HttpParams().set('date', date);
     return this.http.get<SaleSlot[]>(`/api/sales/rides/${rideId}/slots`, { params });
+  }
+
+  create(input: SaleInput): Observable<SaleSummary> {
+    return this.http.post<SaleSummary>('/api/sales', input);
   }
 }
