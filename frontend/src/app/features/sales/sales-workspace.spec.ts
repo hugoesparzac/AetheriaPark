@@ -245,6 +245,53 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_HasNoBuyerEditOrDeleteControls', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-buyer-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales/buyers?search=ada').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    const buttonLabels = Array.from(root.querySelectorAll('button')).map((button) =>
+      button.textContent?.trim()
+    );
+    const text = root.textContent as string;
+
+    // Assert
+    expect(root.querySelector('[data-testid="sales-buyer-option"]')).not.toBeNull();
+    expect(buttonLabels).toContain('Seleccionar');
+    expect(buttonLabels).not.toContain('Editar');
+    expect(buttonLabels).not.toContain('Eliminar');
+    expect(text).not.toContain('Editar comprador');
+    expect(text).not.toContain('Eliminar comprador');
+    httpMock.verify();
+  });
+
   it('salesWorkspace_BuildsMultiTicketSaleAndDisplaysSummary', async () => {
     // Arrange
     TestBed.configureTestingModule({
