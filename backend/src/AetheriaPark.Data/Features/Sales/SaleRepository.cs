@@ -3,11 +3,14 @@ using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace AetheriaPark.Data.Features.Sales;
 
 public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepository
 {
+    private const string TicketCodeSavepoint = "ux_tickets_ticket_code";
+
     public Task<Buyer?> FindBuyerAsync(
         Guid buyerId,
         CancellationToken cancellationToken) =>
@@ -130,7 +133,34 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        _ = await dbContext.SaveChangesAsync(cancellationToken);
+        IDbContextTransaction? transaction = dbContext.Database.CurrentTransaction;
+        if (transaction is not null)
+        {
+            await transaction.CreateSavepointAsync(TicketCodeSavepoint, cancellationToken);
+        }
+
+        try
+        {
+            _ = await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "ux_tickets_ticket_code",
+            })
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackToSavepointAsync(
+                    TicketCodeSavepoint,
+                    cancellationToken);
+            }
+
+            throw new TicketCodeCollisionException(
+                "A ticket code collided with an existing ticket.",
+                exception);
+        }
     }
 
     private sealed class SaleWriteLock(IDbContextTransaction transaction) : IRideWriteLock

@@ -11,6 +11,7 @@ public sealed class SaleService(
     ISaleRepository saleRepository,
     ParkClock parkClock)
 {
+    private const int MaxTicketCodeAttempts = 3;
     public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken)
@@ -195,7 +196,22 @@ public sealed class SaleService(
         }
 
         await saleRepository.AddAsync(sale, cancellationToken);
-        await saleRepository.SaveChangesAsync(cancellationToken);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await saleRepository.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (TicketCodeCollisionException) when (attempt < MaxTicketCodeAttempts)
+            {
+                foreach (Ticket ticket in tickets)
+                {
+                    ticket.TicketCode = TicketCodeGenerator.Generate(parkDate);
+                }
+            }
+        }
+
         await rideLock.CommitAsync(cancellationToken);
 
         return new SaleResponse(

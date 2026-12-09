@@ -358,6 +358,68 @@ public sealed class CreateSaleTests
     }
 
     [Fact]
+    public async Task CreateSale_RegeneratesTicketCodesAfterCollision()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        saleRepository.CollisionsToThrow = 1;
+        SaleRequest request = new(
+            buyer.Id,
+            [
+                new SaleTicketRequest(
+                    ride.Id,
+                    new DateOnly(2026, 12, 8),
+                    new TimeOnly(10, 0)),
+                new SaleTicketRequest(
+                    ride.Id,
+                    new DateOnly(2026, 12, 8),
+                    new TimeOnly(10, 30)),
+            ]);
+
+        // Act
+        SaleResponse response = await saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(2, saleRepository.SaveCalls);
+        Assert.Equal(2, saleRepository.SavedCodesByAttempt.Count);
+        Assert.Equal(
+            saleRepository.SavedCodesByAttempt[1],
+            response.Tickets.Select(ticket => ticket.TicketCode));
+        Assert.NotEqual(
+            saleRepository.SavedCodesByAttempt[0],
+            saleRepository.SavedCodesByAttempt[1]);
+    }
+
+    [Fact]
+    public async Task CreateSale_StopsRetryingAfterThreeCodeCollisions()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        saleRepository.CollisionsToThrow = 3;
+
+        // Act
+        Func<Task> act = () => saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0)),
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<TicketCodeCollisionException>(act);
+        Assert.Equal(3, saleRepository.SaveCalls);
+    }
+
+    [Fact]
     public async Task CreateSale_ValidatesBuyerAndRideAccessBeforeLocking()
     {
         // Arrange
@@ -518,6 +580,12 @@ public sealed class CreateSaleTests
 
         public int LockCalls { get; private set; }
 
+        public int CollisionsToThrow { get; set; }
+
+        public int SaveCalls { get; private set; }
+
+        public List<List<string>> SavedCodesByAttempt { get; } = [];
+
         public List<Sale> AddedSales { get; } = [];
 
         public List<RideSchedule>? Schedules { get; set; }
@@ -598,8 +666,23 @@ public sealed class CreateSaleTests
             return Task.CompletedTask;
         }
 
-        public Task SaveChangesAsync(CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            SaveCalls++;
+            SavedCodesByAttempt.Add(
+                AddedSales
+                    .SelectMany(sale => sale.Tickets)
+                    .Select(ticket => ticket.TicketCode)
+                    .ToList());
+            if (CollisionsToThrow > 0)
+            {
+                CollisionsToThrow--;
+                throw new TicketCodeCollisionException(
+                    "A ticket code collided with an existing ticket.");
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeRideWriteLock : IRideWriteLock
