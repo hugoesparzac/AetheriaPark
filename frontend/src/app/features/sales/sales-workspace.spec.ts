@@ -619,11 +619,33 @@ describe('SalesWorkspace', () => {
       ],
     });
     await fixture.whenStable();
+    const slotRefresh = httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`);
+    slotRefresh.flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 1,
+        isPast: false,
+      },
+      {
+        startTime: '10:30:00',
+        endTime: '11:00:00',
+        capacity: 2,
+        remaining: 1,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
     fixture.detectChanges();
 
     // Assert
     expect(cartTickets.length).toBe(2);
     expect(cartText).toContain('Total: 40.00');
+    const refreshedSlots = root.querySelectorAll(
+      '[data-testid="sales-slot"]'
+    ) as NodeListOf<HTMLElement>;
+    expect(refreshedSlots[0].textContent).toContain('1 lugares disponibles');
     expect(payload).toEqual({
       buyerId: 'buyer-multi',
       tickets: [

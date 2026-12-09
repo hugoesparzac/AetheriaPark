@@ -218,6 +218,7 @@ export class SalesWorkspace {
         this.completedSale.set(sale);
         this.cart.set([]);
         this.successMessage.set('Venta registrada.');
+        this.loadSlots();
       },
       error: (error: unknown) => {
         this.saleSaving.set(false);
