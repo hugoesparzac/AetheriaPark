@@ -105,12 +105,18 @@
         @for (slot of slots(); track slot.startTime) {
           <li data-testid="sales-slot">
             <span>{{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}</span>
-            @if (slot.remaining === 0) {
+            @if (slot.isPast) {
+              <span class="slot-past">Ya pasó</span>
+            } @else if (slot.remaining === 0) {
               <span class="slot-full">Agotado</span>
             } @else {
               <span>{{ slot.remaining }} lugares disponibles</span>
             }
-            <button type="button" [disabled]="slot.remaining === 0" (click)="addSlot(slot)">
+            <button
+              type="button"
+              [disabled]="slot.isPast || slot.remaining === 0"
+              (click)="addSlot(slot)"
+            >
               Agregar
             </button>
           </li>

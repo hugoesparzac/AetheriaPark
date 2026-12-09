@@ -130,7 +130,7 @@ export class SalesWorkspace {
 
   protected addSlot(slot: SaleSlot): void {
     const context = this.slotsContext();
-    if (context === null || slot.remaining === 0) {
+    if (context === null || slot.isPast || slot.remaining === 0) {
       return;
     }
 

@@ -131,9 +131,14 @@
   width: 100%;
 }
 
-.slot-full {
+.slot-full,
+.slot-past {
   color: #b91c1c;
   font-weight: 600;
+}
+
+.slot-past {
+  color: #92400e;
 }
 
 .buyer-results {

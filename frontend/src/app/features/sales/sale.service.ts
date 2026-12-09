@@ -14,6 +14,7 @@ export interface SaleSlot {
   endTime: string;
   capacity: number;
   remaining: number;
+  isPast: boolean;
 }
 
 export interface SaleTicketInput {

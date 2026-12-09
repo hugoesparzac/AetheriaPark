@@ -168,9 +168,15 @@ describe('SalesWorkspace', () => {
     setInputValue(root, '#sales-date', firstDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
-    httpMock
-      .expectOne(`/api/sales/rides/ride-1/slots?date=${firstDate}`)
-      .flush([{ startTime: '10:00:00', endTime: '10:30:00', capacity: 2, remaining: 2 }]);
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${firstDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.querySelectorAll('[data-testid="sales-slot"]').length).toBe(1);
@@ -190,7 +196,15 @@ describe('SalesWorkspace', () => {
     rideSelect.value = 'ride-2';
     rideSelect.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    staleRequest.flush([{ startTime: '11:00:00', endTime: '11:30:00', capacity: 2, remaining: 2 }]);
+    staleRequest.flush([
+      {
+        startTime: '11:00:00',
+        endTime: '11:30:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -269,16 +283,25 @@ describe('SalesWorkspace', () => {
     await fixture.whenStable();
     httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${slotsDate}`).flush([
       {
+        startTime: '09:00:00',
+        endTime: '09:30:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: true,
+      },
+      {
         startTime: '10:00:00',
         endTime: '10:30:00',
         capacity: 2,
         remaining: 0,
+        isPast: false,
       },
       {
         startTime: '10:30:00',
         endTime: '11:00:00',
         capacity: 2,
         remaining: 2,
+        isPast: false,
       },
     ]);
     await fixture.whenStable();
@@ -288,14 +311,25 @@ describe('SalesWorkspace', () => {
     expect(outOfWindowText).toContain('La fecha debe estar dentro de los próximos 7 días.');
     expect(noSlotsText).toContain('No hay franjas disponibles para esa fecha.');
     const slots = root.querySelectorAll('[data-testid="sales-slot"]') as NodeListOf<HTMLElement>;
-    expect(slots.length).toBe(2);
-    expect(slots[0].textContent).toContain('10:00');
-    expect(slots[0].textContent).toContain('Agotado');
-    const fullSlotButton = slots[0].querySelector('button') as HTMLButtonElement;
+    expect(slots.length).toBe(3);
+    expect(slots[0].textContent).toContain('09:00');
+    expect(slots[0].textContent).toContain('Ya pasó');
+    const pastSlotButton = slots[0].querySelector('button') as HTMLButtonElement;
+    expect(pastSlotButton.disabled).toBe(true);
+    expect(slots[1].textContent).toContain('10:00');
+    expect(slots[1].textContent).toContain('Agotado');
+    const fullSlotButton = slots[1].querySelector('button') as HTMLButtonElement;
     expect(fullSlotButton.disabled).toBe(true);
-    expect(slots[1].textContent).toContain('2 lugares disponibles');
-    const openSlotButton = slots[1].querySelector('button') as HTMLButtonElement;
+    expect(slots[2].textContent).toContain('2 lugares disponibles');
+    const openSlotButton = slots[2].querySelector('button') as HTMLButtonElement;
     expect(openSlotButton.disabled).toBe(false);
+
+    // Act: attempt to add the past slot
+    pastSlotButton.click();
+    fixture.detectChanges();
+
+    // Assert: no ticket was added
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(0);
     httpMock.verify();
   });
 
@@ -398,12 +432,14 @@ describe('SalesWorkspace', () => {
         endTime: '10:30:00',
         capacity: 2,
         remaining: 2,
+        isPast: false,
       },
       {
         startTime: '10:30:00',
         endTime: '11:00:00',
         capacity: 2,
         remaining: 2,
+        isPast: false,
       },
     ]);
     await fixture.whenStable();
