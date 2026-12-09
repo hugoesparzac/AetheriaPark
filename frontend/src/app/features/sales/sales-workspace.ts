@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
@@ -29,7 +30,7 @@ import {
 
 @Component({
   selector: 'app-sales-workspace',
-  imports: [ReactiveFormsModule],
+  imports: [DecimalPipe, ReactiveFormsModule],
   templateUrl: './sales-workspace.html',
   styleUrl: './sales-workspace.css',
 })
@@ -162,10 +163,6 @@ export class SalesWorkspace {
 
   protected formatTime(time: string): string {
     return time.slice(0, 5);
-  }
-
-  protected formatAmount(amount: number): string {
-    return amount.toFixed(2);
   }
 
   protected availableRemaining(slot: SaleSlot): number {

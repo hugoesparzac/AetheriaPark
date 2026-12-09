@@ -896,7 +896,7 @@ describe('SalesWorkspace', () => {
 
     // Assert
     expect(cartTickets.length).toBe(2);
-    expect(cartText).toContain('Total: 40.00');
+    expect(cartText).toContain('Total: $40.00');
     const refreshedSlots = root.querySelectorAll(
       '[data-testid="sales-slot"]'
     ) as NodeListOf<HTMLElement>;

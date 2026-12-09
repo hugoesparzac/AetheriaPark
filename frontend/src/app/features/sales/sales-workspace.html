@@ -153,7 +153,7 @@
           <li data-testid="cart-ticket">
             <span>{{ ticket.rideName }}</span>
             <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
-            <span>{{ formatAmount(ticket.unitPrice) }}</span>
+            <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
             <button
               type="button"
               [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
@@ -164,7 +164,7 @@
           </li>
         }
       </ul>
-      <p class="cart-total">Total: {{ formatAmount(cartTotal()) }}</p>
+      <p class="cart-total">Total: ${{ cartTotal() | number: '1.2-2' }}</p>
       <button type="button" id="submit-sale" [disabled]="saleSaving()" (click)="submitSale()">
         {{ saleSaving() ? 'Registrando…' : 'Confirmar venta' }}
       </button>
@@ -188,14 +188,14 @@
         Comprador: {{ sale.buyer.firstName }} {{ sale.buyer.lastName }} —
         {{ sale.buyer.documentNumber }}
       </p>
-      <p class="sale-total">Total: {{ formatAmount(sale.totalAmount) }}</p>
+      <p class="sale-total">Total: ${{ sale.totalAmount | number: '1.2-2' }}</p>
       <ul class="cart-list">
         @for (ticket of sale.tickets; track ticket.id) {
           <li data-testid="sale-ticket">
             <span>{{ ticket.ticketCode }}</span>
             <span>{{ ticket.rideName }}</span>
             <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
-            <span>{{ formatAmount(ticket.unitPrice) }}</span>
+            <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
           </li>
         }
       </ul>
