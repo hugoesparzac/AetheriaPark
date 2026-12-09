@@ -1,0 +1,96 @@
+using AetheriaPark.Business.Features.Sales;
+using FluentValidation.Results;
+
+namespace AetheriaPark.UnitTests.Features.Sales;
+
+public sealed class SaleRequestValidatorTests
+{
+    private readonly SaleRequestValidator _validator = new();
+
+    [Fact]
+    public void SaleRequestValidator_AcceptsValidRequest()
+    {
+        // Arrange
+        SaleRequest request = new(
+            Guid.CreateVersion7(),
+            [new SaleTicketRequest(
+                Guid.CreateVersion7(),
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0))]);
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void SaleRequestValidator_RejectsEmptyTickets()
+    {
+        // Arrange
+        SaleRequest request = new(Guid.CreateVersion7(), []);
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.Contains(
+            result.Errors,
+            failure => failure.PropertyName == nameof(SaleRequest.Tickets)
+                && failure.ErrorMessage == "La venta debe incluir al menos un ticket.");
+    }
+
+    [Fact]
+    public void SaleRequestValidator_RejectsNullTickets()
+    {
+        // Arrange
+        SaleRequest request = new(Guid.CreateVersion7(), null!);
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.Contains(
+            result.Errors,
+            failure => failure.PropertyName == nameof(SaleRequest.Tickets)
+                && failure.ErrorMessage == "La venta debe incluir al menos un ticket.");
+    }
+
+    [Fact]
+    public void SaleRequestValidator_RejectsNullTicketItem()
+    {
+        // Arrange
+        SaleRequest request = new(Guid.CreateVersion7(), [null!]);
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.Contains(
+            result.Errors,
+            failure => failure.PropertyName == "Tickets[0]"
+                && failure.ErrorMessage == "Cada ticket debe incluir sus datos.");
+    }
+
+    [Fact]
+    public void SaleRequestValidator_RejectsEmptyRideId()
+    {
+        // Arrange
+        SaleRequest request = new(
+            Guid.CreateVersion7(),
+            [new SaleTicketRequest(
+                Guid.Empty,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0))]);
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.Contains(
+            result.Errors,
+            failure => failure.PropertyName == "Tickets[0].RideId"
+                && failure.ErrorMessage == "La atracción del ticket es obligatoria.");
+    }
+}

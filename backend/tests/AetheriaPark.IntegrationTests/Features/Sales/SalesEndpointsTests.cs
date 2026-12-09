@@ -650,6 +650,59 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Theory]
+    [InlineData("EMPTY")]
+    [InlineData("NULL")]
+    [InlineData("NULL_ELEMENT")]
+    public async Task PostSale_RejectsMissingTicketsWithoutCreatingSale(string payloadKind)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        object payload = payloadKind switch
+        {
+            "EMPTY" => new
+            {
+                BuyerId = Guid.CreateVersion7(),
+                Tickets = Array.Empty<object>(),
+            },
+            "NULL" => new
+            {
+                BuyerId = Guid.CreateVersion7(),
+                Tickets = (object?)null,
+            },
+            _ => new
+            {
+                BuyerId = Guid.CreateVersion7(),
+                Tickets = new object?[] { null },
+            },
+        };
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync("/api/sales", payload);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        string expectedMessage = payloadKind == "NULL_ELEMENT"
+            ? "Cada ticket debe incluir sus datos."
+            : "La venta debe incluir al menos un ticket.";
+        Assert.Contains(
+            problem.Errors.SelectMany(entry => entry.Value),
+            message => message == expectedMessage);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(0, await readDb.Sales.CountAsync());
+        Assert.Equal(0, await readDb.Tickets.CountAsync());
+    }
+
+    [Theory]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
     [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
     [InlineData("GET_RIDES", null, HttpStatusCode.Unauthorized)]

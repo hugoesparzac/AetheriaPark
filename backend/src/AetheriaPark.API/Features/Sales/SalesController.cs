@@ -13,6 +13,7 @@ namespace AetheriaPark.API.Features.Sales;
 public sealed class SalesController(
     BuyerService buyerService,
     BuyerRequestValidator buyerRequestValidator,
+    SaleRequestValidator saleRequestValidator,
     SaleService saleService) : AetheriaParkControllerBase
 {
     private const int BuyerSearchLimit = 20;
@@ -127,10 +128,13 @@ public sealed class SalesController(
         [FromBody] SaleRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem = await ValidateRequestAsync(
+            saleRequestValidator,
+            request,
+            cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
         Guid? employeeId = ActorEmployeeId;
@@ -141,7 +145,7 @@ public sealed class SalesController(
 
         SaleResponse response = await saleService.CreateSaleAsync(
             employeeId.Value,
-            request,
+            request!,
             cancellationToken);
         return Created(
             new Uri($"/api/sales/{response.Id}", UriKind.Relative),
