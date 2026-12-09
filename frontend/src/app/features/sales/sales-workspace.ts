@@ -214,6 +214,7 @@ export class SalesWorkspace {
       },
     ]);
     this.completedSale.set(null);
+    this.saleSuccessMessage.set(null);
     this.saleError.set(null);
   }
 
