@@ -423,6 +423,48 @@ public sealed class CreateSaleTests
     }
 
     [Fact]
+    public async Task CreateSale_RejectsEmptyNullOrOversizedTicketLists()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        SaleTicketRequest ticket = new(
+            ride.Id,
+            new DateOnly(2026, 12, 8),
+            new TimeOnly(10, 0));
+        SaleRequest emptyRequest = new(buyer.Id, []);
+        SaleRequest nullRequest = new(buyer.Id, null!);
+        SaleRequest oversizedRequest = new(
+            buyer.Id,
+            Enumerable
+                .Range(0, SaleRequestValidator.MaxTicketsPerSale + 1)
+                .Select(_ => ticket)
+                .ToList());
+
+        // Act
+        Func<Task> emptyAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            emptyRequest,
+            CancellationToken.None);
+        Func<Task> nullAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            nullRequest,
+            CancellationToken.None);
+        Func<Task> oversizedAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            oversizedRequest,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<SaleTicketCountException>(emptyAct);
+        _ = await Assert.ThrowsAsync<SaleTicketCountException>(nullAct);
+        _ = await Assert.ThrowsAsync<SaleTicketCountException>(oversizedAct);
+        Assert.Equal(0, saleRepository.LockCalls);
+        Assert.Empty(saleRepository.AddedSales);
+    }
+
+    [Fact]
     public async Task CreateSale_ValidatesBuyerAndRideAccessBeforeLocking()
     {
         // Arrange

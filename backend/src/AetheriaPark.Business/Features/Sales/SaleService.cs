@@ -95,6 +95,14 @@ public sealed class SaleService(
         SaleRequest request,
         CancellationToken cancellationToken)
     {
+        if (request.Tickets is null
+            || request.Tickets.Count is 0 or > SaleRequestValidator.MaxTicketsPerSale)
+        {
+            throw new SaleTicketCountException(
+                "La venta debe incluir entre 1 y "
+                + $"{SaleRequestValidator.MaxTicketsPerSale} tickets.");
+        }
+
         DateTimeOffset now = parkClock.Now;
         var parkDate = DateOnly.FromDateTime(now.DateTime);
         EnsureUsageDatesWithinWindow(parkDate, request.Tickets);

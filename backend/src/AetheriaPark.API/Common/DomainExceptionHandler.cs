@@ -34,6 +34,7 @@ public sealed class DomainExceptionHandler(
         [typeof(SaleDateWindowException)] = (StatusCodes.Status400BadRequest, "Fecha fuera de ventana"),
         [typeof(SaleRideUnavailableException)] = (StatusCodes.Status400BadRequest, "Atracción no disponible"),
         [typeof(SaleSlotUnavailableException)] = (StatusCodes.Status409Conflict, "Franja no disponible"),
+        [typeof(SaleTicketCountException)] = (StatusCodes.Status400BadRequest, "Cantidad de tickets inválida"),
         [typeof(UserNotFoundException)] = (StatusCodes.Status404NotFound, "Cuenta no encontrada"),
         [typeof(UserEmployeeNotFoundException)] = (StatusCodes.Status400BadRequest, "Empleado inválido"),
         [typeof(UserEmployeeAccountConflictException)] = (StatusCodes.Status409Conflict, "Cuenta duplicada"),
