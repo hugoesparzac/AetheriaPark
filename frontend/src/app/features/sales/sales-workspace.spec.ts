@@ -498,6 +498,74 @@ describe('SalesWorkspace', () => {
     expect(root.textContent).toContain('La franja seleccionada ya no tiene capacidad disponible.');
     expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(1);
     expect(root.querySelector('[data-testid="sale-summary"]')).toBeNull();
+
+    // Act: the server rejects the retry with field errors
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    const invalidRequest = httpMock.expectOne({ method: 'POST', url: '/api/sales' });
+    invalidRequest.flush(
+      {
+        title: 'Datos inválidos',
+        detail: 'Revisa los campos del formulario.',
+        status: 400,
+        errors: { Tickets: ['La venta no debe superar 50 tickets.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the specific field error is surfaced instead of the generic detail
+    expect(root.textContent).toContain('La venta no debe superar 50 tickets.');
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_CapsCartAtFiftyTickets', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const saleDate = '2026-12-08';
+    setInputValue(root, '#sales-date', saleDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 100,
+        remaining: 100,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const addButton = root.querySelector('[data-testid="sales-slot"] button') as HTMLButtonElement;
+
+    // Act: add the maximum number of tickets and try one more
+    for (let index = 0; index < 50; index++) {
+      addButton.click();
+    }
+
+    addButton.click();
+    fixture.detectChanges();
+
+    // Assert: the cart stops at fifty and explains the cap in Spanish
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(50);
+    expect(root.textContent).toContain('La venta no debe superar 50 tickets.');
     httpMock.verify();
   });
 

@@ -198,6 +198,11 @@ export class SalesWorkspace {
       return;
     }
 
+    if (this.cart().length >= MaxTicketsPerSale) {
+      this.saleError.set(`La venta no debe superar ${MaxTicketsPerSale} tickets.`);
+      return;
+    }
+
     const ride = this.rides().find((candidate) => candidate.id === context.rideId);
     if (ride === undefined) {
       return;
@@ -434,6 +439,8 @@ export class SalesWorkspace {
   }
 }
 
+const MaxTicketsPerSale = 50;
+
 interface CartTicket {
   rideId: string;
   rideName: string;
@@ -449,8 +456,12 @@ interface SlotsContext {
 
 function saleErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
-    const detail = (error.error as { detail?: string } | null)?.detail;
-    return detail ?? 'No se pudo registrar la venta.';
+    const problem = error.error as {
+      detail?: string;
+      errors?: Record<string, string[]>;
+    } | null;
+    const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+    return firstError ?? problem?.detail ?? 'No se pudo registrar la venta.';
   }
 
   return 'No se pudo registrar la venta. Intenta nuevamente.';
