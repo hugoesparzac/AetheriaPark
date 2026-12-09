@@ -149,7 +149,14 @@
     <section class="cart-panel" aria-labelledby="sales-cart-title">
       <div class="cart-header">
         <h3 id="sales-cart-title">Tickets seleccionados</h3>
-        <button type="button" class="secondary-button" (click)="clearCart()">Vaciar</button>
+        <button
+          type="button"
+          class="secondary-button"
+          [disabled]="saleSaving()"
+          (click)="clearCart()"
+        >
+          Vaciar
+        </button>
       </div>
       <ul class="cart-list">
         @for (ticket of cart(); track $index) {
@@ -162,6 +169,7 @@
             <button
               type="button"
               [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
+              [disabled]="saleSaving()"
               (click)="removeTicket($index)"
             >
               Quitar

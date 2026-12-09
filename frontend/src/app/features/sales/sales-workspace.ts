@@ -218,12 +218,20 @@ export class SalesWorkspace {
   }
 
   protected removeTicket(index: number): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
     this.cart.update((tickets) => tickets.filter((_, ticketIndex) => ticketIndex !== index));
     this.completedSale.set(null);
     this.saleError.set(null);
   }
 
   protected clearCart(): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
     this.cart.set([]);
     this.completedSale.set(null);
     this.saleError.set(null);

@@ -853,6 +853,11 @@ describe('SalesWorkspace', () => {
       '[data-testid="sales-slot"] button'
     ) as NodeListOf<HTMLButtonElement>;
     expect(Array.from(slotsDuringSave).every((button) => button.disabled)).toBe(true);
+    const cartButtonsDuringSave = root.querySelectorAll(
+      '[data-testid="cart-ticket"] button, .cart-header button'
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(cartButtonsDuringSave.length).toBe(3);
+    expect(Array.from(cartButtonsDuringSave).every((button) => button.disabled)).toBe(true);
     await fixture.whenStable();
     const saleRequest = httpMock.expectOne({ method: 'POST', url: '/api/sales' });
     const payload = saleRequest.request.body as {
