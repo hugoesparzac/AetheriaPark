@@ -128,9 +128,29 @@ export class SalesWorkspace {
     return amount.toFixed(2);
   }
 
+  protected availableRemaining(slot: SaleSlot): number {
+    const context = this.slotsContext();
+    if (context === null) {
+      return slot.remaining;
+    }
+
+    const inCart = this.cart().filter(
+      (ticket) =>
+        ticket.rideId === context.rideId &&
+        ticket.usageDate === context.date &&
+        ticket.usageTime === slot.startTime
+    ).length;
+    return Math.max(0, slot.remaining - inCart);
+  }
+
   protected addSlot(slot: SaleSlot): void {
     const context = this.slotsContext();
-    if (context === null || slot.isPast || slot.remaining === 0) {
+    if (
+      context === null ||
+      slot.isPast ||
+      slot.remaining === 0 ||
+      this.availableRemaining(slot) === 0
+    ) {
       return;
     }
 
@@ -149,6 +169,18 @@ export class SalesWorkspace {
         unitPrice: ride.ticketPrice,
       },
     ]);
+    this.completedSale.set(null);
+    this.saleError.set(null);
+  }
+
+  protected removeTicket(index: number): void {
+    this.cart.update((tickets) => tickets.filter((_, ticketIndex) => ticketIndex !== index));
+    this.completedSale.set(null);
+    this.saleError.set(null);
+  }
+
+  protected clearCart(): void {
+    this.cart.set([]);
     this.completedSale.set(null);
     this.saleError.set(null);
   }

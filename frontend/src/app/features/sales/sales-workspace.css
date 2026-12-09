@@ -116,10 +116,23 @@
   font-weight: 600;
 }
 
+.cart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .cart-total,
 .sale-total {
   margin: 0;
   font-weight: 700;
+}
+
+.secondary-button {
+  padding: 0.4rem 0.75rem;
+  background: #e2e8f0;
+  color: #0f172a;
 }
 
 .sale-summary {

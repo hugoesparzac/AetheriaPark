@@ -253,6 +253,85 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_LimitsCartToSlotCapacityAndRemovesTickets', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const saleDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', saleDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 1,
+        remaining: 1,
+        isPast: false,
+      },
+      {
+        startTime: '10:30:00',
+        endTime: '11:00:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: add the single-capacity slot once
+    const slotButtons = root.querySelectorAll(
+      '[data-testid="sales-slot"] button'
+    ) as NodeListOf<HTMLButtonElement>;
+    slotButtons[0].click();
+    fixture.detectChanges();
+
+    // Assert: the slot is exhausted by the cart and cannot be added again
+    const updatedSlots = root.querySelectorAll(
+      '[data-testid="sales-slot"]'
+    ) as NodeListOf<HTMLElement>;
+    expect(updatedSlots[0].textContent).toContain('Sin lugares disponibles');
+    expect((updatedSlots[0].querySelector('button') as HTMLButtonElement).disabled).toBe(true);
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(1);
+
+    // Act: add a ticket from another slot
+    (updatedSlots[1].querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(2);
+
+    // Act: remove the first ticket
+    const removeButton = root.querySelector(
+      '[data-testid="cart-ticket"] button'
+    ) as HTMLButtonElement;
+    removeButton.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(1);
+
+    // Act: clear the cart
+    (root.querySelector('.cart-header button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: the cart is empty and hidden
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(0);
+    expect(root.querySelector('.cart-panel')).toBeNull();
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({

@@ -107,14 +107,16 @@
             <span>{{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}</span>
             @if (slot.isPast) {
               <span class="slot-past">Ya pasó</span>
-            } @else if (slot.remaining === 0) {
-              <span class="slot-full">Agotado</span>
+            } @else if (availableRemaining(slot) === 0) {
+              <span class="slot-full">
+                {{ slot.remaining === 0 ? 'Agotado' : 'Sin lugares disponibles' }}
+              </span>
             } @else {
-              <span>{{ slot.remaining }} lugares disponibles</span>
+              <span>{{ availableRemaining(slot) }} lugares disponibles</span>
             }
             <button
               type="button"
-              [disabled]="slot.isPast || slot.remaining === 0"
+              [disabled]="slot.isPast || availableRemaining(slot) === 0"
               (click)="addSlot(slot)"
             >
               Agregar
@@ -127,13 +129,23 @@
 
   @if (cart().length > 0) {
     <section class="cart-panel" aria-labelledby="sales-cart-title">
-      <h3 id="sales-cart-title">Tickets seleccionados</h3>
+      <div class="cart-header">
+        <h3 id="sales-cart-title">Tickets seleccionados</h3>
+        <button type="button" class="secondary-button" (click)="clearCart()">Vaciar</button>
+      </div>
       <ul class="cart-list">
         @for (ticket of cart(); track $index) {
           <li data-testid="cart-ticket">
             <span>{{ ticket.rideName }}</span>
             <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
             <span>{{ formatAmount(ticket.unitPrice) }}</span>
+            <button
+              type="button"
+              [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
+              (click)="removeTicket($index)"
+            >
+              Quitar
+            </button>
           </li>
         }
       </ul>
