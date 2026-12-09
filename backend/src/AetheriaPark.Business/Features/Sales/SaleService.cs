@@ -12,6 +12,12 @@ public sealed class SaleService(
     ParkClock parkClock)
 {
     private const int MaxTicketCodeAttempts = 3;
+    public SaleContextResponse GetContext()
+    {
+        var parkDate = DateOnly.FromDateTime(parkClock.Now.DateTime);
+        return new SaleContextResponse(parkDate, parkDate.AddDays(7));
+    }
+
     public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken)

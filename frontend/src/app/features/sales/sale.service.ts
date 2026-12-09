@@ -3,6 +3,11 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
 
+export interface SaleContext {
+  parkDate: string;
+  windowEndDate: string;
+}
+
 export interface SaleRide {
   id: string;
   name: string;
@@ -57,6 +62,10 @@ export class SaleService {
 
   quickRegisterBuyer(input: BuyerInput): Observable<Buyer> {
     return this.http.post<Buyer>('/api/sales/buyers', input);
+  }
+
+  context(): Observable<SaleContext> {
+    return this.http.get<SaleContext>('/api/sales/context');
   }
 
   rides(): Observable<SaleRide[]> {

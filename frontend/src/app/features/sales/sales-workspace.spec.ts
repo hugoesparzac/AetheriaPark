@@ -20,6 +20,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([
       {
         id: 'ride-1',
@@ -161,6 +162,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([
       { id: 'ride-1', name: 'Carrusel', ticketPrice: 20 },
       { id: 'ride-2', name: 'Montaña Rusa', ticketPrice: 30 },
@@ -170,7 +172,7 @@ describe('SalesWorkspace', () => {
     const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
     rideSelect.value = 'ride-1';
     rideSelect.dispatchEvent(new Event('change'));
-    const firstDate = formatDate(addDays(new Date(), 1));
+    const firstDate = '2026-12-08';
     setInputValue(root, '#sales-date', firstDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -188,7 +190,7 @@ describe('SalesWorkspace', () => {
     expect(root.querySelectorAll('[data-testid="sales-slot"]').length).toBe(1);
 
     // Act: change the date after querying
-    const secondDate = formatDate(addDays(new Date(), 2));
+    const secondDate = '2026-12-09';
     setInputValue(root, '#sales-date', secondDate);
     fixture.detectChanges();
 
@@ -229,6 +231,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -269,6 +272,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock
       .expectOne('/api/sales/rides')
       .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
@@ -277,7 +281,7 @@ describe('SalesWorkspace', () => {
     const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
     rideSelect.value = 'ride-1';
     rideSelect.dispatchEvent(new Event('change'));
-    const saleDate = formatDate(addDays(new Date(), 1));
+    const saleDate = '2026-12-08';
     setInputValue(root, '#sales-date', saleDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -348,6 +352,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -411,6 +416,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock
       .expectOne('/api/sales/rides')
       .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
@@ -437,7 +443,7 @@ describe('SalesWorkspace', () => {
     const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
     rideSelect.value = 'ride-1';
     rideSelect.dispatchEvent(new Event('change'));
-    const saleDate = formatDate(addDays(new Date(), 1));
+    const saleDate = '2026-12-08';
     setInputValue(root, '#sales-date', saleDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -486,6 +492,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock
       .expectOne('/api/sales/rides')
       .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
@@ -494,7 +501,7 @@ describe('SalesWorkspace', () => {
     const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
     rideSelect.value = 'ride-1';
     rideSelect.dispatchEvent(new Event('change'));
-    const saleDate = formatDate(addDays(new Date(), 1));
+    const saleDate = '2026-12-08';
     setInputValue(root, '#sales-date', saleDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -522,6 +529,54 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_UsesParkDateForWindowAndDefault', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the form defaults to the park date with window bounds
+    const dateInput = root.querySelector('#sales-date') as HTMLInputElement;
+    expect(dateInput.value).toBe('2026-12-07');
+    expect(dateInput.min).toBe('2026-12-07');
+    expect(dateInput.max).toBe('2026-12-14');
+
+    // Act: query a date outside the window
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    setInputValue(root, '#sales-date', '2026-12-15');
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: the query is blocked in Spanish without a request
+    expect(root.textContent).toContain('La fecha debe estar dentro de los próximos 7 días.');
+    httpMock.expectNone('/api/sales/rides/ride-1/slots?date=2026-12-15');
+
+    // Act: query the last day of the window
+    setInputValue(root, '#sales-date', '2026-12-14');
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-14').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the boundary date is accepted
+    expect(root.textContent).toContain('No hay franjas disponibles para esa fecha.');
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -532,6 +587,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
 
     // Act
     httpMock.expectOne('/api/sales/rides').flush([]);
@@ -555,6 +611,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([
       {
         id: 'ride-1',
@@ -570,13 +627,13 @@ describe('SalesWorkspace', () => {
     const loadSlotsButton = root.querySelector('#load-slots') as HTMLButtonElement;
 
     // Act: date beyond the seven-day window
-    setInputValue(root, '#sales-date', formatDate(addDays(new Date(), 8)));
+    setInputValue(root, '#sales-date', '2026-12-15');
     loadSlotsButton.click();
     fixture.detectChanges();
     const outOfWindowText = root.textContent as string;
 
     // Act: valid date at the seven-day boundary without slots
-    const noSlotsDate = formatDate(addDays(new Date(), 7));
+    const noSlotsDate = '2026-12-14';
     setInputValue(root, '#sales-date', noSlotsDate);
     loadSlotsButton.click();
     await fixture.whenStable();
@@ -586,7 +643,7 @@ describe('SalesWorkspace', () => {
     const noSlotsText = root.textContent as string;
 
     // Act: available date with a full and an open slot
-    const slotsDate = formatDate(addDays(new Date(), 2));
+    const slotsDate = '2026-12-10';
     setInputValue(root, '#sales-date', slotsDate);
     loadSlotsButton.click();
     await fixture.whenStable();
@@ -652,6 +709,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -699,6 +757,7 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
     httpMock.expectOne('/api/sales/rides').flush([
       {
         id: 'ride-1',
@@ -731,7 +790,7 @@ describe('SalesWorkspace', () => {
     const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
     rideSelect.value = 'ride-1';
     rideSelect.dispatchEvent(new Event('change'));
-    const saleDate = formatDate(addDays(new Date(), 1));
+    const saleDate = '2026-12-08';
     setInputValue(root, '#sales-date', saleDate);
     (root.querySelector('#load-slots') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -864,17 +923,11 @@ describe('SalesWorkspace', () => {
   });
 });
 
-function addDays(date: Date, days: number): Date {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-}
-
-function formatDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+function flushContext(httpMock: HttpTestingController): void {
+  httpMock.expectOne('/api/sales/context').flush({
+    parkDate: '2026-12-07',
+    windowEndDate: '2026-12-14',
+  });
 }
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

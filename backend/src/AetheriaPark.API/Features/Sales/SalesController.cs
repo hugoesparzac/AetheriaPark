@@ -72,6 +72,20 @@ public sealed class SalesController(
         return StatusCode(StatusCodes.Status201Created, response);
     }
 
+    [HttpGet("context")]
+    [ProducesResponseType<SaleContextResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public ActionResult<SaleContextResponse> GetContext()
+    {
+        if (ActorEmployeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        return Ok(saleService.GetContext());
+    }
+
     [HttpGet("rides")]
     [ProducesResponseType<SaleRideResponse[]>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

@@ -18,7 +18,14 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
-import { SaleInput, SaleRide, SaleService, SaleSlot, SaleSummary } from './sale.service';
+import {
+  SaleContext,
+  SaleInput,
+  SaleRide,
+  SaleService,
+  SaleSlot,
+  SaleSummary,
+} from './sale.service';
 
 @Component({
   selector: 'app-sales-workspace',
@@ -54,6 +61,9 @@ export class SalesWorkspace {
   protected readonly slotsQueried = signal(false);
   protected readonly ridesError = signal<string | null>(null);
   protected readonly slotsError = signal<string | null>(null);
+  protected readonly parkDate = signal<string | null>(null);
+  protected readonly windowEndDate = signal<string | null>(null);
+  protected readonly contextError = signal<string | null>(null);
   protected readonly searching = signal(false);
   protected readonly saving = signal(false);
   protected readonly searchTerm = signal('');
@@ -64,7 +74,7 @@ export class SalesWorkspace {
   protected readonly searchControl = this.formBuilder.control('');
   protected readonly slotForm = this.formBuilder.group({
     rideId: ['', trimmedRequired],
-    date: [formatDate(new Date()), trimmedRequired],
+    date: ['', trimmedRequired],
   });
   protected readonly buyerForm = this.formBuilder.group({
     firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
@@ -91,6 +101,7 @@ export class SalesWorkspace {
       this.clearSlots();
     });
     this.destroyRef.onDestroy(() => this.cancelPendingSearch());
+    this.loadContext();
     this.loadRides();
   }
 
@@ -106,7 +117,12 @@ export class SalesWorkspace {
       return;
     }
 
-    if (!isWithinSaleWindow(date)) {
+    if (this.parkDate() === null || this.windowEndDate() === null) {
+      this.slotsError.set('Espera a que se cargue la fecha del parque.');
+      return;
+    }
+
+    if (!this.isWithinSaleWindow(date)) {
       this.slotsError.set('La fecha debe estar dentro de los próximos 7 días.');
       return;
     }
@@ -132,6 +148,16 @@ export class SalesWorkspace {
         this.slotsError.set('No se pudieron cargar las franjas. Intenta nuevamente.');
       },
     });
+  }
+
+  protected isWithinSaleWindow(value: string): boolean {
+    const parkDate = this.parkDate();
+    const windowEndDate = this.windowEndDate();
+    if (parkDate === null || windowEndDate === null || value.length === 0) {
+      return false;
+    }
+
+    return value >= parkDate && value <= windowEndDate;
   }
 
   protected formatTime(time: string): string {
@@ -296,6 +322,21 @@ export class SalesWorkspace {
     });
   }
 
+  private loadContext(): void {
+    this.saleService.context().subscribe({
+      next: (context: SaleContext) => {
+        this.parkDate.set(context.parkDate);
+        this.windowEndDate.set(context.windowEndDate);
+        if (this.slotForm.controls.date.value.length === 0) {
+          this.slotForm.controls.date.setValue(context.parkDate);
+        }
+      },
+      error: () => {
+        this.contextError.set('No se pudo cargar la fecha del parque. Intenta nuevamente.');
+      },
+    });
+  }
+
   private loadRides(): void {
     this.ridesLoading.set(true);
     this.ridesError.set(null);
@@ -426,26 +467,6 @@ function saleErrorMessage(error: unknown): string {
   }
 
   return 'No se pudo registrar la venta. Intenta nuevamente.';
-}
-
-function formatDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function isWithinSaleWindow(value: string): boolean {
-  const [year, month, day] = value.split('-').map(Number);
-  const selected = new Date(year, month - 1, day);
-  const today = startOfDay(new Date());
-  const latest = startOfDay(new Date());
-  latest.setDate(latest.getDate() + 7);
-  return selected >= today && selected <= latest;
-}
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 function buyerErrorMessage(error: unknown): string {

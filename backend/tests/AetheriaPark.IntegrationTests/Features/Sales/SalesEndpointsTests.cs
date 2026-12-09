@@ -231,6 +231,34 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Fact]
+    public async Task GetSalesContext_ReturnsParkWindow()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        var parkToday = DateOnly.FromDateTime(parkNow.DateTime);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/sales/context", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        SaleContextResponse? context =
+            await response.Content.ReadFromJsonAsync<SaleContextResponse>();
+        Assert.NotNull(context);
+        Assert.Equal(parkToday, context.ParkDate);
+        Assert.Equal(parkToday.AddDays(7), context.WindowEndDate);
+    }
+
+    [Fact]
     public async Task GetSalesRides_ReturnsOnlyActiveAssignedRides_AndEmptyWhenNone()
     {
         // Arrange
@@ -940,6 +968,8 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
     [InlineData("GET_RIDES", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET_RIDES", "Admin", HttpStatusCode.Forbidden)]
+    [InlineData("GET_CONTEXT", null, HttpStatusCode.Unauthorized)]
+    [InlineData("GET_CONTEXT", "Admin", HttpStatusCode.Forbidden)]
     [InlineData("GET_SLOTS", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET_SLOTS", "Admin", HttpStatusCode.Forbidden)]
     public async Task SalesEndpoints_DenyAdminAndUnauthenticated(
@@ -968,6 +998,7 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
                 Content = JsonContent.Create(payload),
             },
             "GET_RIDES" => new HttpRequestMessage(HttpMethod.Get, "/api/sales/rides"),
+            "GET_CONTEXT" => new HttpRequestMessage(HttpMethod.Get, "/api/sales/context"),
             _ => new HttpRequestMessage(
                 HttpMethod.Get,
                 $"/api/sales/rides/{Guid.CreateVersion7()}/slots"

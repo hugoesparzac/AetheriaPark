@@ -11,6 +11,21 @@ namespace AetheriaPark.UnitTests.Features.Sales;
 public sealed class GetSlotsTests
 {
     [Fact]
+    public void GetContext_UsesParkLocalDate()
+    {
+        // Arrange
+        (SaleService saleService, _, _, _) = CreateFixture(
+            new DateTimeOffset(2026, 12, 8, 3, 30, 0, TimeSpan.Zero));
+
+        // Act
+        SaleContextResponse context = saleService.GetContext();
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 7), context.ParkDate);
+        Assert.Equal(new DateOnly(2026, 12, 14), context.WindowEndDate);
+    }
+
+    [Fact]
     public async Task GetSlots_FlagsPastSlotsOnCurrentParkDate()
     {
         // Arrange

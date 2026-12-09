@@ -61,6 +61,10 @@
   <section class="slot-panel" [formGroup]="slotForm" aria-labelledby="sales-slots-title">
     <h3 id="sales-slots-title">Atracción y horario</h3>
 
+    @if (contextError()) {
+      <p class="form-error" role="alert">{{ contextError() }}</p>
+    }
+
     @if (ridesLoading()) {
       <p class="hint" role="status">Cargando atracciones…</p>
     } @else if (ridesError()) {
@@ -80,10 +84,21 @@
 
       <div class="field">
         <label for="sales-date">Fecha</label>
-        <input id="sales-date" type="date" formControlName="date" />
+        <input
+          id="sales-date"
+          type="date"
+          formControlName="date"
+          [attr.min]="parkDate()"
+          [attr.max]="windowEndDate()"
+        />
       </div>
 
-      <button type="button" id="load-slots" [disabled]="slotsLoading()" (click)="loadSlots()">
+      <button
+        type="button"
+        id="load-slots"
+        [disabled]="slotsLoading() || parkDate() === null"
+        (click)="loadSlots()"
+      >
         Consultar franjas
       </button>
     }
