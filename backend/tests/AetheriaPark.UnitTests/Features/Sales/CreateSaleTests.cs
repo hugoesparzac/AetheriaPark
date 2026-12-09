@@ -357,6 +357,45 @@ public sealed class CreateSaleTests
         }
     }
 
+    [Fact]
+    public async Task CreateSale_ChecksCapacityForAllSlotsInOneQuery()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        var usageDate = new DateOnly(2026, 12, 8);
+        saleRepository.Schedules =
+        [
+            CreateSchedule(
+                ride.Id,
+                null,
+                new TimeOnly(10, 0),
+                new TimeOnly(12, 0),
+                slotDurationMinutes: 30,
+                slotCapacity: 5),
+        ];
+        saleRepository.ExistingTicketCounts[(ride.Id, usageDate, new TimeOnly(10, 0))] = 1;
+        SaleRequest request = new(
+            buyer.Id,
+            [
+                new SaleTicketRequest(ride.Id, usageDate, new TimeOnly(10, 0)),
+                new SaleTicketRequest(ride.Id, usageDate, new TimeOnly(10, 30)),
+                new SaleTicketRequest(ride.Id, usageDate, new TimeOnly(10, 0)),
+            ]);
+
+        // Act
+        SaleResponse response = await saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(3, response.Tickets.Count);
+        Assert.Equal(1, saleRepository.CountCalls);
+        Assert.Equal(2, saleRepository.LastRequestedSlots.Count);
+    }
+
     private static RideSchedule CreateSchedule(
         Guid rideId,
         short? dayOfWeek,
@@ -474,17 +513,25 @@ public sealed class CreateSaleTests
             CancellationToken cancellationToken) =>
             Task.FromResult(new Dictionary<TimeOnly, int>());
 
-        public Task<int> CountActiveTicketsAsync(
-            Guid rideId,
-            DateOnly usageDate,
-            TimeOnly usageTime,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(
-                ExistingTicketCounts.TryGetValue(
-                    (rideId, usageDate, usageTime),
-                    out int count)
-                    ? count
-                    : 0);
+        public int CountCalls { get; private set; }
+
+        public IReadOnlyCollection<SaleSlotKey> LastRequestedSlots { get; private set; } = [];
+
+        public Task<Dictionary<SaleSlotKey, int>> CountActiveTicketsAsync(
+            IReadOnlyCollection<SaleSlotKey> slots,
+            CancellationToken cancellationToken)
+        {
+            CountCalls++;
+            LastRequestedSlots = slots;
+            Dictionary<SaleSlotKey, int> counts = [];
+            foreach (SaleSlotKey slot in slots)
+            {
+                counts[slot] = ExistingTicketCounts.GetValueOrDefault(
+                    (slot.RideId, slot.UsageDate, slot.UsageTime));
+            }
+
+            return Task.FromResult(counts);
+        }
 
         public Task<IRideWriteLock> LockRidesAsync(
             IReadOnlyCollection<Guid> rideIds,

@@ -58,6 +58,32 @@ public sealed class SaleRequestValidatorTests
     }
 
     [Fact]
+    public void SaleRequestValidator_RejectsMoreThanMaximumTickets()
+    {
+        // Arrange
+        SaleTicketRequest ticket = new(
+            Guid.CreateVersion7(),
+            new DateOnly(2026, 12, 8),
+            new TimeOnly(10, 0));
+        SaleRequest request = new(
+            Guid.CreateVersion7(),
+            Enumerable
+                .Range(0, SaleRequestValidator.MaxTicketsPerSale + 1)
+                .Select(_ => ticket)
+                .ToList());
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.Contains(
+            result.Errors,
+            failure => failure.PropertyName == nameof(SaleRequest.Tickets)
+                && failure.ErrorMessage
+                    == $"La venta no debe superar {SaleRequestValidator.MaxTicketsPerSale} tickets.");
+    }
+
+    [Fact]
     public void SaleRequestValidator_RejectsNullTicketItem()
     {
         // Arrange

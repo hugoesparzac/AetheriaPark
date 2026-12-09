@@ -25,10 +25,8 @@ public interface ISaleRepository
         DateOnly usageDate,
         CancellationToken cancellationToken);
 
-    Task<int> CountActiveTicketsAsync(
-        Guid rideId,
-        DateOnly usageDate,
-        TimeOnly usageTime,
+    Task<Dictionary<SaleSlotKey, int>> CountActiveTicketsAsync(
+        IReadOnlyCollection<SaleSlotKey> slots,
         CancellationToken cancellationToken);
 
     Task<IRideWriteLock> LockRidesAsync(

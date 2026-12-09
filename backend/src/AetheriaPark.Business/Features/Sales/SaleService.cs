@@ -124,29 +124,25 @@ public sealed class SaleService(
                 cancellationToken);
         }
 
-        Dictionary<(Guid RideId, DateOnly UsageDate, TimeOnly UsageTime), int>
-            requestedCounts = [];
+        Dictionary<SaleSlotKey, int> requestedCounts = [];
         foreach (SaleTicketRequest ticket in request.Tickets)
         {
-            (Guid RideId, DateOnly UsageDate, TimeOnly UsageTime) slotKey =
-                (ticket.RideId, ticket.UsageDate, ticket.UsageTime);
+            SaleSlotKey slotKey = new(ticket.RideId, ticket.UsageDate, ticket.UsageTime);
             requestedCounts[slotKey] = requestedCounts.GetValueOrDefault(slotKey) + 1;
         }
 
-        foreach (KeyValuePair<
-            (Guid RideId, DateOnly UsageDate, TimeOnly UsageTime),
-            int> slotGroup in requestedCounts)
-        {
-            (Guid rideId, DateOnly usageDate, TimeOnly usageTime) = slotGroup.Key;
-            int capacity = GetSlotCapacity(
-                schedulesByRide[rideId],
-                usageDate,
-                usageTime);
-            int existingTickets = await saleRepository.CountActiveTicketsAsync(
-                rideId,
-                usageDate,
-                usageTime,
+        Dictionary<SaleSlotKey, int> existingCounts =
+            await saleRepository.CountActiveTicketsAsync(
+                requestedCounts.Keys.ToList(),
                 cancellationToken);
+        foreach (KeyValuePair<SaleSlotKey, int> slotGroup in requestedCounts)
+        {
+            SaleSlotKey slotKey = slotGroup.Key;
+            int capacity = GetSlotCapacity(
+                schedulesByRide[slotKey.RideId],
+                slotKey.UsageDate,
+                slotKey.UsageTime);
+            _ = existingCounts.TryGetValue(slotKey, out int existingTickets);
             if (existingTickets + slotGroup.Value > capacity)
             {
                 throw new SaleSlotUnavailableException(

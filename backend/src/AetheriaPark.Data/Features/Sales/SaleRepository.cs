@@ -60,16 +60,42 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
         return counts.ToDictionary(entry => entry.Key, entry => entry.Count);
     }
 
-    public Task<int> CountActiveTicketsAsync(
-        Guid rideId,
-        DateOnly usageDate,
-        TimeOnly usageTime,
-        CancellationToken cancellationToken) =>
-        dbContext.Tickets.CountAsync(
-            ticket => ticket.RideId == rideId
-                && ticket.UsageDate == usageDate
-                && ticket.UsageTime == usageTime,
-            cancellationToken);
+    public async Task<Dictionary<SaleSlotKey, int>> CountActiveTicketsAsync(
+        IReadOnlyCollection<SaleSlotKey> slots,
+        CancellationToken cancellationToken)
+    {
+        if (slots.Count == 0)
+        {
+            return new Dictionary<SaleSlotKey, int>();
+        }
+
+        Guid[] rideIds = slots.Select(slot => slot.RideId).Distinct().ToArray();
+        DateOnly[] usageDates = slots
+            .Select(slot => slot.UsageDate)
+            .Distinct()
+            .ToArray();
+        var counts = await dbContext.Tickets
+            .Where(ticket =>
+                rideIds.Contains(ticket.RideId)
+                && usageDates.Contains(ticket.UsageDate))
+            .GroupBy(ticket => new
+            {
+                ticket.RideId,
+                ticket.UsageDate,
+                ticket.UsageTime,
+            })
+            .Select(group => new
+            {
+                group.Key.RideId,
+                group.Key.UsageDate,
+                group.Key.UsageTime,
+                Count = group.Count(),
+            })
+            .ToListAsync(cancellationToken);
+        return counts.ToDictionary(
+            entry => new SaleSlotKey(entry.RideId, entry.UsageDate, entry.UsageTime),
+            entry => entry.Count);
+    }
 
     public async Task<IRideWriteLock> LockRidesAsync(
         IReadOnlyCollection<Guid> rideIds,

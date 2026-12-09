@@ -259,12 +259,10 @@ public sealed class GetSlotsTests
             CancellationToken cancellationToken) =>
             Task.FromResult(TicketCounts);
 
-        public Task<int> CountActiveTicketsAsync(
-            Guid rideId,
-            DateOnly usageDate,
-            TimeOnly usageTime,
+        public Task<Dictionary<SaleSlotKey, int>> CountActiveTicketsAsync(
+            IReadOnlyCollection<SaleSlotKey> slots,
             CancellationToken cancellationToken) =>
-            Task.FromResult(0);
+            Task.FromResult(new Dictionary<SaleSlotKey, int>());
 
         public Task<IRideWriteLock> LockRidesAsync(
             IReadOnlyCollection<Guid> rideIds,

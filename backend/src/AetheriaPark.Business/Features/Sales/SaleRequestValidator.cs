@@ -4,6 +4,8 @@ namespace AetheriaPark.Business.Features.Sales;
 
 public sealed class SaleRequestValidator : AbstractValidator<SaleRequest>
 {
+    public const int MaxTicketsPerSale = 50;
+
     public SaleRequestValidator()
     {
         _ = RuleFor(request => request.Tickets)
@@ -12,6 +14,9 @@ public sealed class SaleRequestValidator : AbstractValidator<SaleRequest>
         _ = RuleFor(request => request.Tickets)
             .NotEmpty()
             .WithMessage("La venta debe incluir al menos un ticket.");
+        _ = RuleFor(request => request.Tickets)
+            .Must(tickets => tickets is null || tickets.Count <= MaxTicketsPerSale)
+            .WithMessage($"La venta no debe superar {MaxTicketsPerSale} tickets.");
         _ = RuleForEach(request => request.Tickets)
             .NotNull()
             .WithMessage("Cada ticket debe incluir sus datos.");
