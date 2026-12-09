@@ -305,24 +305,28 @@ public sealed class SalePersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
         IRideWriteLock firstLock = await firstRepository.LockRidesAsync(
             [ride.Id],
             CancellationToken.None);
-        using CancellationTokenSource timeout = new(TimeSpan.FromMilliseconds(500));
+        TaskCompletionSource<bool> secondLockAcquired = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Act
-        Func<Task> blockedLockAct = async () =>
+        // Act: start a second writer while the first lock is held
+        var secondWriter = Task.Run(async () =>
         {
-            await using IRideWriteLock blockedLock = await secondRepository.LockRidesAsync(
+            await using IRideWriteLock secondLock = await secondRepository.LockRidesAsync(
                 [ride.Id],
-                timeout.Token);
-        };
+                CancellationToken.None);
+            secondLockAcquired.TrySetResult(true);
+            await secondLock.CommitAsync(CancellationToken.None);
+        });
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
 
-        // Assert
-        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(blockedLockAct);
+        // Assert: the second writer stays blocked until the first lock is released
+        Assert.False(secondWriter.IsCompleted);
+        Assert.False(secondLockAcquired.Task.IsCompleted);
+
         await firstLock.DisposeAsync();
-
-        await using IRideWriteLock reacquiredLock = await firstRepository.LockRidesAsync(
-            [ride.Id],
-            CancellationToken.None);
-        await reacquiredLock.CommitAsync(CancellationToken.None);
+        using CancellationTokenSource completionTimeout = new(TimeSpan.FromSeconds(10));
+        await secondWriter.WaitAsync(completionTimeout.Token);
+        _ = await secondLockAcquired.Task.WaitAsync(completionTimeout.Token);
     }
 
     private static Sale CreateSale(
