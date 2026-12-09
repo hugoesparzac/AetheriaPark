@@ -338,6 +338,190 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_QuickRegisterSurfacesServerErrors', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInputValue(root, '#sales-buyer-first-name', 'Ada');
+    setInputValue(root, '#sales-buyer-last-name', 'Lovelace');
+    setInputValue(root, '#sales-buyer-document', 'BUY-DUP-001');
+    const form = root.querySelector('form') as HTMLFormElement;
+
+    // Act: server rejects the document as duplicated
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const duplicateRequest = httpMock.expectOne({
+      method: 'POST',
+      url: '/api/sales/buyers',
+    });
+    duplicateRequest.flush(
+      {
+        title: 'Documento duplicado',
+        detail: 'Ya existe un comprador con ese documento.',
+        status: 409,
+      },
+      { status: 409, statusText: 'Conflict' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the Spanish detail is surfaced
+    expect(root.textContent).toContain('Ya existe un comprador con ese documento.');
+
+    // Act: server rejects a field value
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const invalidRequest = httpMock.expectOne({
+      method: 'POST',
+      url: '/api/sales/buyers',
+    });
+    invalidRequest.flush(
+      {
+        title: 'Datos inválidos',
+        detail: 'Revisa los campos del formulario.',
+        status: 400,
+        errors: { DocumentNumber: ['El número de documento no es válido.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the first field error is preferred over the generic detail
+    expect(root.textContent).toContain('El número de documento no es válido.');
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_RetainsCartWhenSaleFails', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-buyer-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales/buyers?search=ada').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="select-sales-buyer"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const saleDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', saleDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="sales-slot"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Act: the sale is rejected by the server
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    const saleRequest = httpMock.expectOne({ method: 'POST', url: '/api/sales' });
+    saleRequest.flush(
+      {
+        title: 'Franja no disponible',
+        detail: 'La franja seleccionada ya no tiene capacidad disponible.',
+        status: 409,
+      },
+      { status: 409, statusText: 'Conflict' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the cart is retained and the summary is not shown
+    expect(root.textContent).toContain('La franja seleccionada ya no tiene capacidad disponible.');
+    expect(root.querySelectorAll('[data-testid="cart-ticket"]').length).toBe(1);
+    expect(root.querySelector('[data-testid="sale-summary"]')).toBeNull();
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_RequiresBuyerBeforeSubmitting', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const saleDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', saleDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 2,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="sales-slot"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Act
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: no request is issued without a buyer
+    expect(root.textContent).toContain('Selecciona o registra un comprador.');
+    httpMock.expectNone({ method: 'POST', url: '/api/sales' });
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -391,8 +575,8 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
     const outOfWindowText = root.textContent as string;
 
-    // Act: valid date without slots
-    const noSlotsDate = formatDate(addDays(new Date(), 1));
+    // Act: valid date at the seven-day boundary without slots
+    const noSlotsDate = formatDate(addDays(new Date(), 7));
     setInputValue(root, '#sales-date', noSlotsDate);
     loadSlotsButton.click();
     await fixture.whenStable();
@@ -583,7 +767,8 @@ describe('SalesWorkspace', () => {
     const cartTickets = root.querySelectorAll('[data-testid="cart-ticket"]');
     const cartText = root.textContent as string;
 
-    // Act
+    // Act: click twice to verify the first submission is not duplicated
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
     (root.querySelector('#submit-sale') as HTMLButtonElement).click();
     fixture.detectChanges();
     const slotsDuringSave = root.querySelectorAll(
