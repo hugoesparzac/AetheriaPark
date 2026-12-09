@@ -218,8 +218,16 @@ public sealed class SaleService(
                 await saleRepository.SaveChangesAsync(cancellationToken);
                 break;
             }
-            catch (TicketCodeCollisionException) when (attempt < MaxTicketCodeAttempts)
+            catch (TicketCodeCollisionException exception)
             {
+                if (attempt >= MaxTicketCodeAttempts)
+                {
+                    throw new SaleTicketCodeConflictException(
+                        "No se pudo emitir los tickets por un conflicto de códigos. "
+                            + "Intenta nuevamente.",
+                        exception);
+                }
+
                 foreach (Ticket ticket in tickets)
                 {
                     ticket.TicketCode = ticketCodeGenerator.Generate(parkDate);

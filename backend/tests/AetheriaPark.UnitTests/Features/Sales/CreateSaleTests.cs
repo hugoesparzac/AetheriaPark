@@ -418,7 +418,9 @@ public sealed class CreateSaleTests
             CancellationToken.None);
 
         // Assert
-        _ = await Assert.ThrowsAsync<TicketCodeCollisionException>(act);
+        SaleTicketCodeConflictException exception =
+            await Assert.ThrowsAsync<SaleTicketCodeConflictException>(act);
+        _ = Assert.IsType<TicketCodeCollisionException>(exception.InnerException);
         Assert.Equal(3, saleRepository.SaveCalls);
     }
 

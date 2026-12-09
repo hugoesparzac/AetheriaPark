@@ -132,6 +132,44 @@ public sealed class DomainExceptionHandlerTests
     }
 
     [Fact]
+    public async Task TryHandleAsync_MapsSaleTicketCodeConflictException_ToConflict()
+    {
+        // Arrange
+        ServiceProvider services = new ServiceCollection()
+            .AddProblemDetails()
+            .AddOptions()
+            .BuildServiceProvider();
+        DomainExceptionHandler handler = new(
+            services.GetRequiredService<IProblemDetailsService>(),
+            NullLogger<DomainExceptionHandler>.Instance);
+        DefaultHttpContext httpContext = new()
+        {
+            RequestServices = services,
+        };
+        httpContext.Response.Body = new MemoryStream();
+        SaleTicketCodeConflictException exception = new(
+            "No se pudo emitir los tickets por un conflicto de códigos. Intenta nuevamente.");
+
+        // Act
+        bool handled = await handler.TryHandleAsync(
+            httpContext,
+            exception,
+            CancellationToken.None);
+
+        // Assert
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status409Conflict, httpContext.Response.StatusCode);
+        httpContext.Response.Body.Position = 0;
+        ProblemDetails? problem = await JsonSerializer.DeserializeAsync<ProblemDetails>(
+            httpContext.Response.Body,
+            _jsonOptions);
+        Assert.NotNull(problem);
+        Assert.Equal("Conflicto de emisión", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
+    }
+
+    [Fact]
     public async Task TryHandleAsync_UnknownException_ReturnsFalse()
     {
         // Arrange
