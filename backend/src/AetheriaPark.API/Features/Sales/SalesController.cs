@@ -69,9 +69,7 @@ public sealed class SalesController(
         }
 
         BuyerResponse response = await buyerService.CreateAsync(request!, cancellationToken);
-        return Created(
-            new Uri($"/api/sales/buyers/{response.Id}", UriKind.Relative),
-            response);
+        return StatusCode(StatusCodes.Status201Created, response);
     }
 
     [HttpGet("rides")]
@@ -95,9 +93,9 @@ public sealed class SalesController(
 
     [HttpGet("rides/{rideId:guid}/slots")]
     [ProducesResponseType<SaleSlotResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<SaleSlotResponse>>> GetSlots(
         Guid rideId,
         [FromQuery] DateOnly date,
@@ -119,7 +117,7 @@ public sealed class SalesController(
 
     [HttpPost]
     [ProducesResponseType<SaleResponse>(StatusCodes.Status201Created)]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -147,9 +145,7 @@ public sealed class SalesController(
             employeeId.Value,
             request!,
             cancellationToken);
-        return Created(
-            new Uri($"/api/sales/{response.Id}", UriKind.Relative),
-            response);
+        return StatusCode(StatusCodes.Status201Created, response);
     }
 
     private UnauthorizedObjectResult CreateUnauthorizedProblem() =>

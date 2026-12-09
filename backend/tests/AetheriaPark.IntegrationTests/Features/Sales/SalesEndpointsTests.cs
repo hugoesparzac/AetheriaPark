@@ -108,6 +108,7 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Null(response.Headers.Location);
         SaleResponse? sale = await response.Content.ReadFromJsonAsync<SaleResponse>();
         Assert.NotNull(sale);
         Assert.Equal(buyer.Id, sale.Buyer.Id);

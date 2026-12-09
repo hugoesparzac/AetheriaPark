@@ -202,6 +202,7 @@ public sealed class SalesBuyerEndpointsTests(PostgreSqlFixture fixture) : IAsync
 
         // Assert
         Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        Assert.Null(firstResponse.Headers.Location);
         BuyerResponse? first =
             await firstResponse.Content.ReadFromJsonAsync<BuyerResponse>();
         Assert.NotNull(first);
