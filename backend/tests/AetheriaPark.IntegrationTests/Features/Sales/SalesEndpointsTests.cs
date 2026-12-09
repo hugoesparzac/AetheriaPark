@@ -846,6 +846,95 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PostSale_UnknownOrRemovedBuyer_ReturnsNotFoundAndCreatesNothing(
+        bool removed)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-{Guid.NewGuid():N}"[..16],
+            DeletedAt = removed ? DateTimeOffset.UtcNow : null,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(14, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 5,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        DateOnly usageDate = DateOnly.FromDateTime(parkNow.DateTime).AddDays(1);
+        Guid buyerId = removed ? buyer.Id : Guid.CreateVersion7();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyerId,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = ride.Id,
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "12:00:00",
+                    },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Comprador no encontrado", problem.Title);
+        Assert.Equal("El comprador no existe.", problem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(0, await readDb.Sales.CountAsync());
+        Assert.Equal(0, await readDb.Tickets.CountAsync());
+    }
+
+    [Theory]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
     [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
     [InlineData("GET_RIDES", null, HttpStatusCode.Unauthorized)]
