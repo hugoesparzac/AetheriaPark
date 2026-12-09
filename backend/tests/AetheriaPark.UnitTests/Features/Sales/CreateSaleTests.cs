@@ -358,6 +358,55 @@ public sealed class CreateSaleTests
     }
 
     [Fact]
+    public async Task CreateSale_ValidatesBuyerAndRideAccessBeforeLocking()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        SaleRequest request = CreateRequest(
+            buyer.Id,
+            ride.Id,
+            new DateOnly(2026, 12, 8),
+            new TimeOnly(10, 0));
+
+        // Act: missing buyer
+        saleRepository.Buyer = null;
+        Func<Task> missingBuyerAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<BuyerNotFoundException>(missingBuyerAct);
+        Assert.Equal(0, saleRepository.LockCalls);
+
+        // Act: unassigned ride
+        saleRepository.Buyer = buyer;
+        saleRepository.AssignedRide = null;
+        Func<Task> unassignedRideAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<RideAccessDeniedException>(unassignedRideAct);
+        Assert.Equal(0, saleRepository.LockCalls);
+
+        // Act: inactive ride
+        saleRepository.AssignedRide = ride;
+        ride.IsActive = false;
+        Func<Task> inactiveRideAct = () => saleService.CreateSaleAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<SaleRideUnavailableException>(inactiveRideAct);
+        Assert.Equal(0, saleRepository.LockCalls);
+    }
+
+    [Fact]
     public async Task CreateSale_ChecksCapacityForAllSlotsInOneQuery()
     {
         // Arrange
@@ -463,9 +512,11 @@ public sealed class CreateSaleTests
 
     private sealed class FakeSaleRepository : ISaleRepository
     {
-        public Buyer? Buyer { get; init; }
+        public Buyer? Buyer { get; set; }
 
         public Ride? AssignedRide { get; set; }
+
+        public int LockCalls { get; private set; }
 
         public List<Sale> AddedSales { get; } = [];
 
@@ -535,8 +586,11 @@ public sealed class CreateSaleTests
 
         public Task<IRideWriteLock> LockRidesAsync(
             IReadOnlyCollection<Guid> rideIds,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IRideWriteLock>(new FakeRideWriteLock());
+            CancellationToken cancellationToken)
+        {
+            LockCalls++;
+            return Task.FromResult<IRideWriteLock>(new FakeRideWriteLock());
+        }
 
         public Task AddAsync(Sale sale, CancellationToken cancellationToken)
         {

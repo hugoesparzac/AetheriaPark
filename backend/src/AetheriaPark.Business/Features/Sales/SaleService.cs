@@ -95,14 +95,28 @@ public sealed class SaleService(
             .Select(ticket => ticket.RideId)
             .Distinct()
             .ToList();
-        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
-            rideIds,
-            cancellationToken);
-
         Buyer buyer = await saleRepository.FindBuyerAsync(
             request.BuyerId,
             cancellationToken)
             ?? throw new BuyerNotFoundException("El comprador no existe.");
+        foreach (Guid rideId in rideIds)
+        {
+            Ride precheckedRide = await saleRepository.FindAssignedRideAsync(
+                rideId,
+                employeeId,
+                cancellationToken)
+                ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            if (!precheckedRide.IsActive)
+            {
+                throw new SaleRideUnavailableException(
+                    "La atracción no está disponible para la venta.");
+            }
+        }
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            rideIds,
+            cancellationToken);
+
         Dictionary<Guid, Ride> rides = [];
         Dictionary<Guid, List<RideSchedule>> schedulesByRide = [];
         foreach (Guid rideId in rideIds)
