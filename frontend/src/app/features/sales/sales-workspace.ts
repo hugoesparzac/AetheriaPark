@@ -259,6 +259,7 @@ export class SalesWorkspace {
   }
 
   private searchBuyers(search: string): void {
+    const sequence = ++this.searchSequence;
     this.searchTerm.set(search);
     this.searchError.set(null);
     if (search.length === 0) {
@@ -267,7 +268,6 @@ export class SalesWorkspace {
       return;
     }
 
-    const sequence = ++this.searchSequence;
     this.searching.set(true);
     this.saleService.searchBuyers(search).subscribe({
       next: (buyers) => {

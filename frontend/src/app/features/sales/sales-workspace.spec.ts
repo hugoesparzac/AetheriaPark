@@ -213,6 +213,46 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_ClearingSearchDiscardsInFlightResults', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: start a search, then clear the field before the response arrives
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-buyer-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    const staleSearch = httpMock.expectOne('/api/sales/buyers?search=ada');
+    setInputValue(root, '#sales-buyer-search', '');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    staleSearch.flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the stale response does not repopulate the results
+    expect(root.querySelectorAll('[data-testid="sales-buyer-option"]').length).toBe(0);
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({
