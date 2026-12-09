@@ -35,10 +35,9 @@ public sealed class SaleRequestValidatorTests
         ValidationResult result = _validator.Validate(request);
 
         // Assert
-        Assert.Contains(
-            result.Errors,
-            failure => failure.PropertyName == nameof(SaleRequest.Tickets)
-                && failure.ErrorMessage == "La venta debe incluir al menos un ticket.");
+        ValidationFailure failure = Assert.Single(result.Errors);
+        Assert.Equal(nameof(SaleRequest.Tickets), failure.PropertyName);
+        Assert.Equal("La venta debe incluir al menos un ticket.", failure.ErrorMessage);
     }
 
     [Fact]
@@ -51,10 +50,9 @@ public sealed class SaleRequestValidatorTests
         ValidationResult result = _validator.Validate(request);
 
         // Assert
-        Assert.Contains(
-            result.Errors,
-            failure => failure.PropertyName == nameof(SaleRequest.Tickets)
-                && failure.ErrorMessage == "La venta debe incluir al menos un ticket.");
+        ValidationFailure failure = Assert.Single(result.Errors);
+        Assert.Equal(nameof(SaleRequest.Tickets), failure.PropertyName);
+        Assert.Equal("La venta debe incluir al menos un ticket.", failure.ErrorMessage);
     }
 
     [Fact]

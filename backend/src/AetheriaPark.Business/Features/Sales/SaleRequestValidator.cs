@@ -9,10 +9,7 @@ public sealed class SaleRequestValidator : AbstractValidator<SaleRequest>
     public SaleRequestValidator()
     {
         _ = RuleFor(request => request.Tickets)
-            .NotNull()
-            .WithMessage("La venta debe incluir al menos un ticket.");
-        _ = RuleFor(request => request.Tickets)
-            .NotEmpty()
+            .Must(tickets => tickets is { Count: > 0 })
             .WithMessage("La venta debe incluir al menos un ticket.");
         _ = RuleFor(request => request.Tickets)
             .Must(tickets => tickets is null || tickets.Count <= MaxTicketsPerSale)
