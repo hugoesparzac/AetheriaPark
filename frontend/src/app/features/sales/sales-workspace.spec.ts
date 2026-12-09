@@ -10,7 +10,7 @@ describe('SalesWorkspace', () => {
     vi.restoreAllMocks();
   });
 
-  it('salesWorkspace_SearchesAndQuickRegistersBuyerWithSpanishValidation', async () => {
+  it('salesWorkspace_SearchesAndSelectsBuyer', async () => {
     // Arrange
     TestBed.configureTestingModule({
       imports: [SalesWorkspace],
@@ -21,23 +21,16 @@ describe('SalesWorkspace', () => {
     const httpMock = TestBed.inject(HttpTestingController);
     const root = fixture.nativeElement as HTMLElement;
     flushContext(httpMock);
-    httpMock.expectOne('/api/sales/rides').flush([
-      {
-        id: 'ride-1',
-        name: 'Carrusel',
-        ticketPrice: 20,
-      },
-    ]);
+    httpMock.expectOne('/api/sales/rides').flush([]);
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // Act: search and select an existing buyer
+    // Act: search for a buyer
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     setInputValue(root, '#sales-buyer-search', '  ada  ');
     await vi.advanceTimersByTimeAsync(300);
     vi.useRealTimers();
-    const searchRequest = httpMock.expectOne('/api/sales/buyers?search=ada');
-    searchRequest.flush([
+    httpMock.expectOne('/api/sales/buyers?search=ada').flush([
       {
         id: 'buyer-1',
         firstName: 'Ada',
@@ -57,22 +50,52 @@ describe('SalesWorkspace', () => {
     ]);
     await fixture.whenStable();
     fixture.detectChanges();
-    const option = root.querySelector('[data-testid="sales-buyer-option"]') as HTMLElement;
-    const selectButton = root.querySelector(
-      '[data-testid="select-sales-buyer"]'
-    ) as HTMLButtonElement;
-    selectButton.click();
-    fixture.detectChanges();
-    const selectedAfterSearch = (
-      root.querySelector('[data-testid="selected-buyer"]') as HTMLElement
-    ).textContent;
 
-    // Act: submit empty quick-registration form
+    // Assert: the matching buyers are rendered with their details
+    const options = root.querySelectorAll(
+      '[data-testid="sales-buyer-option"]'
+    ) as NodeListOf<HTMLElement>;
+    expect(options.length).toBe(2);
+    expect(options[0].textContent).toContain('Ada Lovelace');
+    expect(options[0].textContent).toContain('BUY-001');
+
+    // Act: select the first buyer
+    (options[0].querySelector('[data-testid="select-sales-buyer"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: the buyer is selected
+    expect(
+      (root.querySelector('[data-testid="selected-buyer"]') as HTMLElement).textContent
+    ).toContain('Ada Lovelace');
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_QuickRegistersBuyerWithSpanishValidation', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const form = root.querySelector('form') as HTMLFormElement;
+
+    // Act: submit the empty form
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     fixture.detectChanges();
     const emptySubmitText = root.textContent as string;
+
+    // Assert: all required messages render and focus moves to the first error
+    expect(emptySubmitText).toContain('Ingresa el nombre del comprador.');
+    expect(emptySubmitText).toContain('Ingresa el apellido del comprador.');
+    expect(emptySubmitText).toContain('Ingresa el número de documento.');
     expect(document.activeElement?.id).toBe('sales-buyer-first-name');
     expect(
       (root.querySelector('#sales-buyer-first-name') as HTMLInputElement).getAttribute(
@@ -80,7 +103,7 @@ describe('SalesWorkspace', () => {
       )
     ).toBe('sales-buyer-first-name-error');
 
-    // Act: submit overly long name
+    // Act: submit an overly long name
     setInputValue(root, '#sales-buyer-first-name', 'a'.repeat(101));
     setInputValue(root, '#sales-buyer-last-name', 'Hopper');
     setInputValue(root, '#sales-buyer-document', 'BUY-REAL-001');
@@ -89,17 +112,21 @@ describe('SalesWorkspace', () => {
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     fixture.detectChanges();
-    const longNameText = root.textContent as string;
 
-    // Act: submit malformed email
+    // Assert: the length message renders
+    expect(root.textContent).toContain('El nombre no debe superar 100 caracteres.');
+
+    // Act: submit a malformed email
     setInputValue(root, '#sales-buyer-first-name', 'Grace');
     setInputValue(root, '#sales-buyer-email', 'correo-invalido');
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     fixture.detectChanges();
-    const malformedEmailText = root.textContent as string;
 
-    // Act: submit valid quick registration
+    // Assert: the email message renders
+    expect(root.textContent).toContain('Ingresa un correo electrónico válido.');
+
+    // Act: submit a valid registration
     setInputValue(root, '#sales-buyer-first-name', '  Grace  ');
     setInputValue(root, '#sales-buyer-last-name', '  Hopper  ');
     setInputValue(root, '#sales-buyer-document', '  BUY-REAL-001  ');
@@ -129,15 +156,7 @@ describe('SalesWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // Assert
-    expect(option.textContent).toContain('Ada Lovelace');
-    expect(option.textContent).toContain('BUY-001');
-    expect(selectedAfterSearch).toContain('Ada Lovelace');
-    expect(emptySubmitText).toContain('Ingresa el nombre del comprador.');
-    expect(emptySubmitText).toContain('Ingresa el apellido del comprador.');
-    expect(emptySubmitText).toContain('Ingresa el número de documento.');
-    expect(longNameText).toContain('El nombre no debe superar 100 caracteres.');
-    expect(malformedEmailText).toContain('Ingresa un correo electrónico válido.');
+    // Assert: the payload is trimmed and the buyer is selected
     expect(payload).toEqual({
       firstName: 'Grace',
       lastName: 'Hopper',
@@ -145,10 +164,10 @@ describe('SalesWorkspace', () => {
       email: 'grace@example.com',
       phone: '555-0200',
     });
-    const selectedBuyer = root.querySelector('[data-testid="selected-buyer"]') as HTMLElement;
-    expect(selectedBuyer.textContent).toContain('Grace Hopper');
+    expect(
+      (root.querySelector('[data-testid="selected-buyer"]') as HTMLElement).textContent
+    ).toContain('Grace Hopper');
     expect(root.textContent).toContain('Comprador registrado.');
-    httpMock.expectNone({ method: 'POST', url: '/api/sales/buyers' });
     httpMock.verify();
   });
 
@@ -734,18 +753,16 @@ describe('SalesWorkspace', () => {
     fixture.detectChanges();
 
     // Act
-    const buttonLabels = Array.from(root.querySelectorAll('button')).map((button) =>
+    const option = root.querySelector('[data-testid="sales-buyer-option"]') as HTMLElement;
+    expect(option).not.toBeNull();
+    const optionButtons = Array.from(option.querySelectorAll('button')).map((button) =>
       button.textContent?.trim()
     );
-    const text = root.textContent as string;
 
-    // Assert
-    expect(root.querySelector('[data-testid="sales-buyer-option"]')).not.toBeNull();
-    expect(buttonLabels).toContain('Seleccionar');
-    expect(buttonLabels).not.toContain('Editar');
-    expect(buttonLabels).not.toContain('Eliminar');
-    expect(text).not.toContain('Editar comprador');
-    expect(text).not.toContain('Eliminar comprador');
+    // Assert: the buyer option exposes only the select action
+    expect(optionButtons).toEqual(['Seleccionar']);
+    expect(option.querySelectorAll('input, select, textarea').length).toBe(0);
+    expect(root.querySelectorAll('[data-testid*="edit"], [data-testid*="delete"]').length).toBe(0);
     httpMock.verify();
   });
 
