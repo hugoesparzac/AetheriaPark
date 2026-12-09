@@ -165,6 +165,11 @@ export class SalesWorkspace {
     return time.slice(0, 5);
   }
 
+  protected formatDisplayDate(value: string): string {
+    const [year, month, day] = value.split('-');
+    return `${day}/${month}/${year}`;
+  }
+
   protected availableRemaining(slot: SaleSlot): number {
     const context = this.slotsContext();
     if (context === null) {

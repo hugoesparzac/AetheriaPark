@@ -152,7 +152,9 @@
         @for (ticket of cart(); track $index) {
           <li data-testid="cart-ticket">
             <span>{{ ticket.rideName }}</span>
-            <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
+            <span>
+              {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
+            </span>
             <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
             <button
               type="button"
@@ -194,7 +196,9 @@
           <li data-testid="sale-ticket">
             <span>{{ ticket.ticketCode }}</span>
             <span>{{ ticket.rideName }}</span>
-            <span>{{ ticket.usageDate }} {{ formatTime(ticket.usageTime) }}</span>
+            <span>
+              {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
+            </span>
             <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
           </li>
         }

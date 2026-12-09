@@ -897,6 +897,7 @@ describe('SalesWorkspace', () => {
     // Assert
     expect(cartTickets.length).toBe(2);
     expect(cartText).toContain('Total: $40.00');
+    expect(cartText).toContain('08/12/2026');
     const refreshedSlots = root.querySelectorAll(
       '[data-testid="sales-slot"]'
     ) as NodeListOf<HTMLElement>;
@@ -919,6 +920,7 @@ describe('SalesWorkspace', () => {
     expect(summary.textContent).toContain('AP-20261207-BBBBBBBB');
     expect(summary.textContent).toContain('Carrusel');
     expect(summary.textContent).toContain('10:00');
+    expect(summary.textContent).toContain('08/12/2026');
     httpMock.verify();
   });
 });
