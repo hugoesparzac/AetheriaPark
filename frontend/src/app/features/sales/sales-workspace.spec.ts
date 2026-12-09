@@ -923,6 +923,30 @@ describe('SalesWorkspace', () => {
     expect(summary.textContent).toContain('Carrusel');
     expect(summary.textContent).toContain('10:00');
     expect(summary.textContent).toContain('08/12/2026');
+
+    // Act: select a different buyer after the completed sale
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-buyer-search', 'grace');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales/buyers?search=grace').flush([
+      {
+        id: 'buyer-grace',
+        firstName: 'Grace',
+        lastName: 'Hopper',
+        documentNumber: 'BUY-002',
+        email: null,
+        phone: null,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="select-sales-buyer"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: the previous sale summary is cleared
+    expect(root.querySelector('[data-testid="sale-summary"]')).toBeNull();
+    expect(root.querySelector('[data-testid="sale-success"]')).toBeNull();
     httpMock.verify();
   });
 });

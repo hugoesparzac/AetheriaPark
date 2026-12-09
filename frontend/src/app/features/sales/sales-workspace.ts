@@ -276,6 +276,7 @@ export class SalesWorkspace {
 
   protected selectBuyer(buyer: Buyer): void {
     this.selectedBuyer.set(buyer);
+    this.completedSale.set(null);
     this.buyerSuccessMessage.set(null);
     this.saleSuccessMessage.set(null);
     this.errorMessage.set(null);
@@ -309,6 +310,8 @@ export class SalesWorkspace {
       next: (buyer) => {
         this.saving.set(false);
         this.selectedBuyer.set(buyer);
+        this.completedSale.set(null);
+        this.saleSuccessMessage.set(null);
         this.buyerSuccessMessage.set('Comprador registrado.');
         this.buyerForm.reset({
           firstName: '',
