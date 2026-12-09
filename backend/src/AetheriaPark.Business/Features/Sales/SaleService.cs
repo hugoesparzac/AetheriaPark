@@ -111,7 +111,7 @@ public sealed class SaleService(
             .Select(ticket => ticket.RideId)
             .Distinct()
             .ToList();
-        Buyer buyer = await saleRepository.FindBuyerAsync(
+        _ = await saleRepository.FindBuyerAsync(
             request.BuyerId,
             cancellationToken)
             ?? throw new BuyerNotFoundException("El comprador no existe.");
@@ -133,6 +133,10 @@ public sealed class SaleService(
             rideIds,
             cancellationToken);
 
+        Buyer buyer = await saleRepository.FindBuyerAsync(
+            request.BuyerId,
+            cancellationToken)
+            ?? throw new BuyerNotFoundException("El comprador no existe.");
         Dictionary<Guid, Ride> rides = [];
         Dictionary<Guid, List<RideSchedule>> schedulesByRide = [];
         foreach (Guid rideId in rideIds)

@@ -467,6 +467,31 @@ public sealed class CreateSaleTests
     }
 
     [Fact]
+    public async Task CreateSale_RechecksBuyerUnderLock()
+    {
+        // Arrange
+        (SaleService saleService, FakeSaleRepository saleRepository, Buyer buyer, Ride ride,
+            Guid employeeId) = CreateSaleFixture(
+                new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+        saleRepository.BuyerLookupLimit = 1;
+
+        // Act
+        Func<Task> act = () => saleService.CreateSaleAsync(
+            employeeId,
+            CreateRequest(
+                buyer.Id,
+                ride.Id,
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0)),
+            CancellationToken.None);
+
+        // Assert
+        _ = await Assert.ThrowsAsync<BuyerNotFoundException>(act);
+        Assert.Equal(1, saleRepository.LockCalls);
+        Assert.Empty(saleRepository.AddedSales);
+    }
+
+    [Fact]
     public async Task CreateSale_ValidatesBuyerAndRideAccessBeforeLocking()
     {
         // Arrange
@@ -629,6 +654,10 @@ public sealed class CreateSaleTests
 
         public int CollisionsToThrow { get; set; }
 
+        public int BuyerLookupLimit { get; set; } = int.MaxValue;
+
+        private int _buyerLookups;
+
         public int SaveCalls { get; private set; }
 
         public List<List<string>> SavedCodesByAttempt { get; } = [];
@@ -643,8 +672,11 @@ public sealed class CreateSaleTests
 
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(Buyer);
+            CancellationToken cancellationToken)
+        {
+            _buyerLookups++;
+            return Task.FromResult(_buyerLookups > BuyerLookupLimit ? null : Buyer);
+        }
 
         public Task<List<Ride>> GetActiveAssignedRidesAsync(
             Guid employeeId,
