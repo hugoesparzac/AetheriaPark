@@ -4,4 +4,5 @@ public sealed record SaleSlotResponse(
     TimeOnly StartTime,
     TimeOnly EndTime,
     int Capacity,
-    int Remaining);
+    int Remaining,
+    bool IsPast);

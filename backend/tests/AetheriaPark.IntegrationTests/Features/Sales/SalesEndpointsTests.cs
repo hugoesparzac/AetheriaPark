@@ -426,7 +426,98 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
                 Assert.Equal(new TimeOnly(11, 30), slot.StartTime);
                 Assert.Equal(3, slot.Capacity);
                 Assert.Equal(3, slot.Remaining);
+                Assert.False(slot.IsPast);
             });
+    }
+
+    [Fact]
+    public async Task GetSalesSlots_RejectsOutOfWindowDatesAndInactiveRides()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        Ride inactiveRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tren Fantasma",
+            TicketPrice = 15m,
+            IsActive = false,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = activeRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(12, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 3,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            db.Rides.AddRange(activeRide, inactiveRide);
+            db.RideSchedules.Add(schedule);
+            db.EmployeeRides.AddRange(
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = employeeId,
+                    RideId = activeRide.Id,
+                },
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = employeeId,
+                    RideId = inactiveRide.Id,
+                });
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        var parkToday = DateOnly.FromDateTime(parkNow.DateTime);
+        DateOnly outOfWindowDate = parkToday.AddDays(8);
+        DateOnly validDate = parkToday.AddDays(1);
+
+        // Act
+        HttpResponseMessage outOfWindowResponse = await client.GetAsync(
+            new Uri(
+                $"/api/sales/rides/{activeRide.Id}/slots"
+                + $"?date={outOfWindowDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
+                UriKind.Relative));
+        HttpResponseMessage inactiveRideResponse = await client.GetAsync(
+            new Uri(
+                $"/api/sales/rides/{inactiveRide.Id}/slots"
+                + $"?date={validDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, outOfWindowResponse.StatusCode);
+        ProblemDetails? outOfWindowProblem =
+            await outOfWindowResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(outOfWindowProblem);
+        Assert.Equal("Fecha fuera de ventana", outOfWindowProblem.Title);
+
+        Assert.Equal(HttpStatusCode.BadRequest, inactiveRideResponse.StatusCode);
+        ProblemDetails? inactiveRideProblem =
+            await inactiveRideResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(inactiveRideProblem);
+        Assert.Equal("Atracción no disponible", inactiveRideProblem.Title);
+        Assert.Equal(
+            "La atracción no está disponible para la venta.",
+            inactiveRideProblem.Detail);
     }
 
     [Fact]

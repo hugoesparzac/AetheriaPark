@@ -29,11 +29,26 @@ public sealed class SaleService(
         DateOnly usageDate,
         CancellationToken cancellationToken)
     {
-        _ = await saleRepository.FindAssignedRideAsync(
+        Ride ride = await saleRepository.FindAssignedRideAsync(
             rideId,
             employeeId,
             cancellationToken)
             ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        DateTimeOffset now = parkClock.Now;
+        var parkDate = DateOnly.FromDateTime(now.DateTime);
+        if (usageDate < parkDate || usageDate > parkDate.AddDays(7))
+        {
+            throw new SaleDateWindowException(
+                "La fecha de consulta debe estar entre la fecha actual del parque "
+                + "y 7 días posteriores.");
+        }
+
+        if (!ride.IsActive)
+        {
+            throw new SaleRideUnavailableException(
+                "La atracción no está disponible para la venta.");
+        }
+
         List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
             rideId,
             cancellationToken);
@@ -43,6 +58,7 @@ public sealed class SaleService(
                 usageDate,
                 cancellationToken);
 
+        var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
         List<SaleSlotResponse> slots = [];
         foreach (RideSchedule schedule in schedules.Where(schedule =>
             schedule.DayOfWeek is null || schedule.DayOfWeek == (short)usageDate.DayOfWeek))
@@ -53,11 +69,13 @@ public sealed class SaleService(
             {
                 _ = ticketCounts.TryGetValue(startTime, out int soldTickets);
                 int remaining = Math.Max(0, schedule.SlotCapacity - soldTickets);
+                bool isPast = usageDate == parkDate && startTime < currentParkTime;
                 slots.Add(new SaleSlotResponse(
                     startTime,
                     startTime.AddMinutes(schedule.SlotDurationMinutes),
                     schedule.SlotCapacity,
-                    remaining));
+                    remaining,
+                    isPast));
             }
         }
 
