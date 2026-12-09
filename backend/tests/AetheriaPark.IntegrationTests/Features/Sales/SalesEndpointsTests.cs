@@ -794,6 +794,58 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(8)]
+    public async Task PostSale_DateOutsideWindow_ReturnsSpanishProblemAndCreatesNothing(
+        int dayOffset)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        DateOnly usageDate = DateOnly.FromDateTime(parkNow.DateTime).AddDays(dayOffset);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = Guid.CreateVersion7(),
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = Guid.CreateVersion7(),
+                        UsageDate = usageDate.ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "12:00:00",
+                    },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Fecha fuera de ventana", problem.Title);
+        Assert.Equal(
+            "La fecha de uso debe estar entre la fecha actual del parque "
+                + "y 7 días posteriores.",
+            problem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(0, await readDb.Sales.CountAsync());
+        Assert.Equal(0, await readDb.Tickets.CountAsync());
+    }
+
+    [Theory]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
     [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
     [InlineData("GET_RIDES", null, HttpStatusCode.Unauthorized)]
