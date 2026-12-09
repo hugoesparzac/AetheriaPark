@@ -160,6 +160,12 @@
     <p class="form-error" role="alert">{{ saleError() }}</p>
   }
 
+  @if (saleSuccessMessage()) {
+    <p class="form-success" data-testid="sale-success" role="status">
+      {{ saleSuccessMessage() }}
+    </p>
+  }
+
   @if (completedSale(); as sale) {
     <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
       <h3 id="sale-summary-title">Venta completada</h3>
@@ -193,8 +199,8 @@
       <p class="form-error" role="alert">{{ errorMessage() }}</p>
     }
 
-    @if (successMessage()) {
-      <p class="form-success" role="status">{{ successMessage() }}</p>
+    @if (buyerSuccessMessage()) {
+      <p class="form-success" role="status">{{ buyerSuccessMessage() }}</p>
     }
 
     <div class="field">

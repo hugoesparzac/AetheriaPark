@@ -46,7 +46,8 @@ export class SalesWorkspace {
   protected readonly searchTerm = signal('');
   protected readonly searchError = signal<string | null>(null);
   protected readonly errorMessage = signal<string | null>(null);
-  protected readonly successMessage = signal<string | null>(null);
+  protected readonly buyerSuccessMessage = signal<string | null>(null);
+  protected readonly saleSuccessMessage = signal<string | null>(null);
   protected readonly searchControl = this.formBuilder.control('');
   protected readonly slotForm = this.formBuilder.group({
     rideId: ['', trimmedRequired],
@@ -211,13 +212,13 @@ export class SalesWorkspace {
     };
     this.saleSaving.set(true);
     this.saleError.set(null);
-    this.successMessage.set(null);
+    this.saleSuccessMessage.set(null);
     this.saleService.create(input).subscribe({
       next: (sale) => {
         this.saleSaving.set(false);
         this.completedSale.set(sale);
         this.cart.set([]);
-        this.successMessage.set('Venta registrada.');
+        this.saleSuccessMessage.set('Venta registrada.');
         this.loadSlots();
       },
       error: (error: unknown) => {
@@ -229,7 +230,8 @@ export class SalesWorkspace {
 
   protected selectBuyer(buyer: Buyer): void {
     this.selectedBuyer.set(buyer);
-    this.successMessage.set(null);
+    this.buyerSuccessMessage.set(null);
+    this.saleSuccessMessage.set(null);
     this.errorMessage.set(null);
   }
 
@@ -240,7 +242,7 @@ export class SalesWorkspace {
 
     if (this.buyerForm.invalid) {
       this.errorMessage.set(null);
-      this.successMessage.set(null);
+      this.buyerSuccessMessage.set(null);
       this.buyerForm.markAllAsTouched();
       return;
     }
@@ -255,12 +257,12 @@ export class SalesWorkspace {
     };
     this.saving.set(true);
     this.errorMessage.set(null);
-    this.successMessage.set(null);
+    this.buyerSuccessMessage.set(null);
     this.saleService.quickRegisterBuyer(input).subscribe({
       next: (buyer) => {
         this.saving.set(false);
         this.selectedBuyer.set(buyer);
-        this.successMessage.set('Comprador registrado.');
+        this.buyerSuccessMessage.set('Comprador registrado.');
         this.buyerForm.reset({
           firstName: '',
           lastName: '',

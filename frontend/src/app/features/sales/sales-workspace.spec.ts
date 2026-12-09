@@ -653,6 +653,9 @@ describe('SalesWorkspace', () => {
         { rideId: 'ride-1', usageDate: saleDate, usageTime: '10:30:00' },
       ],
     });
+    const saleSuccess = root.querySelector('[data-testid="sale-success"]') as HTMLElement;
+    expect(saleSuccess.textContent).toContain('Venta registrada.');
+    expect(saleSuccess.closest('form')).toBeNull();
     const summary = root.querySelector('[data-testid="sale-summary"]') as HTMLElement;
     expect(summary.textContent).toContain('Ada Lovelace');
     expect(summary.textContent).toContain('40.00');
