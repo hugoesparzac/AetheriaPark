@@ -230,7 +230,7 @@ public sealed class GetSlotsTests
             IsActive = true,
         };
         FakeSaleRepository repository = new() { AssignedRide = ride };
-        return (new SaleService(repository, parkClock), repository, ride,
+        return (new SaleService(repository, parkClock, new TicketCodeGenerator()), repository, ride,
             Guid.CreateVersion7());
     }
 

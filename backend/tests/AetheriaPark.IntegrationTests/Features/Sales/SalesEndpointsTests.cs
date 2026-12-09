@@ -14,6 +14,8 @@ using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -963,6 +965,119 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.Equal(0, await readDb.Tickets.CountAsync());
     }
 
+    [Fact]
+    public async Task PostSale_TicketCodeCollision_RegeneratesAndPersistsSale()
+    {
+        // Arrange
+        const string CollidingCode = "AP-20261207-COLLIDE1";
+        const string RetryCode = "AP-20261207-UNIQUE01";
+        await using AetheriaParkWebApplicationFactory factory = new(
+            fixture,
+            services => _ = services.Replace(
+                ServiceDescriptor.Singleton<ITicketCodeGenerator>(
+                    new SequenceTicketCodeGenerator([CollidingCode, RetryCode]))));
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-{Guid.NewGuid():N}"[..16],
+            Email = "ada.collision@example.com",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(10, 0),
+            EndTime = new TimeOnly(14, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 5,
+        };
+        Sale seededSale = new()
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 10m,
+        };
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        var parkToday = DateOnly.FromDateTime(parkNow.DateTime);
+        DateOnly usageDate = parkToday.AddDays(1);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = db.Sales.Add(seededSale);
+            _ = db.Tickets.Add(
+                CreateSoldTicket(
+                    seededSale.Id,
+                    ride.Id,
+                    CollidingCode,
+                    parkToday.AddDays(5),
+                    new TimeOnly(10, 0)));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                new
+                {
+                    RideId = ride.Id,
+                    UsageDate = usageDate.ToString(
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture),
+                    UsageTime = "12:00:00",
+                },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        SaleResponse? sale = await response.Content.ReadFromJsonAsync<SaleResponse>();
+        Assert.NotNull(sale);
+        Assert.NotEqual(seededSale.Id, sale.Id);
+        SaleTicketResponse ticket = Assert.Single(sale.Tickets);
+        Assert.Equal(RetryCode, ticket.TicketCode);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(2, await readDb.Sales.CountAsync());
+        Assert.Equal(2, await readDb.Tickets.CountAsync());
+        Ticket storedTicket = await readDb.Tickets
+            .AsNoTracking()
+            .SingleAsync(stored => stored.TicketCode == RetryCode);
+        Assert.Equal(sale.Id, storedTicket.SaleId);
+    }
+
     [Theory]
     [InlineData("POST", null, HttpStatusCode.Unauthorized)]
     [InlineData("POST", "Admin", HttpStatusCode.Forbidden)]
@@ -973,9 +1088,9 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     [InlineData("GET_SLOTS", null, HttpStatusCode.Unauthorized)]
     [InlineData("GET_SLOTS", "Admin", HttpStatusCode.Forbidden)]
     public async Task SalesEndpoints_DenyAdminAndUnauthenticated(
-        string action,
-        string? role,
-        HttpStatusCode expectedStatus)
+            string action,
+            string? role,
+            HttpStatusCode expectedStatus)
     {
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
@@ -1203,4 +1318,17 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
     }
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
+
+    private sealed class SequenceTicketCodeGenerator(IReadOnlyList<string> codes)
+        : ITicketCodeGenerator
+    {
+        private int _index;
+
+        public string Generate(DateOnly parkDate)
+        {
+            string code = codes[Math.Min(_index, codes.Count - 1)];
+            _index++;
+            return code;
+        }
+    }
 }

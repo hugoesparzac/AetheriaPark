@@ -41,7 +41,10 @@ public sealed class CreateSaleTests
             Buyer = buyer,
             AssignedRide = ride,
         };
-        SaleService saleService = new(saleRepository, parkClock);
+        SaleService saleService = new(
+            saleRepository,
+            parkClock,
+            new TicketCodeGenerator());
         var employeeId = Guid.CreateVersion7();
         SaleRequest request = new(
             buyer.Id,
@@ -554,7 +557,7 @@ public sealed class CreateSaleTests
             Buyer = buyer,
             AssignedRide = ride,
         };
-        return (new SaleService(repository, parkClock), repository, buyer, ride,
+        return (new SaleService(repository, parkClock, new TicketCodeGenerator()), repository, buyer, ride,
             Guid.CreateVersion7());
     }
 

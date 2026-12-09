@@ -4,6 +4,8 @@ namespace AetheriaPark.UnitTests.Features.Sales;
 
 public sealed class TicketCodeGeneratorTests
 {
+    private readonly TicketCodeGenerator _generator = new();
+
     [Fact]
     public void TicketCodeGenerator_GeneratesUniqueParkDateCodes()
     {
@@ -14,7 +16,7 @@ public sealed class TicketCodeGeneratorTests
         // Act
         for (int index = 0; index < 1000; index++)
         {
-            codes.Add(TicketCodeGenerator.Generate(parkDate));
+            codes.Add(_generator.Generate(parkDate));
         }
 
         // Assert

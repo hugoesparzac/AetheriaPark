@@ -9,7 +9,8 @@ namespace AetheriaPark.Business.Features.Sales;
 
 public sealed class SaleService(
     ISaleRepository saleRepository,
-    ParkClock parkClock)
+    ParkClock parkClock,
+    ITicketCodeGenerator ticketCodeGenerator)
 {
     private const int MaxTicketCodeAttempts = 3;
     public SaleContextResponse GetContext()
@@ -181,7 +182,7 @@ public sealed class SaleService(
                 Id = Guid.CreateVersion7(),
                 SaleId = saleId,
                 RideId = ride.Id,
-                TicketCode = TicketCodeGenerator.Generate(parkDate),
+                TicketCode = ticketCodeGenerator.Generate(parkDate),
                 UsageDate = ticketRequest.UsageDate,
                 UsageTime = ticketRequest.UsageTime,
                 UnitPrice = ride.TicketPrice,
@@ -213,7 +214,7 @@ public sealed class SaleService(
             {
                 foreach (Ticket ticket in tickets)
                 {
-                    ticket.TicketCode = TicketCodeGenerator.Generate(parkDate);
+                    ticket.TicketCode = ticketCodeGenerator.Generate(parkDate);
                 }
             }
         }
