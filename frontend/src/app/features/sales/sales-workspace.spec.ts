@@ -72,6 +72,12 @@ describe('SalesWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const emptySubmitText = root.textContent as string;
+    expect(document.activeElement?.id).toBe('sales-buyer-first-name');
+    expect(
+      (root.querySelector('#sales-buyer-first-name') as HTMLInputElement).getAttribute(
+        'aria-describedby'
+      )
+    ).toBe('sales-buyer-first-name-error');
 
     // Act: submit overly long name
     setInputValue(root, '#sales-buyer-first-name', 'a'.repeat(101));
@@ -661,6 +667,7 @@ describe('SalesWorkspace', () => {
     const saleSuccess = root.querySelector('[data-testid="sale-success"]') as HTMLElement;
     expect(saleSuccess.textContent).toContain('Venta registrada.');
     expect(saleSuccess.closest('form')).toBeNull();
+    expect(document.activeElement?.id).toBe('sale-summary-title');
     const summary = root.querySelector('[data-testid="sale-summary"]') as HTMLElement;
     expect(summary.textContent).toContain('Ada Lovelace');
     expect(summary.textContent).toContain('40.00');

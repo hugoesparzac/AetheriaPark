@@ -1,5 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
@@ -20,6 +30,9 @@ export class SalesWorkspace {
   private readonly saleService = inject(SaleService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly elementRef = inject(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly saleSummaryTitle = viewChild<ElementRef<HTMLElement>>('saleSummaryTitle');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
   private slotsSequence = 0;
@@ -221,6 +234,9 @@ export class SalesWorkspace {
         this.cart.set([]);
         this.saleSuccessMessage.set('Venta registrada.');
         this.loadSlots();
+        afterNextRender(() => this.saleSummaryTitle()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
       },
       error: (error: unknown) => {
         this.saleSaving.set(false);
@@ -245,6 +261,7 @@ export class SalesWorkspace {
       this.errorMessage.set(null);
       this.buyerSuccessMessage.set(null);
       this.buyerForm.markAllAsTouched();
+      this.focusFirstBuyerError();
       return;
     }
 
@@ -324,6 +341,24 @@ export class SalesWorkspace {
         this.searchError.set('No se pudieron buscar compradores. Intenta nuevamente.');
       },
     });
+  }
+
+  private focusFirstBuyerError(): void {
+    const controls = this.buyerForm.controls;
+    const fieldIds: { control: keyof typeof controls; id: string }[] = [
+      { control: 'firstName', id: 'sales-buyer-first-name' },
+      { control: 'lastName', id: 'sales-buyer-last-name' },
+      { control: 'documentNumber', id: 'sales-buyer-document' },
+      { control: 'email', id: 'sales-buyer-email' },
+      { control: 'phone', id: 'sales-buyer-phone' },
+    ];
+    const invalidField = fieldIds.find((field) => controls[field.control].invalid);
+    if (invalidField !== undefined) {
+      const element = (this.elementRef.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `#${invalidField.id}`
+      );
+      element?.focus();
+    }
   }
 
   private clearSlots(): void {
