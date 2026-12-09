@@ -664,6 +664,136 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_RetriesParkContextAfterFailure', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock
+      .expectOne('/api/sales/context')
+      .flush('error', { status: 500, statusText: 'Server Error' });
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the failure is announced and can be retried
+    expect(root.textContent).toContain('No se pudo cargar la fecha del parque.');
+    const retryButton = root.querySelector('#retry-context') as HTMLButtonElement;
+    expect(retryButton).not.toBeNull();
+    expect((root.querySelector('#sales-date') as HTMLInputElement).value).toBe('');
+    expect((root.querySelector('#load-slots') as HTMLButtonElement).disabled).toBe(true);
+
+    // Act: retry the context request
+    retryButton.click();
+    httpMock.expectOne('/api/sales/context').flush({
+      parkDate: '2026-12-07',
+      windowEndDate: '2026-12-14',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the date defaults and slot queries are enabled
+    expect((root.querySelector('#sales-date') as HTMLInputElement).value).toBe('2026-12-07');
+    expect((root.querySelector('#load-slots') as HTMLButtonElement).disabled).toBe(false);
+    expect(root.querySelector('#retry-context')).toBeNull();
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_RefreshesContextWhenSlotQueryFallsOutsideWindow', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    setInputValue(root, '#sales-date', '2026-12-14');
+
+    // Act: the cached window has expired on the server
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-14').flush(
+      {
+        title: 'Fecha fuera de ventana',
+        detail: 'La fecha de consulta debe estar entre la fecha actual del parque.',
+        status: 400,
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the window message renders and the context is refreshed
+    expect(root.textContent).toContain('La fecha del parque cambió.');
+    httpMock.expectOne('/api/sales/context').flush({
+      parkDate: '2026-12-08',
+      windowEndDate: '2026-12-15',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((root.querySelector('#sales-date') as HTMLInputElement).min).toBe('2026-12-08');
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_ShowsBackendDetailForUnavailableSlots', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    setInputValue(root, '#sales-date', '2026-12-08');
+
+    // Act: the ride becomes unavailable
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-08').flush(
+      {
+        title: 'Atracción no disponible',
+        detail: 'La atracción no está disponible para la venta.',
+        status: 400,
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the backend detail is shown and the context is not refreshed
+    expect(root.textContent).toContain('La atracción no está disponible para la venta.');
+    httpMock.expectNone('/api/sales/context');
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({

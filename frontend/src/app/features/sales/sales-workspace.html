@@ -63,6 +63,7 @@
 
     @if (contextError()) {
       <p class="form-error" role="alert">{{ contextError() }}</p>
+      <button type="button" id="retry-context" (click)="loadContext()">Reintentar</button>
     }
 
     @if (ridesLoading()) {

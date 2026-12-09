@@ -141,13 +141,20 @@ export class SalesWorkspace {
         this.slots.set(slots);
         this.slotsContext.set({ rideId, date });
       },
-      error: () => {
+      error: (error: unknown) => {
         if (sequence !== this.slotsSequence) {
           return;
         }
 
         this.slotsLoading.set(false);
-        this.slotsError.set('No se pudieron cargar las franjas. Intenta nuevamente.');
+        this.slotsError.set(slotsErrorMessage(error));
+        if (
+          error instanceof HttpErrorResponse &&
+          error.status === 400 &&
+          (error.error as { title?: string } | null)?.title === 'Fecha fuera de ventana'
+        ) {
+          this.loadContext();
+        }
       },
     });
   }
@@ -342,7 +349,8 @@ export class SalesWorkspace {
     });
   }
 
-  private loadContext(): void {
+  protected loadContext(): void {
+    this.contextError.set(null);
     this.saleService.context().subscribe({
       next: (context: SaleContext) => {
         this.parkDate.set(context.parkDate);
@@ -452,6 +460,19 @@ interface CartTicket {
 interface SlotsContext {
   rideId: string;
   date: string;
+}
+
+function slotsErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const problem = error.error as { detail?: string; title?: string } | null;
+    if (error.status === 400 && problem?.title === 'Fecha fuera de ventana') {
+      return 'La fecha del parque cambió. ' + 'Selecciona una fecha dentro de la ventana vigente.';
+    }
+
+    return problem?.detail ?? 'No se pudieron cargar las franjas. Intenta nuevamente.';
+  }
+
+  return 'No se pudieron cargar las franjas. Intenta nuevamente.';
 }
 
 function saleErrorMessage(error: unknown): string {
