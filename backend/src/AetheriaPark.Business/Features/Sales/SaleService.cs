@@ -1,0 +1,319 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
+
+namespace AetheriaPark.Business.Features.Sales;
+
+public sealed class SaleService(
+    ISaleRepository saleRepository,
+    ParkClock parkClock,
+    ITicketCodeGenerator ticketCodeGenerator)
+{
+    private const int MaxTicketCodeAttempts = 3;
+    public SaleContextResponse GetContext()
+    {
+        var parkDate = DateOnly.FromDateTime(parkClock.Now.DateTime);
+        return new SaleContextResponse(parkDate, parkDate.AddDays(7));
+    }
+
+    public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken)
+    {
+        List<Ride> rides = await saleRepository.GetActiveAssignedRidesAsync(
+            employeeId,
+            cancellationToken);
+        return rides
+            .Select(ride => new SaleRideResponse(ride.Id, ride.Name, ride.TicketPrice))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<SaleSlotResponse>> GetSlotsAsync(
+        Guid employeeId,
+        Guid rideId,
+        DateOnly usageDate,
+        CancellationToken cancellationToken)
+    {
+        Ride ride = await saleRepository.FindAssignedRideAsync(
+            rideId,
+            employeeId,
+            cancellationToken)
+            ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        DateTimeOffset now = parkClock.Now;
+        var parkDate = DateOnly.FromDateTime(now.DateTime);
+        if (usageDate < parkDate || usageDate > parkDate.AddDays(7))
+        {
+            throw new SaleDateWindowException(
+                "La fecha de consulta debe estar entre la fecha actual del parque "
+                + "y 7 días posteriores.");
+        }
+
+        if (!ride.IsActive)
+        {
+            throw new SaleRideUnavailableException(
+                "La atracción no está disponible para la venta.");
+        }
+
+        List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
+            rideId,
+            cancellationToken);
+        Dictionary<TimeOnly, int> ticketCounts =
+            await saleRepository.GetSlotTicketCountsAsync(
+                rideId,
+                usageDate,
+                cancellationToken);
+
+        var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
+        List<SaleSlotResponse> slots = [];
+        foreach (RideSchedule schedule in schedules.Where(schedule =>
+            schedule.DayOfWeek is null || schedule.DayOfWeek == (short)usageDate.DayOfWeek))
+        {
+            for (TimeOnly startTime = schedule.StartTime;
+                startTime.AddMinutes(schedule.SlotDurationMinutes) <= schedule.EndTime;
+                startTime = startTime.AddMinutes(schedule.SlotDurationMinutes))
+            {
+                _ = ticketCounts.TryGetValue(startTime, out int soldTickets);
+                int remaining = Math.Max(0, schedule.SlotCapacity - soldTickets);
+                bool isPast = usageDate == parkDate && startTime < currentParkTime;
+                slots.Add(new SaleSlotResponse(
+                    startTime,
+                    startTime.AddMinutes(schedule.SlotDurationMinutes),
+                    schedule.SlotCapacity,
+                    remaining,
+                    isPast));
+            }
+        }
+
+        return slots.OrderBy(slot => slot.StartTime).ToList();
+    }
+
+    public async Task<SaleResponse> CreateSaleAsync(
+        Guid employeeId,
+        SaleRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Tickets is null
+            || request.Tickets.Count is 0 or > SaleRequestValidator.MaxTicketsPerSale)
+        {
+            throw new SaleTicketCountException(
+                "La venta debe incluir entre 1 y "
+                + $"{SaleRequestValidator.MaxTicketsPerSale} tickets.");
+        }
+
+        DateTimeOffset now = parkClock.Now;
+        var parkDate = DateOnly.FromDateTime(now.DateTime);
+        EnsureUsageDatesWithinWindow(parkDate, request.Tickets);
+        EnsureUsageSlotsNotInPast(parkDate, now, request.Tickets);
+        IReadOnlyCollection<Guid> rideIds = request.Tickets
+            .Select(ticket => ticket.RideId)
+            .Distinct()
+            .ToList();
+        _ = await saleRepository.FindBuyerAsync(
+            request.BuyerId,
+            cancellationToken)
+            ?? throw new BuyerNotFoundException("El comprador no existe.");
+        foreach (Guid rideId in rideIds)
+        {
+            Ride precheckedRide = await saleRepository.FindAssignedRideAsync(
+                rideId,
+                employeeId,
+                cancellationToken)
+                ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            if (!precheckedRide.IsActive)
+            {
+                throw new SaleRideUnavailableException(
+                    "La atracción no está disponible para la venta.");
+            }
+        }
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            rideIds,
+            cancellationToken);
+
+        Buyer buyer = await saleRepository.FindBuyerAsync(
+            request.BuyerId,
+            cancellationToken)
+            ?? throw new BuyerNotFoundException("El comprador no existe.");
+        Dictionary<Guid, Ride> rides = [];
+        Dictionary<Guid, List<RideSchedule>> schedulesByRide = [];
+        foreach (Guid rideId in rideIds)
+        {
+            Ride ride = await saleRepository.FindAssignedRideAsync(
+                rideId,
+                employeeId,
+                cancellationToken)
+                ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+            if (!ride.IsActive)
+            {
+                throw new SaleRideUnavailableException(
+                    "La atracción no está disponible para la venta.");
+            }
+
+            rides[rideId] = ride;
+            schedulesByRide[rideId] = await saleRepository.GetSchedulesAsync(
+                rideId,
+                cancellationToken);
+        }
+
+        Dictionary<SaleSlotKey, int> requestedCounts = [];
+        foreach (SaleTicketRequest ticket in request.Tickets)
+        {
+            SaleSlotKey slotKey = new(ticket.RideId, ticket.UsageDate, ticket.UsageTime);
+            requestedCounts[slotKey] = requestedCounts.GetValueOrDefault(slotKey) + 1;
+        }
+
+        Dictionary<SaleSlotKey, int> existingCounts =
+            await saleRepository.CountActiveTicketsAsync(
+                requestedCounts.Keys.ToList(),
+                cancellationToken);
+        foreach (KeyValuePair<SaleSlotKey, int> slotGroup in requestedCounts)
+        {
+            SaleSlotKey slotKey = slotGroup.Key;
+            int capacity = GetSlotCapacity(
+                schedulesByRide[slotKey.RideId],
+                slotKey.UsageDate,
+                slotKey.UsageTime);
+            _ = existingCounts.TryGetValue(slotKey, out int existingTickets);
+            if (existingTickets + slotGroup.Value > capacity)
+            {
+                throw new SaleSlotUnavailableException(
+                    "La franja seleccionada ya no tiene capacidad disponible.");
+            }
+        }
+
+        var saleId = Guid.CreateVersion7();
+        List<Ticket> tickets = [];
+        foreach (SaleTicketRequest ticketRequest in request.Tickets)
+        {
+            Ride ride = rides[ticketRequest.RideId];
+            tickets.Add(new Ticket
+            {
+                Id = Guid.CreateVersion7(),
+                SaleId = saleId,
+                RideId = ride.Id,
+                TicketCode = ticketCodeGenerator.Generate(parkDate),
+                UsageDate = ticketRequest.UsageDate,
+                UsageTime = ticketRequest.UsageTime,
+                UnitPrice = ride.TicketPrice,
+            });
+        }
+
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = now.ToUniversalTime(),
+            TotalAmount = tickets.Sum(ticket => ticket.UnitPrice),
+        };
+        foreach (Ticket ticket in tickets)
+        {
+            sale.Tickets.Add(ticket);
+        }
+
+        await saleRepository.AddAsync(sale, cancellationToken);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await saleRepository.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (TicketCodeCollisionException exception)
+            {
+                if (attempt >= MaxTicketCodeAttempts)
+                {
+                    throw new SaleTicketCodeConflictException(
+                        "No se pudo emitir los tickets por un conflicto de códigos. "
+                            + "Intenta nuevamente.",
+                        exception);
+                }
+
+                foreach (Ticket ticket in tickets)
+                {
+                    ticket.TicketCode = ticketCodeGenerator.Generate(parkDate);
+                }
+            }
+        }
+
+        await rideLock.CommitAsync(cancellationToken);
+
+        return new SaleResponse(
+            sale.Id,
+            ToBuyerResponse(buyer),
+            sale.SaleDate,
+            sale.TotalAmount,
+            tickets
+                .Select(ticket => new SaleTicketResponse(
+                    ticket.Id,
+                    ticket.TicketCode,
+                    ticket.RideId,
+                    rides[ticket.RideId].Name,
+                    ticket.UsageDate,
+                    ticket.UsageTime,
+                    ticket.UnitPrice))
+                .ToList());
+    }
+
+    private static int GetSlotCapacity(
+        IReadOnlyList<RideSchedule> schedules,
+        DateOnly usageDate,
+        TimeOnly usageTime)
+    {
+        RideSchedule schedule = schedules.FirstOrDefault(candidate =>
+            (candidate.DayOfWeek is null
+                || candidate.DayOfWeek == (short)usageDate.DayOfWeek)
+            && usageTime >= candidate.StartTime
+            && usageTime < candidate.EndTime
+            && (usageTime - candidate.StartTime).TotalMinutes
+                % candidate.SlotDurationMinutes == 0)
+            ?? throw new SaleSlotUnavailableException(
+                "La franja seleccionada no está disponible para esta atracción.");
+
+        return schedule.SlotCapacity;
+    }
+
+    private static void EnsureUsageSlotsNotInPast(
+        DateOnly parkDate,
+        DateTimeOffset now,
+        IReadOnlyList<SaleTicketRequest> tickets)
+    {
+        var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
+        foreach (SaleTicketRequest ticket in tickets)
+        {
+            if (ticket.UsageDate == parkDate && ticket.UsageTime < currentParkTime)
+            {
+                throw new SaleSlotUnavailableException(
+                    "La franja seleccionada ya pasó. Elige una franja futura.");
+            }
+        }
+    }
+
+    private static void EnsureUsageDatesWithinWindow(
+        DateOnly parkDate,
+        IReadOnlyList<SaleTicketRequest> tickets)
+    {
+        DateOnly latestDate = parkDate.AddDays(7);
+        foreach (SaleTicketRequest ticket in tickets)
+        {
+            if (ticket.UsageDate < parkDate || ticket.UsageDate > latestDate)
+            {
+                throw new SaleDateWindowException(
+                    "La fecha de uso debe estar entre la fecha actual del parque "
+                    + "y 7 días posteriores.");
+            }
+        }
+    }
+
+    private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
+        new(
+            buyer.Id,
+            buyer.FirstName,
+            buyer.LastName,
+            buyer.DocumentNumber,
+            buyer.Email,
+            buyer.Phone);
+}

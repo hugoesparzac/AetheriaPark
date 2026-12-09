@@ -1,0 +1,489 @@
+import { DecimalPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import {
+  trimmedEmail,
+  trimmedMaxLength,
+  trimmedRequired,
+} from '../../shared/forms/trimmed-validators';
+import { buyerApiErrorMessage } from '../buyers/buyer-api-error';
+import { Buyer, BuyerInput } from '../buyers/buyer.service';
+import {
+  SaleContext,
+  SaleInput,
+  SaleRide,
+  SaleService,
+  SaleSlot,
+  SaleSummary,
+} from './sale.service';
+
+@Component({
+  selector: 'app-sales-workspace',
+  imports: [DecimalPipe, ReactiveFormsModule],
+  templateUrl: './sales-workspace.html',
+  styleUrl: './sales-workspace.css',
+})
+export class SalesWorkspace {
+  private readonly saleService = inject(SaleService);
+  private readonly formBuilder = inject(NonNullableFormBuilder);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly elementRef = inject(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly saleSummaryTitle = viewChild<ElementRef<HTMLElement>>('saleSummaryTitle');
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  private searchSequence = 0;
+  private slotsSequence = 0;
+
+  protected readonly buyers = signal<Buyer[]>([]);
+  protected readonly selectedBuyer = signal<Buyer | null>(null);
+  protected readonly cart = signal<CartTicket[]>([]);
+  protected readonly completedSale = signal<SaleSummary | null>(null);
+  protected readonly saleSaving = signal(false);
+  protected readonly saleError = signal<string | null>(null);
+  protected readonly cartTotal = computed(() =>
+    this.cart().reduce((total, ticket) => total + ticket.unitPrice, 0)
+  );
+  protected readonly rides = signal<SaleRide[]>([]);
+  protected readonly slots = signal<SaleSlot[]>([]);
+  protected readonly slotsContext = signal<SlotsContext | null>(null);
+  protected readonly ridesLoading = signal(true);
+  protected readonly slotsLoading = signal(false);
+  protected readonly slotsQueried = signal(false);
+  protected readonly ridesError = signal<string | null>(null);
+  protected readonly slotsError = signal<string | null>(null);
+  protected readonly parkDate = signal<string | null>(null);
+  protected readonly windowEndDate = signal<string | null>(null);
+  protected readonly contextError = signal<string | null>(null);
+  protected readonly searching = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly searchTerm = signal('');
+  protected readonly searchError = signal<string | null>(null);
+  protected readonly errorMessage = signal<string | null>(null);
+  protected readonly buyerSuccessMessage = signal<string | null>(null);
+  protected readonly saleSuccessMessage = signal<string | null>(null);
+  protected readonly searchControl = this.formBuilder.control('');
+  protected readonly slotForm = this.formBuilder.group({
+    rideId: ['', trimmedRequired],
+    date: ['', trimmedRequired],
+  });
+  protected readonly buyerForm = this.formBuilder.group({
+    firstName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    lastName: ['', [trimmedRequired, trimmedMaxLength(100)]],
+    documentNumber: ['', [trimmedRequired, trimmedMaxLength(30)]],
+    email: ['', [trimmedEmail, trimmedMaxLength(255)]],
+    phone: ['', [trimmedMaxLength(30)]],
+  });
+
+  constructor() {
+    this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
+      const normalizedSearch = search.trim();
+      this.cancelPendingSearch();
+      if (normalizedSearch === this.searchTerm()) {
+        return;
+      }
+
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = undefined;
+        this.searchBuyers(normalizedSearch);
+      }, 300);
+    });
+    this.slotForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.clearSlots();
+    });
+    this.destroyRef.onDestroy(() => this.cancelPendingSearch());
+    this.loadContext();
+    this.loadRides();
+  }
+
+  protected loadSlots(): void {
+    const { rideId, date } = this.slotForm.getRawValue();
+    const sequence = ++this.slotsSequence;
+    this.slots.set([]);
+    this.slotsContext.set(null);
+    this.slotsQueried.set(false);
+    this.slotsError.set(null);
+    if (rideId.length === 0 || date.length === 0) {
+      this.slotsError.set('Selecciona una atracción y una fecha.');
+      return;
+    }
+
+    if (this.parkDate() === null || this.windowEndDate() === null) {
+      this.slotsError.set('Espera a que se cargue la fecha del parque.');
+      return;
+    }
+
+    if (!this.isWithinSaleWindow(date)) {
+      this.slotsError.set('La fecha debe estar dentro de los próximos 7 días.');
+      return;
+    }
+
+    this.slotsLoading.set(true);
+    this.saleService.slots(rideId, date).subscribe({
+      next: (slots) => {
+        if (sequence !== this.slotsSequence) {
+          return;
+        }
+
+        this.slotsLoading.set(false);
+        this.slotsQueried.set(true);
+        this.slots.set(slots);
+        this.slotsContext.set({ rideId, date });
+      },
+      error: (error: unknown) => {
+        if (sequence !== this.slotsSequence) {
+          return;
+        }
+
+        this.slotsLoading.set(false);
+        this.slotsError.set(slotsErrorMessage(error));
+        if (
+          error instanceof HttpErrorResponse &&
+          error.status === 400 &&
+          (error.error as { title?: string } | null)?.title === 'Fecha fuera de ventana'
+        ) {
+          this.loadContext();
+        }
+      },
+    });
+  }
+
+  protected isWithinSaleWindow(value: string): boolean {
+    const parkDate = this.parkDate();
+    const windowEndDate = this.windowEndDate();
+    if (parkDate === null || windowEndDate === null || value.length === 0) {
+      return false;
+    }
+
+    return value >= parkDate && value <= windowEndDate;
+  }
+
+  protected formatTime(time: string): string {
+    return time.slice(0, 5);
+  }
+
+  protected formatDisplayDate(value: string): string {
+    const [year, month, day] = value.split('-');
+    return `${day}/${month}/${year}`;
+  }
+
+  protected availableRemaining(slot: SaleSlot): number {
+    const context = this.slotsContext();
+    if (context === null) {
+      return slot.remaining;
+    }
+
+    const inCart = this.cart().filter(
+      (ticket) =>
+        ticket.rideId === context.rideId &&
+        ticket.usageDate === context.date &&
+        ticket.usageTime === slot.startTime
+    ).length;
+    return Math.max(0, slot.remaining - inCart);
+  }
+
+  protected addSlot(slot: SaleSlot): void {
+    const context = this.slotsContext();
+    if (
+      context === null ||
+      slot.isPast ||
+      slot.remaining === 0 ||
+      this.availableRemaining(slot) === 0 ||
+      this.saleSaving()
+    ) {
+      return;
+    }
+
+    if (this.cart().length >= MaxTicketsPerSale) {
+      this.saleError.set(`La venta no debe superar ${MaxTicketsPerSale} tickets.`);
+      return;
+    }
+
+    const ride = this.rides().find((candidate) => candidate.id === context.rideId);
+    if (ride === undefined) {
+      return;
+    }
+
+    this.cart.update((tickets) => [
+      ...tickets,
+      {
+        rideId: context.rideId,
+        rideName: ride.name,
+        usageDate: context.date,
+        usageTime: slot.startTime,
+        unitPrice: ride.ticketPrice,
+      },
+    ]);
+    this.completedSale.set(null);
+    this.saleSuccessMessage.set(null);
+    this.saleError.set(null);
+  }
+
+  protected removeTicket(index: number): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
+    this.cart.update((tickets) => tickets.filter((_, ticketIndex) => ticketIndex !== index));
+    this.completedSale.set(null);
+    this.saleError.set(null);
+  }
+
+  protected clearCart(): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
+    this.cart.set([]);
+    this.completedSale.set(null);
+    this.saleError.set(null);
+  }
+
+  protected submitSale(): void {
+    if (this.saleSaving()) {
+      return;
+    }
+
+    const buyer = this.selectedBuyer();
+    if (buyer === null) {
+      this.saleError.set('Selecciona o registra un comprador.');
+      return;
+    }
+
+    if (this.cart().length === 0) {
+      this.saleError.set('Agrega al menos un ticket.');
+      return;
+    }
+
+    const input: SaleInput = {
+      buyerId: buyer.id,
+      tickets: this.cart().map((ticket) => ({
+        rideId: ticket.rideId,
+        usageDate: ticket.usageDate,
+        usageTime: ticket.usageTime,
+      })),
+    };
+    this.saleSaving.set(true);
+    this.saleError.set(null);
+    this.saleSuccessMessage.set(null);
+    this.saleService.create(input).subscribe({
+      next: (sale) => {
+        this.saleSaving.set(false);
+        this.completedSale.set(sale);
+        this.cart.set([]);
+        this.saleSuccessMessage.set('Venta registrada.');
+        this.loadSlots();
+        afterNextRender(() => this.saleSummaryTitle()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
+      },
+      error: (error: unknown) => {
+        this.saleSaving.set(false);
+        this.saleError.set(saleErrorMessage(error));
+      },
+    });
+  }
+
+  protected selectBuyer(buyer: Buyer): void {
+    this.selectedBuyer.set(buyer);
+    this.completedSale.set(null);
+    this.buyerSuccessMessage.set(null);
+    this.saleSuccessMessage.set(null);
+    this.errorMessage.set(null);
+  }
+
+  protected quickRegisterBuyer(): void {
+    if (this.saving()) {
+      return;
+    }
+
+    if (this.buyerForm.invalid) {
+      this.errorMessage.set(null);
+      this.buyerSuccessMessage.set(null);
+      this.buyerForm.markAllAsTouched();
+      this.focusFirstBuyerError();
+      return;
+    }
+
+    const value = this.buyerForm.getRawValue();
+    const input: BuyerInput = {
+      firstName: value.firstName.trim(),
+      lastName: value.lastName.trim(),
+      documentNumber: value.documentNumber.trim(),
+      email: value.email.trim() || null,
+      phone: value.phone.trim() || null,
+    };
+    this.saving.set(true);
+    this.errorMessage.set(null);
+    this.buyerSuccessMessage.set(null);
+    this.saleService.quickRegisterBuyer(input).subscribe({
+      next: (buyer) => {
+        this.saving.set(false);
+        this.selectedBuyer.set(buyer);
+        this.completedSale.set(null);
+        this.saleSuccessMessage.set(null);
+        this.buyerSuccessMessage.set('Comprador registrado.');
+        this.buyerForm.reset({
+          firstName: '',
+          lastName: '',
+          documentNumber: '',
+          email: '',
+          phone: '',
+        });
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        this.errorMessage.set(buyerApiErrorMessage(error));
+      },
+    });
+  }
+
+  protected loadContext(): void {
+    this.contextError.set(null);
+    this.saleService.context().subscribe({
+      next: (context: SaleContext) => {
+        this.parkDate.set(context.parkDate);
+        this.windowEndDate.set(context.windowEndDate);
+        if (this.slotForm.controls.date.value.length === 0) {
+          this.slotForm.controls.date.setValue(context.parkDate);
+        }
+      },
+      error: () => {
+        this.contextError.set('No se pudo cargar la fecha del parque. Intenta nuevamente.');
+      },
+    });
+  }
+
+  private loadRides(): void {
+    this.ridesLoading.set(true);
+    this.ridesError.set(null);
+    this.saleService.rides().subscribe({
+      next: (rides) => {
+        this.rides.set(rides);
+        this.ridesLoading.set(false);
+      },
+      error: () => {
+        this.ridesLoading.set(false);
+        this.ridesError.set('No se pudieron cargar tus atracciones. Intenta nuevamente.');
+      },
+    });
+  }
+
+  private searchBuyers(search: string): void {
+    const sequence = ++this.searchSequence;
+    this.searchTerm.set(search);
+    this.searchError.set(null);
+    if (search.length === 0) {
+      this.buyers.set([]);
+      this.searching.set(false);
+      return;
+    }
+
+    this.searching.set(true);
+    this.saleService.searchBuyers(search).subscribe({
+      next: (buyers) => {
+        if (sequence !== this.searchSequence) {
+          return;
+        }
+
+        this.buyers.set(buyers);
+        this.searching.set(false);
+      },
+      error: () => {
+        if (sequence !== this.searchSequence) {
+          return;
+        }
+
+        this.buyers.set([]);
+        this.searching.set(false);
+        this.searchError.set('No se pudieron buscar compradores. Intenta nuevamente.');
+      },
+    });
+  }
+
+  private focusFirstBuyerError(): void {
+    const controls = this.buyerForm.controls;
+    const fieldIds: { control: keyof typeof controls; id: string }[] = [
+      { control: 'firstName', id: 'sales-buyer-first-name' },
+      { control: 'lastName', id: 'sales-buyer-last-name' },
+      { control: 'documentNumber', id: 'sales-buyer-document' },
+      { control: 'email', id: 'sales-buyer-email' },
+      { control: 'phone', id: 'sales-buyer-phone' },
+    ];
+    const invalidField = fieldIds.find((field) => controls[field.control].invalid);
+    if (invalidField !== undefined) {
+      const element = (this.elementRef.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `#${invalidField.id}`
+      );
+      element?.focus();
+    }
+  }
+
+  private clearSlots(): void {
+    this.slotsSequence++;
+    this.slots.set([]);
+    this.slotsContext.set(null);
+    this.slotsQueried.set(false);
+    this.slotsError.set(null);
+    this.slotsLoading.set(false);
+  }
+
+  private cancelPendingSearch(): void {
+    if (this.searchTimer !== undefined) {
+      clearTimeout(this.searchTimer);
+      this.searchTimer = undefined;
+    }
+  }
+}
+
+const MaxTicketsPerSale = 50;
+
+interface CartTicket {
+  rideId: string;
+  rideName: string;
+  usageDate: string;
+  usageTime: string;
+  unitPrice: number;
+}
+
+interface SlotsContext {
+  rideId: string;
+  date: string;
+}
+
+function slotsErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const problem = error.error as { detail?: string; title?: string } | null;
+    if (error.status === 400 && problem?.title === 'Fecha fuera de ventana') {
+      return 'La fecha del parque cambió. ' + 'Selecciona una fecha dentro de la ventana vigente.';
+    }
+
+    return problem?.detail ?? 'No se pudieron cargar las franjas. Intenta nuevamente.';
+  }
+
+  return 'No se pudieron cargar las franjas. Intenta nuevamente.';
+}
+
+function saleErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const problem = error.error as {
+      detail?: string;
+      errors?: Record<string, string[]>;
+    } | null;
+    const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+    return firstError ?? problem?.detail ?? 'No se pudo registrar la venta.';
+  }
+
+  return 'No se pudo registrar la venta. Intenta nuevamente.';
+}

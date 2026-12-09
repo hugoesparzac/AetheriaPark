@@ -2,6 +2,7 @@ using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence.Interceptors;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +33,7 @@ public static class DataServiceCollectionExtensions
         _ = services.AddScoped<IEmployeeRepository, EmployeeRepository>();
         _ = services.AddScoped<IRideRepository, RideRepository>();
         _ = services.AddScoped<IRideScheduleRepository, RideScheduleRepository>();
+        _ = services.AddScoped<ISaleRepository, SaleRepository>();
         _ = services.AddScoped<IUserRepository, UserRepository>();
 
         return services;

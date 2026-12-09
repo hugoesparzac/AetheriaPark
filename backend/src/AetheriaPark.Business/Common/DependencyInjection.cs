@@ -2,6 +2,7 @@ using AetheriaPark.Business.Features.Auth;
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
@@ -24,6 +25,12 @@ public static class BusinessServiceCollectionExtensions
         _ = services.Configure<BootstrapAdminOptions>(
             configuration.GetSection(BootstrapAdminOptions.SectionName));
         _ = services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        _ = services.AddOptions<ParkOptions>()
+            .Bind(configuration.GetSection(ParkOptions.SectionName))
+            .ValidateOnStart();
+        _ = services.AddSingleton<IValidateOptions<ParkOptions>, ParkOptionsValidator>();
+        _ = services.AddSingleton(TimeProvider.System);
+        _ = services.AddSingleton<ParkClock>();
         _ = services.AddScoped<AuthenticationService>();
         _ = services.AddScoped<BootstrapAdminSeeder>();
         _ = services.AddScoped<BuyerRequestValidator>();
@@ -34,6 +41,9 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<RideScheduleRequestValidator>();
         _ = services.AddScoped<RideScheduleService>();
         _ = services.AddScoped<RideService>();
+        _ = services.AddScoped<SaleRequestValidator>();
+        _ = services.AddScoped<SaleService>();
+        _ = services.AddSingleton<ITicketCodeGenerator, TicketCodeGenerator>();
         _ = services.AddScoped<SessionValidator>();
         _ = services.AddScoped<SignInRequestValidator>();
         _ = services.AddScoped<UserCreateRequestValidator>();

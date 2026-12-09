@@ -1,0 +1,371 @@
+<section class="sales-workspace">
+  <header class="workspace-header">
+    <div>
+      <p class="eyebrow">Taquilla</p>
+      <h2 id="sales-workspace-title">Ventas</h2>
+    </div>
+  </header>
+
+  <section class="buyer-panel" aria-labelledby="sales-buyer-title">
+    <h3 id="sales-buyer-title">Comprador</h3>
+
+    @if (selectedBuyer(); as buyer) {
+      <p class="selected-buyer" data-testid="selected-buyer" role="status">
+        Comprador seleccionado: {{ buyer.firstName }} {{ buyer.lastName }} —
+        {{ buyer.documentNumber }}
+      </p>
+    }
+
+    <div class="search-field">
+      <label for="sales-buyer-search">Buscar comprador</label>
+      <input
+        id="sales-buyer-search"
+        type="search"
+        [formControl]="searchControl"
+        maxlength="255"
+        placeholder="Nombre, documento, correo o teléfono"
+      />
+      @if (searching()) {
+        <p class="hint" role="status">Buscando compradores…</p>
+      }
+    </div>
+
+    @if (searchError()) {
+      <p class="form-error" role="alert">{{ searchError() }}</p>
+    }
+
+    @if (buyers().length > 0) {
+      <ul class="buyer-results">
+        @for (buyer of buyers(); track buyer.id) {
+          <li data-testid="sales-buyer-option">
+            <div>
+              <strong>{{ buyer.firstName }} {{ buyer.lastName }}</strong>
+              <span>{{ buyer.documentNumber }}</span>
+              <span>{{ buyer.email ?? '—' }}</span>
+              <span>{{ buyer.phone ?? '—' }}</span>
+            </div>
+            <button
+              type="button"
+              data-testid="select-sales-buyer"
+              [attr.aria-label]="'Seleccionar ' + buyer.firstName + ' ' + buyer.lastName"
+              (click)="selectBuyer(buyer)"
+            >
+              Seleccionar
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <section class="slot-panel" [formGroup]="slotForm" aria-labelledby="sales-slots-title">
+    <h3 id="sales-slots-title">Atracción y horario</h3>
+
+    @if (contextError()) {
+      <p class="form-error" role="alert">{{ contextError() }}</p>
+      <button type="button" id="retry-context" (click)="loadContext()">Reintentar</button>
+    }
+
+    @if (ridesLoading()) {
+      <p class="hint" role="status">Cargando atracciones…</p>
+    } @else if (ridesError()) {
+      <p class="form-error" role="alert">{{ ridesError() }}</p>
+    } @else if (rides().length === 0) {
+      <p class="hint">No tienes atracciones activas asignadas.</p>
+    } @else {
+      <div class="field">
+        <label for="sales-ride">Atracción</label>
+        <select id="sales-ride" formControlName="rideId">
+          <option value="">Selecciona una atracción</option>
+          @for (ride of rides(); track ride.id) {
+            <option [value]="ride.id">{{ ride.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="sales-date">Fecha</label>
+        <input
+          id="sales-date"
+          type="date"
+          formControlName="date"
+          [attr.min]="parkDate()"
+          [attr.max]="windowEndDate()"
+        />
+      </div>
+
+      <button
+        type="button"
+        id="load-slots"
+        [disabled]="slotsLoading() || parkDate() === null"
+        (click)="loadSlots()"
+      >
+        Consultar franjas
+      </button>
+    }
+
+    @if (slotsLoading()) {
+      <p class="hint" role="status">Cargando franjas…</p>
+    }
+
+    @if (slotsError()) {
+      <p class="form-error" role="alert">{{ slotsError() }}</p>
+    }
+
+    @if (slotsQueried() && slots().length === 0) {
+      <p class="hint">No hay franjas disponibles para esa fecha.</p>
+    }
+
+    @if (slots().length > 0) {
+      <ul class="slot-list">
+        @for (slot of slots(); track slot.startTime) {
+          <li data-testid="sales-slot">
+            <span>{{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}</span>
+            @if (slot.isPast) {
+              <span class="slot-past">Ya pasó</span>
+            } @else if (availableRemaining(slot) === 0) {
+              <span class="slot-full">
+                {{ slot.remaining === 0 ? 'Agotado' : 'Sin lugares disponibles' }}
+              </span>
+            } @else {
+              <span>{{ availableRemaining(slot) }} lugares disponibles</span>
+            }
+            <button
+              type="button"
+              [disabled]="slot.isPast || availableRemaining(slot) === 0 || saleSaving()"
+              [attr.aria-label]="
+                'Agregar franja ' + formatTime(slot.startTime) + ' a ' + formatTime(slot.endTime)
+              "
+              (click)="addSlot(slot)"
+            >
+              Agregar
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  @if (cart().length > 0) {
+    <section class="cart-panel" aria-labelledby="sales-cart-title">
+      <div class="cart-header">
+        <h3 id="sales-cart-title">Tickets seleccionados</h3>
+        <button
+          type="button"
+          class="secondary-button"
+          [disabled]="saleSaving()"
+          (click)="clearCart()"
+        >
+          Vaciar
+        </button>
+      </div>
+      <ul class="cart-list">
+        @for (ticket of cart(); track $index) {
+          <li data-testid="cart-ticket">
+            <span>{{ ticket.rideName }}</span>
+            <span>
+              {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
+            </span>
+            <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
+            <button
+              type="button"
+              [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
+              [disabled]="saleSaving()"
+              (click)="removeTicket($index)"
+            >
+              Quitar
+            </button>
+          </li>
+        }
+      </ul>
+      <p class="cart-total">Total: ${{ cartTotal() | number: '1.2-2' }}</p>
+      <button type="button" id="submit-sale" [disabled]="saleSaving()" (click)="submitSale()">
+        {{ saleSaving() ? 'Registrando…' : 'Confirmar venta' }}
+      </button>
+    </section>
+  }
+
+  @if (saleError()) {
+    <p class="form-error" role="alert">{{ saleError() }}</p>
+  }
+
+  @if (saleSuccessMessage()) {
+    <p class="form-success" data-testid="sale-success" role="status">
+      {{ saleSuccessMessage() }}
+    </p>
+  }
+
+  @if (completedSale(); as sale) {
+    <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
+      <h3 id="sale-summary-title" #saleSummaryTitle tabindex="-1">Venta completada</h3>
+      <p>
+        Comprador: {{ sale.buyer.firstName }} {{ sale.buyer.lastName }} —
+        {{ sale.buyer.documentNumber }}
+      </p>
+      <p class="sale-total">Total: ${{ sale.totalAmount | number: '1.2-2' }}</p>
+      <ul class="cart-list">
+        @for (ticket of sale.tickets; track ticket.id) {
+          <li data-testid="sale-ticket">
+            <span>{{ ticket.ticketCode }}</span>
+            <span>{{ ticket.rideName }}</span>
+            <span>
+              {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
+            </span>
+            <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <form
+    class="buyer-quick-form"
+    [formGroup]="buyerForm"
+    (ngSubmit)="quickRegisterBuyer()"
+    novalidate
+  >
+    <h3>Registrar comprador</h3>
+
+    @if (errorMessage()) {
+      <p class="form-error" role="alert">{{ errorMessage() }}</p>
+    }
+
+    @if (buyerSuccessMessage()) {
+      <p class="form-success" role="status">{{ buyerSuccessMessage() }}</p>
+    }
+
+    <div class="field">
+      <label for="sales-buyer-first-name">Nombre</label>
+      <input
+        id="sales-buyer-first-name"
+        type="text"
+        formControlName="firstName"
+        maxlength="101"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.firstName.touched && buyerForm.controls.firstName.invalid
+        "
+        [attr.aria-describedby]="
+          buyerForm.controls.firstName.touched && buyerForm.controls.firstName.invalid
+            ? 'sales-buyer-first-name-error'
+            : null
+        "
+      />
+      @if (buyerForm.controls.firstName.touched && buyerForm.controls.firstName.invalid) {
+        <p class="field-error" id="sales-buyer-first-name-error">
+          @if (buyerForm.controls.firstName.hasError('blank')) {
+            Ingresa el nombre del comprador.
+          } @else {
+            El nombre no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-last-name">Apellido</label>
+      <input
+        id="sales-buyer-last-name"
+        type="text"
+        formControlName="lastName"
+        maxlength="101"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.lastName.touched && buyerForm.controls.lastName.invalid
+        "
+        [attr.aria-describedby]="
+          buyerForm.controls.lastName.touched && buyerForm.controls.lastName.invalid
+            ? 'sales-buyer-last-name-error'
+            : null
+        "
+      />
+      @if (buyerForm.controls.lastName.touched && buyerForm.controls.lastName.invalid) {
+        <p class="field-error" id="sales-buyer-last-name-error">
+          @if (buyerForm.controls.lastName.hasError('blank')) {
+            Ingresa el apellido del comprador.
+          } @else {
+            El apellido no debe superar 100 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-document">Documento</label>
+      <input
+        id="sales-buyer-document"
+        type="text"
+        formControlName="documentNumber"
+        maxlength="31"
+        required
+        [attr.aria-invalid]="
+          buyerForm.controls.documentNumber.touched && buyerForm.controls.documentNumber.invalid
+        "
+        [attr.aria-describedby]="
+          buyerForm.controls.documentNumber.touched && buyerForm.controls.documentNumber.invalid
+            ? 'sales-buyer-document-error'
+            : null
+        "
+      />
+      @if (buyerForm.controls.documentNumber.touched && buyerForm.controls.documentNumber.invalid) {
+        <p class="field-error" id="sales-buyer-document-error">
+          @if (buyerForm.controls.documentNumber.hasError('blank')) {
+            Ingresa el número de documento.
+          } @else {
+            El documento no debe superar 30 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-email">Correo electrónico (opcional)</label>
+      <input
+        id="sales-buyer-email"
+        type="email"
+        formControlName="email"
+        maxlength="256"
+        [attr.aria-invalid]="buyerForm.controls.email.touched && buyerForm.controls.email.invalid"
+        [attr.aria-describedby]="
+          buyerForm.controls.email.touched && buyerForm.controls.email.invalid
+            ? 'sales-buyer-email-error'
+            : null
+        "
+      />
+      @if (buyerForm.controls.email.touched && buyerForm.controls.email.invalid) {
+        <p class="field-error" id="sales-buyer-email-error">
+          @if (buyerForm.controls.email.hasError('email')) {
+            Ingresa un correo electrónico válido.
+          } @else {
+            El correo no debe superar 255 caracteres.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="sales-buyer-phone">Teléfono (opcional)</label>
+      <input
+        id="sales-buyer-phone"
+        type="tel"
+        formControlName="phone"
+        maxlength="31"
+        [attr.aria-invalid]="buyerForm.controls.phone.touched && buyerForm.controls.phone.invalid"
+        [attr.aria-describedby]="
+          buyerForm.controls.phone.touched && buyerForm.controls.phone.invalid
+            ? 'sales-buyer-phone-error'
+            : null
+        "
+      />
+      @if (buyerForm.controls.phone.touched && buyerForm.controls.phone.invalid) {
+        <p class="field-error" id="sales-buyer-phone-error">
+          El teléfono no debe superar 30 caracteres.
+        </p>
+      }
+    </div>
+
+    <button type="submit" [disabled]="saving()">
+      {{ saving() ? 'Guardando…' : 'Registrar y seleccionar' }}
+    </button>
+  </form>
+</section>

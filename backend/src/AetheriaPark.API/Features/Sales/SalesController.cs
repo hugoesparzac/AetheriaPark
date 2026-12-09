@@ -1,0 +1,172 @@
+using AetheriaPark.API.Common;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Sales;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AetheriaPark.API.Features.Sales;
+
+[ApiController]
+[Route("api/sales")]
+[Authorize(Roles = "RideOperator")]
+public sealed class SalesController(
+    BuyerService buyerService,
+    BuyerRequestValidator buyerRequestValidator,
+    SaleRequestValidator saleRequestValidator,
+    SaleService saleService) : AetheriaParkControllerBase
+{
+    private const int BuyerSearchLimit = 20;
+    private const int MaxSearchLength = 255;
+
+    [HttpGet("buyers")]
+    [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<BuyerResponse>>> SearchBuyers(
+        [FromQuery] string? search,
+        CancellationToken cancellationToken)
+    {
+        string normalizedSearch = search?.Trim() ?? string.Empty;
+        if (normalizedSearch.Length == 0)
+        {
+            ModelState.AddModelError(nameof(search), "Ingresa un término de búsqueda.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        if (normalizedSearch.Length > MaxSearchLength)
+        {
+            ModelState.AddModelError(nameof(search), "El término de búsqueda es demasiado largo.");
+            return BadRequest(CreateValidationProblem());
+        }
+
+        PagedResult<BuyerResponse> buyers = await buyerService.GetPageAsync(
+            normalizedSearch,
+            1,
+            BuyerSearchLimit,
+            cancellationToken);
+        return Ok(buyers.Items);
+    }
+
+    [HttpPost("buyers")]
+    [ProducesResponseType<BuyerResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<BuyerResponse>> QuickRegisterBuyer(
+        [FromBody] BuyerRequest? request,
+        CancellationToken cancellationToken)
+    {
+        ActionResult? validationProblem = await ValidateRequestAsync(
+            buyerRequestValidator,
+            request,
+            cancellationToken);
+        if (validationProblem is not null)
+        {
+            return validationProblem;
+        }
+
+        BuyerResponse response = await buyerService.CreateAsync(request!, cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpGet("context")]
+    [ProducesResponseType<SaleContextResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public ActionResult<SaleContextResponse> GetContext()
+    {
+        if (ActorEmployeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        return Ok(saleService.GetContext());
+    }
+
+    [HttpGet("rides")]
+    [ProducesResponseType<SaleRideResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<SaleRideResponse>>> GetAvailableRides(
+        CancellationToken cancellationToken)
+    {
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        IReadOnlyList<SaleRideResponse> rides = await saleService.GetAvailableRidesAsync(
+            employeeId.Value,
+            cancellationToken);
+        return Ok(rides);
+    }
+
+    [HttpGet("rides/{rideId:guid}/slots")]
+    [ProducesResponseType<SaleSlotResponse[]>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<SaleSlotResponse>>> GetSlots(
+        Guid rideId,
+        [FromQuery] DateOnly date,
+        CancellationToken cancellationToken)
+    {
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        IReadOnlyList<SaleSlotResponse> slots = await saleService.GetSlotsAsync(
+            employeeId.Value,
+            rideId,
+            date,
+            cancellationToken);
+        return Ok(slots);
+    }
+
+    [HttpPost]
+    [ProducesResponseType<SaleResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SaleResponse>> CreateSale(
+        [FromBody] SaleRequest? request,
+        CancellationToken cancellationToken)
+    {
+        ActionResult? validationProblem = await ValidateRequestAsync(
+            saleRequestValidator,
+            request,
+            cancellationToken);
+        if (validationProblem is not null)
+        {
+            return validationProblem;
+        }
+
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        SaleResponse response = await saleService.CreateSaleAsync(
+            employeeId.Value,
+            request!,
+            cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
+        Unauthorized(new ProblemDetails
+        {
+            Title = "Sesión inválida",
+            Detail = "La sesión no identifica una cuenta de acceso.",
+            Status = StatusCodes.Status401Unauthorized,
+        });
+}

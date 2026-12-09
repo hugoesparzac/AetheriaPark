@@ -1,6 +1,7 @@
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,6 +19,10 @@ public sealed class AetheriaParkDbContext(DbContextOptions<AetheriaParkDbContext
     public DbSet<Ride> Rides => Set<Ride>();
 
     public DbSet<RideSchedule> RideSchedules => Set<RideSchedule>();
+
+    public DbSet<Sale> Sales => Set<Sale>();
+
+    public DbSet<Ticket> Tickets => Set<Ticket>();
 
     public DbSet<User> Users => Set<User>();
 

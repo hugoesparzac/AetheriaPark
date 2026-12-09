@@ -1,6 +1,7 @@
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Users;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +31,11 @@ public sealed class DomainExceptionHandler(
         [typeof(RideScheduleNotFoundException)] = (StatusCodes.Status404NotFound, "Franja no encontrada"),
         [typeof(RideScheduleOverlapException)] = (StatusCodes.Status409Conflict, "Horario superpuesto"),
         [typeof(RideScheduleConcurrencyConflictException)] = (StatusCodes.Status409Conflict, "Conflicto de actualización"),
+        [typeof(SaleDateWindowException)] = (StatusCodes.Status400BadRequest, "Fecha fuera de ventana"),
+        [typeof(SaleRideUnavailableException)] = (StatusCodes.Status400BadRequest, "Atracción no disponible"),
+        [typeof(SaleSlotUnavailableException)] = (StatusCodes.Status409Conflict, "Franja no disponible"),
+        [typeof(SaleTicketCountException)] = (StatusCodes.Status400BadRequest, "Cantidad de tickets inválida"),
+        [typeof(SaleTicketCodeConflictException)] = (StatusCodes.Status409Conflict, "Conflicto de emisión"),
         [typeof(UserNotFoundException)] = (StatusCodes.Status404NotFound, "Cuenta no encontrada"),
         [typeof(UserEmployeeNotFoundException)] = (StatusCodes.Status400BadRequest, "Empleado inválido"),
         [typeof(UserEmployeeAccountConflictException)] = (StatusCodes.Status409Conflict, "Cuenta duplicada"),

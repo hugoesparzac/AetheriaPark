@@ -358,6 +358,178 @@ namespace AetheriaPark.Data.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AetheriaPark.Data.Features.Sales.Sale", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateTimeOffset>("SaleDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sale_date")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("total_amount");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("ix_sales_employee_id");
+
+                    b.HasIndex("SaleDate")
+                        .HasDatabaseName("ix_sales_sale_date");
+
+                    b.HasIndex("BuyerId", "SaleDate")
+                        .HasDatabaseName("ix_sales_buyer_sale_date");
+
+                    b.ToTable("sales", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sales_total_amount_non_negative", "total_amount >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Sales.Ticket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<Guid?>("CheckedInByEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checked_in_by_employee_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<short>("RescheduleCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("reschedule_count");
+
+                    b.Property<Guid>("RideId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ride_id");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<string>("TicketCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("ticket_code");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateOnly>("UsageDate")
+                        .HasColumnType("date")
+                        .HasColumnName("usage_date");
+
+                    b.Property<TimeOnly>("UsageTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("usage_time");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckedInByEmployeeId")
+                        .HasDatabaseName("ix_tickets_checked_in_by_employee_id");
+
+                    b.HasIndex("RideId")
+                        .HasDatabaseName("ix_tickets_ride_id");
+
+                    b.HasIndex("SaleId")
+                        .HasDatabaseName("ix_tickets_sale_id");
+
+                    b.HasIndex("TicketCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tickets_ticket_code");
+
+                    b.HasIndex("RideId", "UsageDate", "UsageTime")
+                        .HasDatabaseName("ix_tickets_ride_slot_active")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("tickets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tickets_checked_in_pair", "(checked_in_at IS NULL) = (checked_in_by_employee_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_tickets_reschedule_count", "reschedule_count IN (0, 1)");
+
+                            t.HasCheckConstraint("ck_tickets_unit_price_non_negative", "unit_price >= 0");
+                        });
+                });
+
             modelBuilder.Entity("AetheriaPark.Data.Features.Users.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -457,6 +629,51 @@ namespace AetheriaPark.Data.Persistence.Migrations
                     b.Navigation("Ride");
                 });
 
+            modelBuilder.Entity("AetheriaPark.Data.Features.Sales.Sale", b =>
+                {
+                    b.HasOne("AetheriaPark.Data.Features.Buyers.Buyer", "Buyer")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AetheriaPark.Data.Features.Employees.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Buyer");
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Sales.Ticket", b =>
+                {
+                    b.HasOne("AetheriaPark.Data.Features.Employees.Employee", "CheckedInByEmployee")
+                        .WithMany()
+                        .HasForeignKey("CheckedInByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AetheriaPark.Data.Features.Rides.Ride", "Ride")
+                        .WithMany()
+                        .HasForeignKey("RideId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AetheriaPark.Data.Features.Sales.Sale", "Sale")
+                        .WithMany("Tickets")
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CheckedInByEmployee");
+
+                    b.Navigation("Ride");
+
+                    b.Navigation("Sale");
+                });
+
             modelBuilder.Entity("AetheriaPark.Data.Features.Users.User", b =>
                 {
                     b.HasOne("AetheriaPark.Data.Features.Employees.Employee", "Employee")
@@ -471,6 +688,11 @@ namespace AetheriaPark.Data.Persistence.Migrations
             modelBuilder.Entity("AetheriaPark.Data.Features.Employees.Employee", b =>
                 {
                     b.Navigation("RideAssignments");
+                });
+
+            modelBuilder.Entity("AetheriaPark.Data.Features.Sales.Sale", b =>
+                {
+                    b.Navigation("Tickets");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,14 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  AbstractControl,
-  NonNullableFormBuilder,
-  ReactiveFormsModule,
-  ValidationErrors,
-} from '@angular/forms';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
+import {
+  trimmedEmail,
+  trimmedMaxLength,
+  trimmedRequired,
+} from '../../shared/forms/trimmed-validators';
+import { buyerApiErrorMessage } from './buyer-api-error';
 import { Buyer, BuyerInput, BuyerService } from './buyer.service';
 
 @Component({
@@ -192,7 +193,7 @@ export class BuyerDirectory extends PagedDirectory {
       error: (error: unknown) => {
         this.busy.set(false);
         this.saving.set(false);
-        this.errorMessage.set(buyerErrorMessage(error));
+        this.errorMessage.set(buyerApiErrorMessage(error));
         if (error instanceof HttpErrorResponse && error.status === 404) {
           this.clearEditState();
           this.loadBuyers(false);
@@ -286,34 +287,6 @@ export class BuyerDirectory extends PagedDirectory {
   }
 }
 
-function trimmedRequired(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value as string | null) ?? '';
-  return value.trim().length > 0 ? null : { blank: true };
-}
-
-function trimmedMaxLength(maxLength: number) {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = (control.value as string | null) ?? '';
-    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
-  };
-}
-
-function trimmedEmail(control: AbstractControl): ValidationErrors | null {
-  const value = ((control.value as string | null) ?? '').trim();
-  if (value.length === 0) {
-    return null;
-  }
-
-  const atIndex = value.lastIndexOf('@');
-  const host = atIndex > 0 ? value.slice(atIndex + 1) : '';
-  const isValid =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
-    !value.endsWith('.') &&
-    atIndex === value.indexOf('@') &&
-    !host.startsWith('[');
-  return isValid ? null : { email: true };
-}
-
 function deleteErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const detail = (error.error as { detail?: string } | null)?.detail;
@@ -327,29 +300,4 @@ function deleteErrorMessage(error: unknown): string {
   }
 
   return 'No se pudo eliminar el comprador. Intenta nuevamente.';
-}
-
-function buyerErrorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 404) {
-      const detail = (error.error as { detail?: string } | null)?.detail;
-      return detail ?? 'El comprador ya no existe.';
-    }
-
-    if (error.status === 409) {
-      const detail = (error.error as { detail?: string } | null)?.detail;
-      return detail ?? 'No se pudo guardar el comprador por un conflicto de datos.';
-    }
-
-    if (error.status === 400) {
-      const problem = error.error as {
-        detail?: string;
-        errors?: Record<string, string[]>;
-      } | null;
-      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
-      return firstError ?? problem?.detail ?? 'Revisa los datos del formulario.';
-    }
-  }
-
-  return 'No se pudo guardar el comprador. Intenta nuevamente.';
 }

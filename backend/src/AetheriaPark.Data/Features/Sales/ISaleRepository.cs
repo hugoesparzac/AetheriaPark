@@ -1,0 +1,39 @@
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Rides;
+
+namespace AetheriaPark.Data.Features.Sales;
+
+public interface ISaleRepository
+{
+    Task<Buyer?> FindBuyerAsync(Guid buyerId, CancellationToken cancellationToken);
+
+    Task<List<Ride>> GetActiveAssignedRidesAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
+    Task<Ride?> FindAssignedRideAsync(
+        Guid rideId,
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
+    Task<List<RideSchedule>> GetSchedulesAsync(
+        Guid rideId,
+        CancellationToken cancellationToken);
+
+    Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
+        Guid rideId,
+        DateOnly usageDate,
+        CancellationToken cancellationToken);
+
+    Task<Dictionary<SaleSlotKey, int>> CountActiveTicketsAsync(
+        IReadOnlyCollection<SaleSlotKey> slots,
+        CancellationToken cancellationToken);
+
+    Task<IRideWriteLock> LockRidesAsync(
+        IReadOnlyCollection<Guid> rideIds,
+        CancellationToken cancellationToken);
+
+    Task AddAsync(Sale sale, CancellationToken cancellationToken);
+
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+}

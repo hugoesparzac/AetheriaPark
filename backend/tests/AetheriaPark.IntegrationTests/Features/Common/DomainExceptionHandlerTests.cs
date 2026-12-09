@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AetheriaPark.API.Common;
 using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Users;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -90,6 +91,82 @@ public sealed class DomainExceptionHandlerTests
         Assert.Equal("Estado inválido", problem.Title);
         Assert.Equal(exception.Message, problem.Detail);
         Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_MapsSaleTicketCountException_ToBadRequest()
+    {
+        // Arrange
+        ServiceProvider services = new ServiceCollection()
+            .AddProblemDetails()
+            .AddOptions()
+            .BuildServiceProvider();
+        DomainExceptionHandler handler = new(
+            services.GetRequiredService<IProblemDetailsService>(),
+            NullLogger<DomainExceptionHandler>.Instance);
+        DefaultHttpContext httpContext = new()
+        {
+            RequestServices = services,
+        };
+        httpContext.Response.Body = new MemoryStream();
+        SaleTicketCountException exception = new(
+            "La venta debe incluir entre 1 y 50 tickets.");
+
+        // Act
+        bool handled = await handler.TryHandleAsync(
+            httpContext,
+            exception,
+            CancellationToken.None);
+
+        // Assert
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+        httpContext.Response.Body.Position = 0;
+        ProblemDetails? problem = await JsonSerializer.DeserializeAsync<ProblemDetails>(
+            httpContext.Response.Body,
+            _jsonOptions);
+        Assert.NotNull(problem);
+        Assert.Equal("Cantidad de tickets inválida", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_MapsSaleTicketCodeConflictException_ToConflict()
+    {
+        // Arrange
+        ServiceProvider services = new ServiceCollection()
+            .AddProblemDetails()
+            .AddOptions()
+            .BuildServiceProvider();
+        DomainExceptionHandler handler = new(
+            services.GetRequiredService<IProblemDetailsService>(),
+            NullLogger<DomainExceptionHandler>.Instance);
+        DefaultHttpContext httpContext = new()
+        {
+            RequestServices = services,
+        };
+        httpContext.Response.Body = new MemoryStream();
+        SaleTicketCodeConflictException exception = new(
+            "No se pudo emitir los tickets por un conflicto de códigos. Intenta nuevamente.");
+
+        // Act
+        bool handled = await handler.TryHandleAsync(
+            httpContext,
+            exception,
+            CancellationToken.None);
+
+        // Assert
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status409Conflict, httpContext.Response.StatusCode);
+        httpContext.Response.Body.Position = 0;
+        ProblemDetails? problem = await JsonSerializer.DeserializeAsync<ProblemDetails>(
+            httpContext.Response.Body,
+            _jsonOptions);
+        Assert.NotNull(problem);
+        Assert.Equal("Conflicto de emisión", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
     }
 
     [Fact]

@@ -37,7 +37,6 @@ describe('PortalShell', () => {
       'Usuarios',
       'Atracciones',
       'Compradores',
-      'Ventas',
       'Reportes',
     ]);
   });
@@ -96,6 +95,42 @@ describe('PortalShell', () => {
     expect(navigationLabels).not.toContain('Compradores');
   });
 
+  it('portalShell_AdminNavOmitsSales_OperatorNavShowsSales', () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [PortalShell],
+      providers: [provideHttpClient(), provideRouter([])],
+    });
+    const authService = TestBed.inject(AuthService);
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Ada Lovelace',
+      role: 'Admin',
+    });
+    const fixture = TestBed.createComponent(PortalShell);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    // Act
+    const adminLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
+      link.textContent?.trim()
+    );
+    authService.signIn({
+      token: createValidToken(),
+      employeeName: 'Grace Hopper',
+      role: 'RideOperator',
+    });
+    fixture.detectChanges();
+    const operatorLabels = Array.from(element.querySelectorAll('nav a')).map((link) =>
+      link.textContent?.trim()
+    );
+
+    // Assert
+    expect(adminLabels).not.toContain('Ventas');
+    expect(operatorLabels).toContain('Ventas');
+  });
+
   it('portalShell_mobileMenu_listsNavigationAndSignsOut', async () => {
     // Arrange
     localStorage.clear();
@@ -139,7 +174,6 @@ describe('PortalShell', () => {
       'Usuarios',
       'Atracciones',
       'Compradores',
-      'Ventas',
       'Reportes',
     ]);
     expect(mobileMenu.textContent).toContain('Cerrar sesión');

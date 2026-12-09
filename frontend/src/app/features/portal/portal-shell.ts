@@ -31,7 +31,6 @@ export class PortalShell {
         { path: '/portal/users', label: 'Usuarios' },
         { path: '/portal/rides', label: 'Atracciones' },
         { path: '/portal/buyers', label: 'Compradores' },
-        { path: '/portal/sales', label: 'Ventas' },
         { path: '/portal/reports', label: 'Reportes' },
       ];
     }
