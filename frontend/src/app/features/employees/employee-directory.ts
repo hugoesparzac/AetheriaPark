@@ -1,12 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import {
-  NonNullableFormBuilder,
-  ReactiveFormsModule,
-  AbstractControl,
-  ValidationErrors,
-} from '@angular/forms';
+  trimmedEmail,
+  trimmedMaxLength,
+  trimmedRequired,
+} from '../../shared/forms/trimmed-validators';
 import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
 import { RideOption, RideService } from '../rides/ride.service';
@@ -263,27 +263,6 @@ export class EmployeeDirectory extends PagedDirectory {
       },
     });
   }
-}
-
-function trimmedRequired(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value as string | null) ?? '';
-  return value.trim().length > 0 ? null : { blank: true };
-}
-
-function trimmedMaxLength(maxLength: number) {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = (control.value as string | null) ?? '';
-    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
-  };
-}
-
-function trimmedEmail(control: AbstractControl): ValidationErrors | null {
-  const value = ((control.value as string | null) ?? '').trim();
-  if (value.length === 0) {
-    return null;
-  }
-
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : { email: true };
 }
 
 function deleteErrorMessage(error: unknown): string {

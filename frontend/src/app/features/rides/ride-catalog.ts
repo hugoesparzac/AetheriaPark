@@ -9,6 +9,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
+import { trimmedMaxLength, trimmedRequired } from '../../shared/forms/trimmed-validators';
 import { PagedDirectory } from '../../shared/pagination/paged-directory';
 import { Pagination } from '../../shared/pagination/pagination';
 import { Ride, RideInput, RideSchedule, RideScheduleInput, RideService } from './ride.service';
@@ -315,18 +316,6 @@ export class RideCatalog extends PagedDirectory {
       },
     });
   }
-}
-
-function trimmedRequired(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value as string | null) ?? '';
-  return value.trim().length > 0 ? null : { blank: true };
-}
-
-function trimmedMaxLength(maxLength: number) {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = (control.value as string | null) ?? '';
-    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
-  };
 }
 
 function maxTwoDecimals(control: AbstractControl): ValidationErrors | null {

@@ -12,12 +12,13 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import {
-  AbstractControl,
-  NonNullableFormBuilder,
-  ReactiveFormsModule,
-  ValidationErrors,
-} from '@angular/forms';
+  trimmedEmail,
+  trimmedMaxLength,
+  trimmedRequired,
+} from '../../shared/forms/trimmed-validators';
+import { buyerApiErrorMessage } from '../buyers/buyer-api-error';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
 import {
   SaleContext,
@@ -319,7 +320,7 @@ export class SalesWorkspace {
       },
       error: (error: unknown) => {
         this.saving.set(false);
-        this.errorMessage.set(buyerErrorMessage(error));
+        this.errorMessage.set(buyerApiErrorMessage(error));
       },
     });
   }
@@ -421,34 +422,6 @@ export class SalesWorkspace {
   }
 }
 
-function trimmedRequired(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value as string | null) ?? '';
-  return value.trim().length > 0 ? null : { blank: true };
-}
-
-function trimmedMaxLength(maxLength: number) {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = (control.value as string | null) ?? '';
-    return value.trim().length <= maxLength ? null : { trimmedMaxLength: true };
-  };
-}
-
-function trimmedEmail(control: AbstractControl): ValidationErrors | null {
-  const value = ((control.value as string | null) ?? '').trim();
-  if (value.length === 0) {
-    return null;
-  }
-
-  const atIndex = value.lastIndexOf('@');
-  const host = atIndex > 0 ? value.slice(atIndex + 1) : '';
-  const isValid =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) &&
-    !value.endsWith('.') &&
-    atIndex === value.indexOf('@') &&
-    !host.startsWith('[');
-  return isValid ? null : { email: true };
-}
-
 interface CartTicket {
   rideId: string;
   rideName: string;
@@ -469,23 +442,4 @@ function saleErrorMessage(error: unknown): string {
   }
 
   return 'No se pudo registrar la venta. Intenta nuevamente.';
-}
-
-function buyerErrorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    const problem = error.error as {
-      detail?: string;
-      errors?: Record<string, string[]>;
-    } | null;
-    if (error.status === 409) {
-      return problem?.detail ?? 'No se pudo registrar el comprador por un conflicto de datos.';
-    }
-
-    if (error.status === 400) {
-      const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
-      return firstError ?? problem?.detail ?? 'Revisa los datos del comprador.';
-    }
-  }
-
-  return 'No se pudo registrar el comprador. Intenta nuevamente.';
 }

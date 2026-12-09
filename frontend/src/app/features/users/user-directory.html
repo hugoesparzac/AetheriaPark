@@ -80,7 +80,7 @@
       />
       @if (form.controls.username.touched && form.controls.username.invalid) {
         <p id="user-username-error" class="field-error">
-          @if (form.controls.username.hasError('required')) {
+          @if (form.controls.username.hasError('blank')) {
             Ingresa el nombre de usuario.
           } @else {
             El nombre de usuario no debe superar 50 caracteres.
