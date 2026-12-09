@@ -132,6 +132,9 @@
             <button
               type="button"
               [disabled]="slot.isPast || availableRemaining(slot) === 0 || saleSaving()"
+              [attr.aria-label]="
+                'Agregar franja ' + formatTime(slot.startTime) + ' a ' + formatTime(slot.endTime)
+              "
               (click)="addSlot(slot)"
             >
               Agregar

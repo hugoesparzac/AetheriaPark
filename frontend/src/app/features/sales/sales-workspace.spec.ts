@@ -689,6 +689,8 @@ describe('SalesWorkspace', () => {
     expect(slots[2].textContent).toContain('2 lugares disponibles');
     const openSlotButton = slots[2].querySelector('button') as HTMLButtonElement;
     expect(openSlotButton.disabled).toBe(false);
+    expect(openSlotButton.getAttribute('aria-label')).toContain('Agregar franja 10:30 a 11:00');
+    expect(pastSlotButton.getAttribute('aria-label')).toContain('Agregar franja 09:00 a 09:30');
 
     // Act: attempt to add the past slot
     pastSlotButton.click();
