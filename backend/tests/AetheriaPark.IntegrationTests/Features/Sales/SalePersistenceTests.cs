@@ -279,19 +279,65 @@ public sealed class SalePersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
         AssertConstraintViolation(checkInPairException, "ck_tickets_checked_in_pair");
     }
 
-    private static Sale CreateSale(
-        Guid saleId,
-        Guid buyerId,
-        Guid employeeId,
-        decimal totalAmount) =>
-        new()
+    [Fact]
+    public async Task LockRidesAsync_BlocksConcurrentWritersUntilReleased()
+    {
+        // Arrange
+        Ride ride = new()
         {
-            Id = saleId,
-            BuyerId = buyerId,
-            EmployeeId = employeeId,
-            SaleDate = DateTimeOffset.UtcNow,
-            TotalAmount = totalAmount,
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 10m,
+            IsActive = true,
         };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Rides.Add(ride);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext firstDb = new(_options);
+        await using AetheriaParkDbContext secondDb = new(_options);
+        SaleRepository firstRepository = new(firstDb);
+        SaleRepository secondRepository = new(secondDb);
+        await secondDb.Database.OpenConnectionAsync();
+        await secondDb.Database.CloseConnectionAsync();
+        IRideWriteLock firstLock = await firstRepository.LockRidesAsync(
+            [ride.Id],
+            CancellationToken.None);
+        using CancellationTokenSource timeout = new(TimeSpan.FromMilliseconds(500));
+
+        // Act
+        Func<Task> blockedLockAct = async () =>
+        {
+            await using IRideWriteLock blockedLock = await secondRepository.LockRidesAsync(
+                [ride.Id],
+                timeout.Token);
+        };
+
+        // Assert
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(blockedLockAct);
+        await firstLock.DisposeAsync();
+
+        await using IRideWriteLock reacquiredLock = await firstRepository.LockRidesAsync(
+            [ride.Id],
+            CancellationToken.None);
+        await reacquiredLock.CommitAsync(CancellationToken.None);
+    }
+
+    private static Sale CreateSale(
+            Guid saleId,
+            Guid buyerId,
+            Guid employeeId,
+            decimal totalAmount) =>
+            new()
+            {
+                Id = saleId,
+                BuyerId = buyerId,
+                EmployeeId = employeeId,
+                SaleDate = DateTimeOffset.UtcNow,
+                TotalAmount = totalAmount,
+            };
 
     private async Task<DbUpdateException> SaveInvalidAsync(
         Action<AetheriaParkDbContext> arrange)
