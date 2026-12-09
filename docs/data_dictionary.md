@@ -175,5 +175,6 @@ Represents individual ride admission tickets issued within a `Sale`, supporting 
 |`sales`|`ix_sales_employee_id`|`(employee_id)`|Optimizes sales lookup by operator.|
 |`tickets`|`ux_tickets_ticket_code`|`(ticket_code)`|Enforces globally unique ticket identification codes and fast check-in lookup.|
 |`tickets`|`ix_tickets_sale_id`|`(sale_id)`|Optimizes sale detail loading and cascading sale cancellation.|
-|`tickets`|`ix_tickets_ride_slot_active`|`(ride_id, usage_date, usage_time)`|Optimizes per-slot capacity validation during sales and rescheduling.|
+|`tickets`|`ix_tickets_ride_slot_active`|`(ride_id, usage_date, usage_time)` WHERE `deleted_at IS NULL`|Optimizes per-slot capacity validation during sales and rescheduling over active tickets only.|
 |`tickets`|`ix_tickets_ride_id`|`(ride_id)`|Optimizes tickets-by-ride and top-selling ride reports.|
+|`tickets`|`ix_tickets_checked_in_by_employee_id`|`(checked_in_by_employee_id)`|Optimizes check-in audit lookups by the validating operator.|

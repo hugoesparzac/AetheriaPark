@@ -503,7 +503,8 @@ namespace AetheriaPark.Data.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CheckedInByEmployeeId");
+                    b.HasIndex("CheckedInByEmployeeId")
+                        .HasDatabaseName("ix_tickets_checked_in_by_employee_id");
 
                     b.HasIndex("RideId")
                         .HasDatabaseName("ix_tickets_ride_id");

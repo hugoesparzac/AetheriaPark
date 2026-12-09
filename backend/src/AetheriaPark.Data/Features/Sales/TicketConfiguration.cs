@@ -81,5 +81,7 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
             .HasDatabaseName("ix_tickets_ride_slot_active");
         _ = builder.HasIndex(ticket => ticket.RideId)
             .HasDatabaseName("ix_tickets_ride_id");
+        _ = builder.HasIndex(ticket => ticket.CheckedInByEmployeeId)
+            .HasDatabaseName("ix_tickets_checked_in_by_employee_id");
     }
 }

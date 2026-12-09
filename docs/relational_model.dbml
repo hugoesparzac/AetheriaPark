@@ -174,8 +174,9 @@ Table tickets {
   indexes {
     (ticket_code) [unique, name: 'ux_tickets_ticket_code']
     (sale_id) [name: 'ix_tickets_sale_id']
-    (ride_id, usage_date, usage_time) [name: 'ix_tickets_ride_slot_active', note: 'Optimizes per-slot capacity checks']
+    (ride_id, usage_date, usage_time) [name: 'ix_tickets_ride_slot_active', note: 'Partial index WHERE deleted_at IS NULL; optimizes per-slot capacity checks']
     (ride_id) [name: 'ix_tickets_ride_id']
+    (checked_in_by_employee_id) [name: 'ix_tickets_checked_in_by_employee_id']
   }
 
   Note: 'Individual ride admission tickets with globally unique codes, QR vouchers, 1x rescheduling, and check-in tracking.'

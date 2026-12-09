@@ -108,7 +108,7 @@ namespace AetheriaPark.Data.Persistence.Migrations
                 column: "sale_date");
 
             migrationBuilder.CreateIndex(
-                name: "IX_tickets_checked_in_by_employee_id",
+                name: "ix_tickets_checked_in_by_employee_id",
                 table: "tickets",
                 column: "checked_in_by_employee_id");
 
