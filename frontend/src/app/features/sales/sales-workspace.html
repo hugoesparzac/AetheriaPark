@@ -116,7 +116,7 @@
             }
             <button
               type="button"
-              [disabled]="slot.isPast || availableRemaining(slot) === 0"
+              [disabled]="slot.isPast || availableRemaining(slot) === 0 || saleSaving()"
               (click)="addSlot(slot)"
             >
               Agregar

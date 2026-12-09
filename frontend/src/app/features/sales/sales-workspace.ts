@@ -150,7 +150,8 @@ export class SalesWorkspace {
       context === null ||
       slot.isPast ||
       slot.remaining === 0 ||
-      this.availableRemaining(slot) === 0
+      this.availableRemaining(slot) === 0 ||
+      this.saleSaving()
     ) {
       return;
     }

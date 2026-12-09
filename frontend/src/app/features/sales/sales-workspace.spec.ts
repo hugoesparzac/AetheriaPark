@@ -579,6 +579,11 @@ describe('SalesWorkspace', () => {
 
     // Act
     (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const slotsDuringSave = root.querySelectorAll(
+      '[data-testid="sales-slot"] button'
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(Array.from(slotsDuringSave).every((button) => button.disabled)).toBe(true);
     await fixture.whenStable();
     const saleRequest = httpMock.expectOne({ method: 'POST', url: '/api/sales' });
     const payload = saleRequest.request.body as {
