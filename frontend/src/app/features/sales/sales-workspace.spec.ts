@@ -145,6 +145,60 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_InvalidatesSlotsWhenRideOrDateChanges', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/rides').flush([
+      { id: 'ride-1', name: 'Carrusel', ticketPrice: 20 },
+      { id: 'ride-2', name: 'Montaña Rusa', ticketPrice: 30 },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    const firstDate = formatDate(addDays(new Date(), 1));
+    setInputValue(root, '#sales-date', firstDate);
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock
+      .expectOne(`/api/sales/rides/ride-1/slots?date=${firstDate}`)
+      .flush([{ startTime: '10:00:00', endTime: '10:30:00', capacity: 2, remaining: 2 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('[data-testid="sales-slot"]').length).toBe(1);
+
+    // Act: change the date after querying
+    const secondDate = formatDate(addDays(new Date(), 2));
+    setInputValue(root, '#sales-date', secondDate);
+    fixture.detectChanges();
+
+    // Assert: the previously loaded slots are gone
+    expect(root.querySelectorAll('[data-testid="sales-slot"]').length).toBe(0);
+
+    // Act: query the second date, then change the ride before the response arrives
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const staleRequest = httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${secondDate}`);
+    rideSelect.value = 'ride-2';
+    rideSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    staleRequest.flush([{ startTime: '11:00:00', endTime: '11:30:00', capacity: 2, remaining: 2 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the stale response is discarded
+    expect(root.querySelectorAll('[data-testid="sales-slot"]').length).toBe(0);
+    httpMock.verify();
+  });
+
   it('salesWorkspace_ShowsEmptyStateWithoutActiveAssignedRides', async () => {
     // Arrange
     TestBed.configureTestingModule({

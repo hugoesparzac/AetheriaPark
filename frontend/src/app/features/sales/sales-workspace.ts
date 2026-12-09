@@ -22,6 +22,7 @@ export class SalesWorkspace {
   private readonly destroyRef = inject(DestroyRef);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
+  private slotsSequence = 0;
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
@@ -34,6 +35,7 @@ export class SalesWorkspace {
   );
   protected readonly rides = signal<SaleRide[]>([]);
   protected readonly slots = signal<SaleSlot[]>([]);
+  protected readonly slotsContext = signal<SlotsContext | null>(null);
   protected readonly ridesLoading = signal(true);
   protected readonly slotsLoading = signal(false);
   protected readonly slotsQueried = signal(false);
@@ -71,13 +73,18 @@ export class SalesWorkspace {
         this.searchBuyers(normalizedSearch);
       }, 300);
     });
+    this.slotForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.clearSlots();
+    });
     this.destroyRef.onDestroy(() => this.cancelPendingSearch());
     this.loadRides();
   }
 
   protected loadSlots(): void {
     const { rideId, date } = this.slotForm.getRawValue();
+    const sequence = ++this.slotsSequence;
     this.slots.set([]);
+    this.slotsContext.set(null);
     this.slotsQueried.set(false);
     this.slotsError.set(null);
     if (rideId.length === 0 || date.length === 0) {
@@ -93,11 +100,20 @@ export class SalesWorkspace {
     this.slotsLoading.set(true);
     this.saleService.slots(rideId, date).subscribe({
       next: (slots) => {
+        if (sequence !== this.slotsSequence) {
+          return;
+        }
+
         this.slotsLoading.set(false);
         this.slotsQueried.set(true);
         this.slots.set(slots);
+        this.slotsContext.set({ rideId, date });
       },
       error: () => {
+        if (sequence !== this.slotsSequence) {
+          return;
+        }
+
         this.slotsLoading.set(false);
         this.slotsError.set('No se pudieron cargar las franjas. Intenta nuevamente.');
       },
@@ -113,12 +129,12 @@ export class SalesWorkspace {
   }
 
   protected addSlot(slot: SaleSlot): void {
-    if (slot.remaining === 0) {
+    const context = this.slotsContext();
+    if (context === null || slot.remaining === 0) {
       return;
     }
 
-    const { rideId, date } = this.slotForm.getRawValue();
-    const ride = this.rides().find((candidate) => candidate.id === rideId);
+    const ride = this.rides().find((candidate) => candidate.id === context.rideId);
     if (ride === undefined) {
       return;
     }
@@ -126,9 +142,9 @@ export class SalesWorkspace {
     this.cart.update((tickets) => [
       ...tickets,
       {
-        rideId,
+        rideId: context.rideId,
         rideName: ride.name,
-        usageDate: date,
+        usageDate: context.date,
         usageTime: slot.startTime,
         unitPrice: ride.ticketPrice,
       },
@@ -274,6 +290,15 @@ export class SalesWorkspace {
     });
   }
 
+  private clearSlots(): void {
+    this.slotsSequence++;
+    this.slots.set([]);
+    this.slotsContext.set(null);
+    this.slotsQueried.set(false);
+    this.slotsError.set(null);
+    this.slotsLoading.set(false);
+  }
+
   private cancelPendingSearch(): void {
     if (this.searchTimer !== undefined) {
       clearTimeout(this.searchTimer);
@@ -316,6 +341,11 @@ interface CartTicket {
   usageDate: string;
   usageTime: string;
   unitPrice: number;
+}
+
+interface SlotsContext {
+  rideId: string;
+  date: string;
 }
 
 function saleErrorMessage(error: unknown): string {
