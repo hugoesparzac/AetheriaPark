@@ -280,6 +280,23 @@ public sealed class SalePersistenceTests(PostgreSqlFixture fixture) : IAsyncLife
     }
 
     [Fact]
+    public async Task Migrations_UseSnakeCaseTicketCheckInIndex()
+    {
+        // Arrange
+        await using AetheriaParkDbContext db = new(_options);
+
+        // Act
+        List<string> indexNames = await db.Database
+            .SqlQueryRaw<string>(
+                "SELECT indexname AS \"Value\" FROM pg_indexes WHERE tablename = 'tickets'")
+            .ToListAsync();
+
+        // Assert
+        Assert.Contains("ix_tickets_checked_in_by_employee_id", indexNames);
+        Assert.DoesNotContain("IX_tickets_checked_in_by_employee_id", indexNames);
+    }
+
+    [Fact]
     public async Task LockRidesAsync_BlocksConcurrentWritersUntilReleased()
     {
         // Arrange
