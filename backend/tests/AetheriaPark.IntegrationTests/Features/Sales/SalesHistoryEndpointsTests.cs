@@ -109,6 +109,65 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             });
     }
 
+    [Theory]
+    [InlineData("  AP-20261211-AAAA1111  ", "Ada Lovelace")]
+    [InlineData("lovel", "Ada Lovelace")]
+    [InlineData("ada lovelace", "Ada Lovelace")]
+    [InlineData("CC-SEARCH", "Grace Hopper")]
+    [InlineData("NO-MATCH", null)]
+    public async Task GetSales_FiltersByTicketCodeBuyerNameOrDocument(
+        string search,
+        string? expectedBuyerName)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer firstBuyer = CreateBuyer("Ada", "Lovelace", "DOC-SEARCH-001");
+        Buyer secondBuyer = CreateBuyer("Grace", "Hopper", "CC-SEARCH-002");
+        Ride ride = CreateRide("Carrusel");
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Sale firstSale = CreateSale(employeeId, firstBuyer.Id, now.AddHours(-1), 20m);
+        Sale secondSale = CreateSale(employeeId, secondBuyer.Id, now.AddHours(-2), 30m);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            db.Buyers.AddRange(firstBuyer, secondBuyer);
+            _ = db.Rides.Add(ride);
+            db.Sales.AddRange(firstSale, secondSale);
+            db.Tickets.AddRange(
+                CreateTicket(firstSale.Id, ride.Id, "AP-20261211-AAAA1111"),
+                CreateTicket(secondSale.Id, ride.Id, "AP-20261211-BBBB2222"));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri(
+                $"/api/sales?page=1&pageSize=10&search={Uri.EscapeDataString(search)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        PagedResult<SaleListItemResponse>? page =
+            await response.Content.ReadFromJsonAsync<PagedResult<SaleListItemResponse>>();
+        Assert.NotNull(page);
+        if (expectedBuyerName is null)
+        {
+            Assert.Empty(page.Items);
+            Assert.Equal(0, page.TotalCount);
+        }
+        else
+        {
+            SaleListItemResponse item = Assert.Single(page.Items);
+            Assert.Equal(expectedBuyerName, item.BuyerFullName);
+            Assert.Equal(1, page.TotalCount);
+        }
+    }
+
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>
         new()
         {
