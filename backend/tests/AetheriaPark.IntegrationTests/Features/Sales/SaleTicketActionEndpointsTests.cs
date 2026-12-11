@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Data.Features.Buyers;
@@ -949,6 +950,231 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             Assert.Null(storedExtra.DeletedAt);
         }
     }
+
+    [Fact]
+    public async Task TicketActions_RejectAnonymousAdminUnassignedAndMissingWithoutExposingData()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient anonymousClient = factory.CreateClient();
+        using HttpClient adminClient = factory.CreateClient();
+        using HttpClient operatorClient = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-AUTH-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        DateOnly usageDate = GetParkDate().AddDays(2);
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        string ticketCode = $"AP-AUTH-{Guid.CreateVersion7():N}"[..32];
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 30m,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = ticketCode,
+            UsageDate = usageDate,
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 30m,
+        };
+        var canceledSaleId = Guid.CreateVersion7();
+        Sale canceledSale = new()
+        {
+            Id = canceledSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow.AddDays(-1),
+            TotalAmount = 30m,
+            DeletedAt = DateTimeOffset.UtcNow,
+        };
+        Ticket canceledTicket = new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = canceledSaleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-AUTH-CANCELED-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = new TimeOnly(11, 0),
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.Sales.Add(sale);
+            _ = db.Tickets.Add(ticket);
+            _ = db.Sales.Add(canceledSale);
+            _ = db.Tickets.Add(canceledTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        string operatorToken = CreateTokenForRole("RideOperator", userId, employeeId);
+        operatorClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", operatorToken);
+        await AuthenticateAsAdminAsync(adminClient);
+        var rescheduleBody = new
+        {
+            UsageDate = usageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            UsageTime = "08:00:00",
+        };
+
+        // Act
+        HttpResponseMessage anonymousReschedule = await anonymousClient.PostAsJsonAsync(
+            $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+            rescheduleBody);
+        HttpResponseMessage anonymousCancel = await anonymousClient.DeleteAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+        HttpResponseMessage adminReschedule = await adminClient.PostAsJsonAsync(
+            $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+            rescheduleBody);
+        HttpResponseMessage adminCancel = await adminClient.DeleteAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+        HttpResponseMessage missingSale = await operatorClient.PostAsJsonAsync(
+            $"/api/sales/{Guid.CreateVersion7()}/tickets/{Guid.CreateVersion7()}/reschedule",
+            rescheduleBody);
+        HttpResponseMessage missingTicket = await operatorClient.PostAsJsonAsync(
+            $"/api/sales/{saleId}/tickets/{Guid.CreateVersion7()}/reschedule",
+            rescheduleBody);
+        HttpResponseMessage unassignedReschedule = await operatorClient.PostAsJsonAsync(
+            $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+            rescheduleBody);
+        HttpResponseMessage unassignedCancel = await operatorClient.DeleteAsync(
+            new Uri($"/api/sales/{saleId}/tickets/{ticketId}", UriKind.Relative));
+        HttpResponseMessage unassignedSaleCancel = await operatorClient.DeleteAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+        HttpResponseMessage canceledSaleReschedule = await operatorClient.PostAsJsonAsync(
+            $"/api/sales/{canceledSaleId}/tickets/{canceledTicket.Id}/reschedule",
+            rescheduleBody);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousReschedule.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousCancel.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminReschedule.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminCancel.StatusCode);
+        ProblemDetails? missingSaleProblem = await ReadProblemAsync(
+            missingSale,
+            HttpStatusCode.NotFound,
+            "Venta no encontrada");
+        Assert.Equal("La venta no existe o fue cancelada.", missingSaleProblem.Detail);
+        ProblemDetails? missingTicketProblem = await ReadProblemAsync(
+            missingTicket,
+            HttpStatusCode.NotFound,
+            "Ticket no encontrado");
+        Assert.Equal("El ticket no existe en esta venta.", missingTicketProblem.Detail);
+        ProblemDetails? unassignedRescheduleProblem = await ReadProblemAsync(
+            unassignedReschedule,
+            HttpStatusCode.Forbidden,
+            "Acceso denegado");
+        Assert.Equal(
+            "No tienes acceso a esta atracción.",
+            unassignedRescheduleProblem.Detail);
+        await AssertProblemOnlyAsync(unassignedCancel, HttpStatusCode.Forbidden);
+        await AssertProblemOnlyAsync(unassignedSaleCancel, HttpStatusCode.Forbidden);
+        ProblemDetails? canceledSaleProblem = await ReadProblemAsync(
+            canceledSaleReschedule,
+            HttpStatusCode.NotFound,
+            "Venta no encontrada");
+        Assert.Equal("La venta no existe o fue cancelada.", canceledSaleProblem.Detail);
+        await AssertNoTicketDataAsync(anonymousReschedule, ticketCode, operatorToken);
+        await AssertNoTicketDataAsync(adminReschedule, ticketCode, operatorToken);
+        await AssertNoTicketDataAsync(missingSale, ticketCode, operatorToken);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Sale storedSale = await readDb.Sales
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == saleId);
+        Assert.Null(storedSale.DeletedAt);
+        Assert.Equal(30m, storedSale.TotalAmount);
+        Ticket storedTicket = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == ticketId);
+        Assert.Null(storedTicket.DeletedAt);
+        Assert.Equal(usageDate, storedTicket.UsageDate);
+        Assert.Equal(new TimeOnly(10, 0), storedTicket.UsageTime);
+        Assert.Equal(0, storedTicket.RescheduleCount);
+    }
+
+    private static async Task<ProblemDetails> ReadProblemAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus,
+        string expectedTitle)
+    {
+        Assert.Equal(expectedStatus, response.StatusCode);
+        string content = await response.Content.ReadAsStringAsync();
+        ProblemDetails? problem = JsonSerializer.Deserialize<ProblemDetails>(content);
+        Assert.NotNull(problem);
+        Assert.Equal(expectedTitle, problem.Title);
+        return problem;
+    }
+
+    private static async Task AssertProblemOnlyAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus)
+    {
+        Assert.Equal(expectedStatus, response.StatusCode);
+        string content = await response.Content.ReadAsStringAsync();
+        Assert.Contains(
+            "problem+json",
+            response.Content.Headers.ContentType?.MediaType ?? string.Empty,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("\"ticketCode\"", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"buyer\"", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"tickets\"", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task AssertNoTicketDataAsync(
+        HttpResponseMessage response,
+        string ticketCode,
+        string operatorToken)
+    {
+        string content = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(ticketCode, content, StringComparison.Ordinal);
+        Assert.DoesNotContain(operatorToken, content, StringComparison.Ordinal);
+    }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 
     private static DateOnly GetParkDate()
     {
