@@ -58,6 +58,7 @@ export class SalesWorkspace extends PagedDirectory {
   private historySearchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
   private slotsSequence = 0;
+  private rescheduleSlotsSequence = 0;
   private hasLoadedHistory = false;
   private saleDateFormatter: Intl.DateTimeFormat | null = null;
   private saleDateFormatterTimeZone: string | null = null;
@@ -75,6 +76,20 @@ export class SalesWorkspace extends PagedDirectory {
   protected readonly saleDetail = signal<SaleDetail | null>(null);
   protected readonly saleDetailLoading = signal(false);
   protected readonly saleDetailError = signal<string | null>(null);
+  protected readonly ticketActionSuccess = signal<string | null>(null);
+  protected readonly ticketActionError = signal<string | null>(null);
+  protected readonly rescheduleTicketId = signal<string | null>(null);
+  protected readonly rescheduleDateControl = this.formBuilder.control('');
+  protected readonly rescheduleSlots = signal<SaleSlot[]>([]);
+  protected readonly rescheduleSlotsContext = signal<RescheduleSlotsContext | null>(null);
+  protected readonly rescheduleSlotsLoading = signal(false);
+  protected readonly rescheduleSlotsQueried = signal(false);
+  protected readonly rescheduleSlotsError = signal<string | null>(null);
+  protected readonly rescheduleSaving = signal(false);
+  protected readonly confirmingCancelTicketId = signal<string | null>(null);
+  protected readonly confirmingSaleId = signal<string | null>(null);
+  protected readonly confirmingSaleCancel = signal(false);
+  protected readonly cancelSaving = signal(false);
   protected readonly voucherPreview = signal<Voucher[] | null>(null);
   protected readonly lastOpenedSaleId = signal<string | null>(null);
   protected readonly historyLoading = signal(true);
@@ -276,6 +291,7 @@ export class SalesWorkspace extends PagedDirectory {
     this.saleDetailLoading.set(true);
     this.saleDetailError.set(null);
     this.saleDetail.set(null);
+    this.clearTicketActionState();
     this.saleService
       .getSale(saleId)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -302,6 +318,7 @@ export class SalesWorkspace extends PagedDirectory {
     this.saleDetail.set(null);
     this.saleDetailError.set(null);
     this.lastOpenedSaleId.set(null);
+    this.clearTicketActionState();
   }
 
   protected openTicketVoucher(ticket: SaleTicketSummary, buyer: Buyer): void {
@@ -332,6 +349,226 @@ export class SalesWorkspace extends PagedDirectory {
 
   protected printVouchers(): void {
     window.print();
+  }
+
+  protected startReschedule(ticket: SaleTicketSummary): void {
+    if (this.rescheduleSaving() || this.cancelSaving()) {
+      return;
+    }
+
+    this.rescheduleTicketId.set(ticket.id);
+    this.rescheduleDateControl.setValue(this.parkDate() ?? ticket.usageDate);
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.rescheduleSlotsQueried.set(false);
+    this.rescheduleSlotsLoading.set(false);
+    this.rescheduleSlotsError.set(null);
+    this.confirmingCancelTicketId.set(null);
+    this.confirmingSaleCancel.set(false);
+    this.ticketActionError.set(null);
+    this.ticketActionSuccess.set(null);
+  }
+
+  protected closeReschedule(): void {
+    this.rescheduleTicketId.set(null);
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.rescheduleSlotsQueried.set(false);
+    this.rescheduleSlotsError.set(null);
+    this.ticketActionError.set(null);
+  }
+
+  protected loadRescheduleSlots(): void {
+    const ticket = this.findActionTicket(this.rescheduleTicketId());
+    if (ticket === null) {
+      return;
+    }
+
+    const date = this.rescheduleDateControl.getRawValue();
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.rescheduleSlotsQueried.set(false);
+    this.rescheduleSlotsError.set(null);
+    if (date.length === 0) {
+      this.rescheduleSlotsError.set('Selecciona una fecha.');
+      return;
+    }
+
+    if (!this.isWithinSaleWindow(date)) {
+      this.rescheduleSlotsError.set('La fecha debe estar dentro de los próximos 7 días.');
+      return;
+    }
+
+    const sequence = ++this.rescheduleSlotsSequence;
+    this.rescheduleSlotsLoading.set(true);
+    this.saleService.slots(ticket.rideId, date).subscribe({
+      next: (slots) => {
+        if (sequence !== this.rescheduleSlotsSequence) {
+          return;
+        }
+
+        this.rescheduleSlotsLoading.set(false);
+        this.rescheduleSlotsQueried.set(true);
+        this.rescheduleSlots.set(slots);
+        this.rescheduleSlotsContext.set({ rideId: ticket.rideId, date });
+      },
+      error: (error: unknown) => {
+        if (sequence !== this.rescheduleSlotsSequence) {
+          return;
+        }
+
+        this.rescheduleSlotsLoading.set(false);
+        this.rescheduleSlotsQueried.set(true);
+        this.rescheduleSlotsError.set(slotsErrorMessage(error));
+      },
+    });
+  }
+
+  protected isCurrentRescheduleSlot(ticket: SaleTicketSummary, slot: SaleSlot): boolean {
+    const context = this.rescheduleSlotsContext();
+    return (
+      context !== null &&
+      context.rideId === ticket.rideId &&
+      context.date === ticket.usageDate &&
+      slot.startTime === ticket.usageTime
+    );
+  }
+
+  protected rescheduleSlotDisabled(ticket: SaleTicketSummary, slot: SaleSlot): boolean {
+    return (
+      this.rescheduleSaving() ||
+      slot.isPast ||
+      slot.remaining === 0 ||
+      this.isCurrentRescheduleSlot(ticket, slot)
+    );
+  }
+
+  protected confirmReschedule(ticket: SaleTicketSummary, slot: SaleSlot): void {
+    const saleId = this.findSaleIdForTicket(ticket.id);
+    const context = this.rescheduleSlotsContext();
+    if (saleId === null || context === null || this.rescheduleSlotDisabled(ticket, slot)) {
+      return;
+    }
+
+    this.rescheduleSaving.set(true);
+    this.ticketActionError.set(null);
+    this.saleService
+      .rescheduleTicket(saleId, ticket.id, {
+        usageDate: context.date,
+        usageTime: slot.startTime,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.rescheduleSaving.set(false);
+          this.replaceActionTicket(updated);
+          this.rescheduleTicketId.set(null);
+          this.rescheduleSlots.set([]);
+          this.rescheduleSlotsContext.set(null);
+          this.rescheduleSlotsQueried.set(false);
+          this.ticketActionSuccess.set('Ticket reprogramado.');
+        },
+        error: (error: unknown) => {
+          this.rescheduleSaving.set(false);
+          this.ticketActionError.set(ticketActionErrorMessage(error));
+        },
+      });
+  }
+
+  protected requestCancelTicket(ticketId: string): void {
+    if (this.cancelSaving()) {
+      return;
+    }
+
+    this.rescheduleTicketId.set(null);
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.confirmingCancelTicketId.set(ticketId);
+    this.confirmingSaleCancel.set(false);
+    this.ticketActionError.set(null);
+    this.ticketActionSuccess.set(null);
+  }
+
+  protected dismissCancelTicket(): void {
+    if (!this.cancelSaving()) {
+      this.confirmingCancelTicketId.set(null);
+    }
+  }
+
+  protected confirmCancelTicket(ticketId: string): void {
+    const saleId = this.findSaleIdForTicket(ticketId);
+    if (saleId === null || this.cancelSaving()) {
+      return;
+    }
+
+    this.cancelSaving.set(true);
+    this.ticketActionError.set(null);
+    this.saleService.cancelTicket(saleId, ticketId).subscribe({
+      next: (cancellation) => {
+        this.cancelSaving.set(false);
+        this.confirmingCancelTicketId.set(null);
+        if (cancellation.saleCanceled) {
+          this.clearActionSale();
+          this.ticketActionSuccess.set('Ticket cancelado. La venta quedó cancelada.');
+        } else {
+          this.removeActionTicket(ticketId, cancellation.totalAmount);
+          this.ticketActionSuccess.set('Ticket cancelado.');
+        }
+
+        this.loadHistory(false);
+      },
+      error: (error: unknown) => {
+        this.cancelSaving.set(false);
+        this.ticketActionError.set(ticketActionErrorMessage(error));
+      },
+    });
+  }
+
+  protected requestCancelSale(saleId: string): void {
+    if (this.cancelSaving()) {
+      return;
+    }
+
+    this.rescheduleTicketId.set(null);
+    this.confirmingCancelTicketId.set(null);
+    this.confirmingSaleId.set(saleId);
+    this.confirmingSaleCancel.set(true);
+    this.ticketActionError.set(null);
+    this.ticketActionSuccess.set(null);
+  }
+
+  protected dismissCancelSale(): void {
+    if (!this.cancelSaving()) {
+      this.confirmingSaleCancel.set(false);
+      this.confirmingSaleId.set(null);
+    }
+  }
+
+  protected confirmCancelSale(): void {
+    const saleId = this.confirmingSaleId();
+    if (saleId === null || this.cancelSaving()) {
+      return;
+    }
+
+    this.cancelSaving.set(true);
+    this.ticketActionError.set(null);
+    this.saleService.cancelSale(saleId).subscribe({
+      next: () => {
+        this.cancelSaving.set(false);
+        this.confirmingSaleCancel.set(false);
+        this.confirmingSaleId.set(null);
+        this.clearActionSale();
+        this.ticketActionSuccess.set('Venta cancelada.');
+        this.loadHistory(false);
+      },
+      error: (error: unknown) => {
+        this.cancelSaving.set(false);
+        this.ticketActionError.set(ticketActionErrorMessage(error));
+      },
+    });
+  }
+
+  protected canCancelSale(tickets: SaleTicketSummary[]): boolean {
+    return tickets.length > 0 && tickets.every((ticket) => ticket.canCancel === true);
   }
 
   protected availableRemaining(slot: SaleSlot): number {
@@ -442,6 +679,7 @@ export class SalesWorkspace extends PagedDirectory {
         this.lastOpenedSaleId.set(null);
         this.cart.set([]);
         this.saleSuccessMessage.set('Venta registrada.');
+        this.clearTicketActionState();
         this.loadSlots();
         this.loadHistory(false);
         afterNextRender(() => this.saleSummaryTitle()?.nativeElement.focus(), {
@@ -461,6 +699,7 @@ export class SalesWorkspace extends PagedDirectory {
     this.buyerSuccessMessage.set(null);
     this.saleSuccessMessage.set(null);
     this.errorMessage.set(null);
+    this.clearTicketActionState();
   }
 
   protected quickRegisterBuyer(): void {
@@ -631,6 +870,97 @@ export class SalesWorkspace extends PagedDirectory {
     }
   }
 
+  private findSaleIdForTicket(ticketId: string): string | null {
+    const completed = this.completedSale();
+    if (completed?.tickets.some((ticket) => ticket.id === ticketId)) {
+      return completed.id;
+    }
+
+    const detail = this.saleDetail();
+    if (detail?.tickets.some((ticket) => ticket.id === ticketId)) {
+      return detail.id;
+    }
+
+    return null;
+  }
+
+  private findActionTicket(ticketId: string | null): SaleTicketSummary | null {
+    if (ticketId === null) {
+      return null;
+    }
+
+    return (
+      this.completedSale()?.tickets.find((ticket) => ticket.id === ticketId) ??
+      this.saleDetail()?.tickets.find((ticket) => ticket.id === ticketId) ??
+      null
+    );
+  }
+
+  private replaceActionTicket(updated: SaleTicketSummary): void {
+    const completed = this.completedSale();
+    if (completed !== null) {
+      this.completedSale.set({
+        ...completed,
+        tickets: completed.tickets.map((ticket) => (ticket.id === updated.id ? updated : ticket)),
+      });
+    }
+
+    const detail = this.saleDetail();
+    if (detail !== null) {
+      this.saleDetail.set({
+        ...detail,
+        tickets: detail.tickets.map((ticket) => (ticket.id === updated.id ? updated : ticket)),
+      });
+    }
+  }
+
+  private removeActionTicket(ticketId: string, totalAmount: number): void {
+    const completed = this.completedSale();
+    if (completed !== null) {
+      this.completedSale.set({
+        ...completed,
+        totalAmount,
+        tickets: completed.tickets.filter((ticket) => ticket.id !== ticketId),
+      });
+    }
+
+    const detail = this.saleDetail();
+    if (detail !== null) {
+      this.saleDetail.set({
+        ...detail,
+        totalAmount,
+        tickets: detail.tickets.filter((ticket) => ticket.id !== ticketId),
+      });
+    }
+  }
+
+  private clearActionSale(): void {
+    this.completedSale.set(null);
+    this.saleDetail.set(null);
+    this.saleDetailError.set(null);
+    this.lastOpenedSaleId.set(null);
+    this.rescheduleTicketId.set(null);
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.rescheduleSlotsQueried.set(false);
+    this.confirmingCancelTicketId.set(null);
+    this.confirmingSaleId.set(null);
+    this.confirmingSaleCancel.set(false);
+  }
+
+  private clearTicketActionState(): void {
+    this.ticketActionSuccess.set(null);
+    this.ticketActionError.set(null);
+    this.rescheduleTicketId.set(null);
+    this.rescheduleSlots.set([]);
+    this.rescheduleSlotsContext.set(null);
+    this.rescheduleSlotsQueried.set(false);
+    this.rescheduleSlotsError.set(null);
+    this.confirmingCancelTicketId.set(null);
+    this.confirmingSaleId.set(null);
+    this.confirmingSaleCancel.set(false);
+  }
+
   private clearSlots(): void {
     this.slotsSequence++;
     this.slots.set([]);
@@ -720,6 +1050,11 @@ interface SlotsContext {
   date: string;
 }
 
+interface RescheduleSlotsContext {
+  rideId: string;
+  date: string;
+}
+
 function slotsErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const problem = error.error as { detail?: string; title?: string } | null;
@@ -731,6 +1066,19 @@ function slotsErrorMessage(error: unknown): string {
   }
 
   return 'No se pudieron cargar las franjas. Intenta nuevamente.';
+}
+
+function ticketActionErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const problem = error.error as {
+      detail?: string;
+      errors?: Record<string, string[]>;
+    } | null;
+    const firstError = problem?.errors ? Object.values(problem.errors).flat()[0] : undefined;
+    return firstError ?? problem?.detail ?? 'No se pudo completar la acción. Intenta nuevamente.';
+  }
+
+  return 'No se pudo completar la acción. Intenta nuevamente.';
 }
 
 function saleErrorMessage(error: unknown): string {

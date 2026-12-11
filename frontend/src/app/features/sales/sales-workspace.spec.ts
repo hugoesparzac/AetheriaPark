@@ -1998,6 +1998,165 @@ describe('SalesWorkspace', () => {
     expect(root.querySelector('.detail-error')).toBeNull();
     httpMock.verify();
   });
+
+  it('salesWorkspace_ReschedulesFromCompletedSaleSummaryAndVoucherShowsNewTurn', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock
+      .expectOne('/api/sales/rides')
+      .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-buyer-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales/buyers?search=ada').flush([
+      {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="select-sales-buyer"]') as HTMLButtonElement).click();
+    const rideSelect = root.querySelector('#sales-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-1';
+    rideSelect.dispatchEvent(new Event('change'));
+    setInputValue(root, '#sales-date', '2026-12-08');
+    (root.querySelector('#load-slots') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-08').flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 5,
+        remaining: 5,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="sales-slot"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root.querySelector('#submit-sale') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne({ method: 'POST', url: '/api/sales' }).flush({
+      id: 'sale-1',
+      buyer: {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'BUY-001',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+      saleDate: '2026-12-07T18:00:00Z',
+      totalAmount: 20,
+      tickets: [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261207-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-08',
+          usageTime: '10:00:00',
+          unitPrice: 20,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-08').flush([
+      {
+        startTime: '10:00:00',
+        endTime: '10:30:00',
+        capacity: 5,
+        remaining: 4,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    (
+      root.querySelector(
+        '[data-testid="sale-summary"] [data-testid="reschedule-ticket"]'
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-09');
+    (root.querySelector('[data-testid="load-reschedule-slots"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-09').flush([
+      {
+        startTime: '08:00:00',
+        endTime: '08:30:00',
+        capacity: 5,
+        remaining: 5,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="reschedule-slot"] button') as HTMLButtonElement).click();
+    const rescheduleRequest = httpMock.expectOne({
+      method: 'POST',
+      url: '/api/sales/sale-1/tickets/ticket-1/reschedule',
+    });
+    expect(rescheduleRequest.request.body).toEqual({
+      usageDate: '2026-12-09',
+      usageTime: '08:00:00',
+    });
+    rescheduleRequest.flush({
+      id: 'ticket-1',
+      ticketCode: 'AP-20261207-AAAAAAAA',
+      rideId: 'ride-1',
+      rideName: 'Carrusel',
+      usageDate: '2026-12-09',
+      usageTime: '08:00:00',
+      unitPrice: 20,
+      rescheduleCount: 1,
+      checkedInAt: null,
+      canReschedule: false,
+      canCancel: true,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const summary = root.querySelector('[data-testid="sale-summary"]') as HTMLElement;
+    expect(summary.textContent).toContain('09/12/2026');
+    expect(summary.textContent).toContain('08:00');
+    expect(
+      (root.querySelector('[data-testid="ticket-action-success"]') as HTMLElement).textContent
+    ).toContain('Ticket reprogramado.');
+    (
+      root.querySelector('[data-testid="preview-sale-ticket-voucher"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const voucher = root.querySelector('[data-testid="voucher-preview"]') as HTMLElement;
+    expect(voucher.textContent).toContain('09/12/2026');
+    expect(voucher.textContent).toContain('08:00');
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {
