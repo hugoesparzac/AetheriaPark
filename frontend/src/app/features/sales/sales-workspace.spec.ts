@@ -2286,6 +2286,109 @@ describe('SalesWorkspace', () => {
     ).toContain('Ticket reprogramado.');
     httpMock.verify();
   });
+  it('salesWorkspace_CancelsTicketAfterInlineConfirmationAndUpdatesTotal', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await openSaleDetail(
+      httpMock,
+      root,
+      fixture,
+      [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+        {
+          id: 'ticket-2',
+          ticketCode: 'AP-20261211-BBBBBBBB',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:30:00',
+          unitPrice: 22.75,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+      ],
+      45.5
+    );
+
+    // Act
+    const cancelButtons = root.querySelectorAll(
+      '[data-testid="sale-detail"] [data-testid="cancel-ticket"]'
+    ) as NodeListOf<HTMLButtonElement>;
+    cancelButtons[0].click();
+    fixture.detectChanges();
+
+    // Assert
+    const confirmation = root.querySelector(
+      '[data-testid="cancel-ticket-confirmation"]'
+    ) as HTMLElement;
+    expect(confirmation.textContent).toContain('¿Cancelar este ticket? Se liberará su lugar.');
+    httpMock.expectNone({
+      method: 'DELETE',
+      url: '/api/sales/sale-1/tickets/ticket-1',
+    });
+
+    // Act
+    (root.querySelector('[data-testid="confirm-cancel-ticket"]') as HTMLButtonElement).click();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/sales/sale-1/tickets/ticket-1' })
+      .flush({ totalAmount: 22.75, saleCanceled: false });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 22.75,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const detail = root.querySelector('[data-testid="sale-detail"]') as HTMLElement;
+    expect(detail.textContent).toContain('22.75');
+    expect(detail.textContent).not.toContain('AP-20261211-AAAAAAAA');
+    expect(detail.textContent).toContain('AP-20261211-BBBBBBBB');
+    expect(root.querySelectorAll('[data-testid="sale-detail-ticket"]').length).toBe(1);
+    expect(root.querySelector('[data-testid="cancel-ticket-confirmation"]')).toBeNull();
+    expect(
+      (root.querySelector('[data-testid="ticket-action-success"]') as HTMLElement).textContent
+    ).toContain('Ticket cancelado.');
+    httpMock.verify();
+  });
 });
 
 async function openSaleDetail(
