@@ -115,6 +115,33 @@ public sealed class GetSaleDetailTests
         Assert.Equal("La venta no existe o fue cancelada.", exception.Message);
     }
 
+    [Fact]
+    public async Task GetSaleAsync_ThrowsForbiddenForUnrelatedSale()
+    {
+        // Arrange
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = Guid.CreateVersion7(),
+            SaleDate = new DateTimeOffset(2026, 12, 11, 18, 30, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        FakeSaleRepository repository = new() { Sale = sale };
+        SaleService service = CreateService(repository);
+
+        // Act
+        SaleAccessDeniedException exception = await Assert.ThrowsAsync<SaleAccessDeniedException>(
+            () => service.GetSaleAsync(
+                Guid.CreateVersion7(),
+                saleId,
+                CancellationToken.None));
+
+        // Assert
+        Assert.Equal("No tienes acceso a esta venta.", exception.Message);
+    }
+
     private static SaleService CreateService(FakeSaleRepository repository)
     {
         ParkClock parkClock = new(
