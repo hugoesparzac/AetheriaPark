@@ -1176,6 +1176,223 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
 
     private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 
+    [Fact]
+    public async Task GetSaleDetail_ProjectsRescheduleAndCancellationEligibility()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-ELIGIBILITY-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride assignedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        Ride unassignedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Montaña {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule assignedSchedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = assignedRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        RideSchedule unassignedSchedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = unassignedRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = assignedRide.Id,
+        };
+        DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+        var parkDate = DateOnly.FromDateTime(parkNow.DateTime);
+        var within24HoursTime = new TimeOnly(
+            parkNow.Hour,
+            parkNow.Minute,
+            parkNow.Second);
+        var saleId = Guid.CreateVersion7();
+        var eligibleTicketId = Guid.CreateVersion7();
+        var checkedInTicketId = Guid.CreateVersion7();
+        var within24HoursTicketId = Guid.CreateVersion7();
+        var rescheduledTicketId = Guid.CreateVersion7();
+        var unassignedTicketId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 150m,
+        };
+        Ticket eligibleTicket = CreateActionTicket(
+            eligibleTicketId,
+            saleId,
+            assignedRide.Id,
+            parkDate.AddDays(2),
+            new TimeOnly(10, 0));
+        Ticket checkedInTicket = CreateActionTicket(
+            checkedInTicketId,
+            saleId,
+            assignedRide.Id,
+            parkDate.AddDays(2),
+            new TimeOnly(11, 0));
+        checkedInTicket.CheckedInAt = DateTimeOffset.UtcNow.AddMinutes(-30);
+        checkedInTicket.CheckedInByEmployeeId = employeeId;
+        Ticket within24HoursTicket = CreateActionTicket(
+            within24HoursTicketId,
+            saleId,
+            assignedRide.Id,
+            parkDate.AddDays(1),
+            within24HoursTime);
+        Ticket rescheduledTicket = CreateActionTicket(
+            rescheduledTicketId,
+            saleId,
+            assignedRide.Id,
+            parkDate.AddDays(2),
+            new TimeOnly(12, 0));
+        rescheduledTicket.RescheduleCount = 1;
+        Ticket unassignedTicket = CreateActionTicket(
+            unassignedTicketId,
+            saleId,
+            unassignedRide.Id,
+            parkDate.AddDays(2),
+            new TimeOnly(13, 0));
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            db.Rides.AddRange(assignedRide, unassignedRide);
+            db.RideSchedules.AddRange(assignedSchedule, unassignedSchedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = db.Sales.Add(sale);
+            db.Tickets.AddRange(
+                eligibleTicket,
+                checkedInTicket,
+                within24HoursTicket,
+                rescheduledTicket,
+                unassignedTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        SaleDetailResponse? detail =
+            await response.Content.ReadFromJsonAsync<SaleDetailResponse>();
+        Assert.NotNull(detail);
+        Assert.Equal(150m, detail.TotalAmount);
+        Assert.Equal(5, detail.Tickets.Count);
+        SaleTicketResponse eligible = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == eligibleTicketId);
+        Assert.True(eligible.CanReschedule);
+        Assert.True(eligible.CanCancel);
+        Assert.Equal(0, eligible.RescheduleCount);
+        Assert.Null(eligible.CheckedInAt);
+        SaleTicketResponse checkedIn = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == checkedInTicketId);
+        Assert.False(checkedIn.CanReschedule);
+        Assert.False(checkedIn.CanCancel);
+        Assert.NotNull(checkedIn.CheckedInAt);
+        SaleTicketResponse within24Hours = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == within24HoursTicketId);
+        Assert.False(within24Hours.CanReschedule);
+        Assert.False(within24Hours.CanCancel);
+        SaleTicketResponse rescheduled = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == rescheduledTicketId);
+        Assert.False(rescheduled.CanReschedule);
+        Assert.True(rescheduled.CanCancel);
+        Assert.Equal(1, rescheduled.RescheduleCount);
+        SaleTicketResponse unassigned = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == unassignedTicketId);
+        Assert.False(unassigned.CanReschedule);
+        Assert.False(unassigned.CanCancel);
+
+        // Act
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/sales",
+            new
+            {
+                BuyerId = buyer.Id,
+                Tickets = new[]
+                {
+                    new
+                    {
+                        RideId = assignedRide.Id,
+                        UsageDate = parkDate.AddDays(2).ToString(
+                            "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture),
+                        UsageTime = "14:00:00",
+                    },
+                },
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        SaleResponse? created = await createResponse.Content.ReadFromJsonAsync<SaleResponse>();
+        Assert.NotNull(created);
+        SaleTicketResponse createdTicket = Assert.Single(created.Tickets);
+        Assert.True(createdTicket.CanReschedule);
+        Assert.True(createdTicket.CanCancel);
+        Assert.Equal(0, createdTicket.RescheduleCount);
+        Assert.Null(createdTicket.CheckedInAt);
+    }
+
+    private static Ticket CreateActionTicket(
+        Guid ticketId,
+        Guid saleId,
+        Guid rideId,
+        DateOnly usageDate,
+        TimeOnly usageTime) =>
+        new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = rideId,
+            TicketCode = $"AP-ELIGIBLE-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = usageTime,
+            UnitPrice = 30m,
+        };
+
     private static DateOnly GetParkDate()
     {
         DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
