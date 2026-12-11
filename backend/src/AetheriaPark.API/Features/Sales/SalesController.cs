@@ -14,6 +14,7 @@ public sealed class SalesController(
     BuyerService buyerService,
     BuyerRequestValidator buyerRequestValidator,
     SaleRequestValidator saleRequestValidator,
+    SaleTicketRescheduleRequestValidator saleTicketRescheduleRequestValidator,
     SaleService saleService) : AetheriaParkControllerBase
 {
     private const int BuyerSearchLimit = 20;
@@ -223,6 +224,91 @@ public sealed class SalesController(
             request!,
             cancellationToken);
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    [HttpPost("{saleId:guid}/tickets/{ticketId:guid}/reschedule")]
+    [ProducesResponseType<SaleTicketResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SaleTicketResponse>> RescheduleTicket(
+        Guid saleId,
+        Guid ticketId,
+        [FromBody] SaleTicketRescheduleRequest? request,
+        CancellationToken cancellationToken)
+    {
+        ActionResult? validationProblem = await ValidateRequestAsync(
+            saleTicketRescheduleRequestValidator,
+            request,
+            cancellationToken);
+        if (validationProblem is not null)
+        {
+            return validationProblem;
+        }
+
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        SaleTicketResponse response = await saleService.RescheduleTicketAsync(
+            employeeId.Value,
+            saleId,
+            ticketId,
+            request!,
+            cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpDelete("{saleId:guid}/tickets/{ticketId:guid}")]
+    [ProducesResponseType<SaleTicketCancellationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SaleTicketCancellationResponse>> CancelTicket(
+        Guid saleId,
+        Guid ticketId,
+        CancellationToken cancellationToken)
+    {
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        SaleTicketCancellationResponse response = await saleService.CancelTicketAsync(
+            employeeId.Value,
+            saleId,
+            ticketId,
+            cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpDelete("{saleId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelSale(
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        await saleService.CancelSaleAsync(
+            employeeId.Value,
+            saleId,
+            cancellationToken);
+        return NoContent();
     }
 
     private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
