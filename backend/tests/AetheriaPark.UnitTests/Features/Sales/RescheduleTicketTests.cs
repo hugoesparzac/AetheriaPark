@@ -1,0 +1,106 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Sales;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
+using Microsoft.Extensions.Options;
+
+namespace AetheriaPark.UnitTests.Features.Sales;
+
+public sealed class RescheduleTicketTests
+{
+    [Fact]
+    public async Task RescheduleTicket_MovesSlotConsumesSingleRescheduleAndPreservesCodePriceAndTotal()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-AAAAAAAA",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        SaleTicketResponse response = await service.RescheduleTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            new SaleTicketRescheduleRequest(
+                new DateOnly(2026, 12, 9),
+                new TimeOnly(8, 0)),
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 9), response.UsageDate);
+        Assert.Equal(new TimeOnly(8, 0), response.UsageTime);
+        Assert.Equal(1, response.RescheduleCount);
+        Assert.Equal("AP-20261207-AAAAAAAA", response.TicketCode);
+        Assert.Equal(25.25m, response.UnitPrice);
+        Assert.False(response.CanReschedule);
+        Assert.True(response.CanCancel);
+        Assert.Equal(new DateOnly(2026, 12, 9), ticket.UsageDate);
+        Assert.Equal(new TimeOnly(8, 0), ticket.UsageTime);
+        Assert.Equal(1, ticket.RescheduleCount);
+        Assert.Equal(25.25m, sale.TotalAmount);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal([ride.Id], repository.LockedRideIds);
+        Assert.Equal(1, repository.SaveCalls);
+        Assert.Equal(1, repository.CommitCalls);
+        Assert.Equal(1, repository.SaveCallsAtCommit);
+    }
+
+    private static SaleService CreateService(SaleActionFakeRepository repository)
+    {
+        ParkClock parkClock = new(
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero)),
+            Options.Create(new ParkOptions { TimeZoneId = "America/Mexico_City" }));
+        return new SaleService(repository, parkClock, new TicketCodeGenerator());
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}
