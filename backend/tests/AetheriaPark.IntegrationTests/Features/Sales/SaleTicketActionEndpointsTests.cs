@@ -24,6 +24,18 @@ namespace AetheriaPark.IntegrationTests.Features.Sales;
 public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
     : IAsyncLifetime
 {
+    public enum InvalidAction
+    {
+        RescheduleWithin24Hours,
+        RescheduleCheckedIn,
+        RescheduleAlreadyRescheduled,
+        RescheduleFullSlot,
+        RescheduleOutsideWindow,
+        RescheduleInactiveRide,
+        CancelWithin24Hours,
+        CancelUnassignedRide,
+        CancelSaleWithIneligibleTicket,
+    }
     private readonly DbContextOptions<AetheriaParkDbContext> _options =
         new DbContextOptionsBuilder<AetheriaParkDbContext>()
             .UseNpgsql(fixture.ConnectionString)
@@ -691,6 +703,251 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         Assert.NotNull(history);
         Assert.DoesNotContain(history.Items, item => item.Id == saleId);
         Assert.Equal(0, history.TotalCount);
+    }
+
+    [Theory]
+    [InlineData(
+        InvalidAction.RescheduleWithin24Hours,
+        HttpStatusCode.Conflict,
+        "Acción no permitida",
+        "Solo puedes reprogramar tickets con más de 24 horas de anticipación.")]
+    [InlineData(
+        InvalidAction.RescheduleCheckedIn,
+        HttpStatusCode.Conflict,
+        "Acción no permitida",
+        "El ticket ya fue utilizado y no puede reprogramarse.")]
+    [InlineData(
+        InvalidAction.RescheduleAlreadyRescheduled,
+        HttpStatusCode.Conflict,
+        "Acción no permitida",
+        "El ticket ya fue reprogramado una vez.")]
+    [InlineData(
+        InvalidAction.RescheduleFullSlot,
+        HttpStatusCode.Conflict,
+        "Franja no disponible",
+        "La franja seleccionada ya no tiene capacidad disponible.")]
+    [InlineData(
+        InvalidAction.RescheduleOutsideWindow,
+        HttpStatusCode.BadRequest,
+        "Fecha fuera de ventana",
+        "La fecha de uso debe estar entre la fecha actual del parque y 7 días posteriores.")]
+    [InlineData(
+        InvalidAction.RescheduleInactiveRide,
+        HttpStatusCode.BadRequest,
+        "Atracción no disponible",
+        "La atracción no está disponible para la venta.")]
+    [InlineData(
+        InvalidAction.CancelWithin24Hours,
+        HttpStatusCode.Conflict,
+        "Acción no permitida",
+        "Solo puedes cancelar tickets con más de 24 horas de anticipación.")]
+    [InlineData(
+        InvalidAction.CancelUnassignedRide,
+        HttpStatusCode.Forbidden,
+        "Acceso denegado",
+        "No tienes acceso a esta atracción.")]
+    [InlineData(
+        InvalidAction.CancelSaleWithIneligibleTicket,
+        HttpStatusCode.Conflict,
+        "Acción no permitida",
+        "El ticket ya fue utilizado y no puede cancelarse.")]
+    public async Task TicketActions_RejectInvalidRequestsWithSpanishProblemsAndNoWrites(
+        InvalidAction action,
+        HttpStatusCode expectedStatus,
+        string expectedTitle,
+        string expectedDetail)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-INVALID-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = action != InvalidAction.RescheduleInactiveRide,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = action == InvalidAction.RescheduleFullSlot ? 1 : 10,
+        };
+        DateOnly parkDate = GetParkDate();
+        DateOnly usageDate = parkDate.AddDays(2);
+        var usageTime = new TimeOnly(10, 0);
+        var targetTime = new TimeOnly(8, 0);
+        if (action is InvalidAction.RescheduleWithin24Hours
+            or InvalidAction.CancelWithin24Hours)
+        {
+            DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
+                DateTimeOffset.UtcNow,
+                TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City"));
+            usageDate = DateOnly.FromDateTime(parkNow.DateTime).AddDays(1);
+            usageTime = new TimeOnly(
+                parkNow.Hour,
+                parkNow.Minute,
+                parkNow.Second);
+        }
+
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = action == InvalidAction.CancelSaleWithIneligibleTicket ? 60m : 30m,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-INVALID-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = usageTime,
+            UnitPrice = 30m,
+            RescheduleCount = action == InvalidAction.RescheduleAlreadyRescheduled
+                ? (short)1
+                : (short)0,
+            CheckedInAt = action is InvalidAction.RescheduleCheckedIn
+                or InvalidAction.CancelSaleWithIneligibleTicket
+                ? new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero)
+                : null,
+        };
+        if (ticket.CheckedInAt is not null)
+        {
+            ticket.CheckedInByEmployeeId = employeeId;
+        }
+
+        List<Ticket> extraTickets = [];
+        if (action == InvalidAction.RescheduleFullSlot)
+        {
+            extraTickets.Add(new Ticket
+            {
+                Id = Guid.CreateVersion7(),
+                SaleId = saleId,
+                RideId = ride.Id,
+                TicketCode = $"AP-BLOCKING-{Guid.CreateVersion7():N}"[..32],
+                UsageDate = usageDate,
+                UsageTime = targetTime,
+                UnitPrice = 30m,
+            });
+        }
+
+        if (action == InvalidAction.CancelSaleWithIneligibleTicket)
+        {
+            extraTickets.Add(new Ticket
+            {
+                Id = Guid.CreateVersion7(),
+                SaleId = saleId,
+                RideId = ride.Id,
+                TicketCode = $"AP-ELIGIBLE-{Guid.CreateVersion7():N}"[..32],
+                UsageDate = usageDate,
+                UsageTime = new TimeOnly(11, 0),
+                UnitPrice = 30m,
+            });
+        }
+
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            if (action != InvalidAction.CancelUnassignedRide)
+            {
+                _ = db.EmployeeRides.Add(assignment);
+            }
+
+            _ = db.Sales.Add(sale);
+            _ = db.Tickets.Add(ticket);
+            db.Tickets.AddRange(extraTickets);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        DateOnly targetDate = action == InvalidAction.RescheduleOutsideWindow
+            ? parkDate.AddDays(8)
+            : parkDate.AddDays(2);
+        HttpResponseMessage response;
+        if (action is InvalidAction.CancelWithin24Hours
+            or InvalidAction.CancelUnassignedRide)
+        {
+            response = await client.DeleteAsync(
+                new Uri($"/api/sales/{saleId}/tickets/{ticketId}", UriKind.Relative));
+        }
+        else if (action == InvalidAction.CancelSaleWithIneligibleTicket)
+        {
+            response = await client.DeleteAsync(
+                new Uri($"/api/sales/{saleId}", UriKind.Relative));
+        }
+        else
+        {
+            response = await client.PostAsJsonAsync(
+                $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+                new
+                {
+                    UsageDate = targetDate.ToString(
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture),
+                    UsageTime = targetTime.ToString(
+                        "HH:mm:ss",
+                        CultureInfo.InvariantCulture),
+                });
+        }
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        ProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(expectedTitle, problem.Title);
+        Assert.Equal(expectedDetail, problem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Ticket storedTicket = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == ticketId);
+        Assert.Null(storedTicket.DeletedAt);
+        Assert.Equal(usageDate, storedTicket.UsageDate);
+        Assert.Equal(usageTime, storedTicket.UsageTime);
+        Assert.Equal(
+            action == InvalidAction.RescheduleAlreadyRescheduled ? 1 : 0,
+            storedTicket.RescheduleCount);
+        Sale storedSale = await readDb.Sales
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == saleId);
+        Assert.Null(storedSale.DeletedAt);
+        Assert.Equal(sale.TotalAmount, storedSale.TotalAmount);
+        foreach (Ticket extraTicket in extraTickets)
+        {
+            Ticket storedExtra = await readDb.Tickets
+                .IgnoreQueryFilters()
+                .SingleAsync(stored => stored.Id == extraTicket.Id);
+            Assert.Null(storedExtra.DeletedAt);
+        }
     }
 
     private static DateOnly GetParkDate()
