@@ -318,6 +318,130 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         Assert.Equal(1, ticketsAtOriginalSlots);
     }
 
+    [Fact]
+    public async Task CancelTicket_RecalculatesTotalAndFreesSlotCapacity()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-CANCEL-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        DateOnly usageDate = GetParkDate().AddDays(2);
+        var canceledTime = new TimeOnly(10, 0);
+        var remainingTime = new TimeOnly(10, 30);
+        var saleId = Guid.CreateVersion7();
+        var canceledTicketId = Guid.CreateVersion7();
+        var remainingTicketId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 60m,
+        };
+        Ticket canceledTicket = new()
+        {
+            Id = canceledTicketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-CANCEL-A-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = canceledTime,
+            UnitPrice = 30m,
+        };
+        Ticket remainingTicket = new()
+        {
+            Id = remainingTicketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-CANCEL-B-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = remainingTime,
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            _ = db.Sales.Add(sale);
+            db.Tickets.AddRange(canceledTicket, remainingTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/sales/{saleId}/tickets/{canceledTicketId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        SaleTicketCancellationResponse? cancellation =
+            await response.Content.ReadFromJsonAsync<SaleTicketCancellationResponse>();
+        Assert.NotNull(cancellation);
+        Assert.Equal(30m, cancellation.TotalAmount);
+        Assert.False(cancellation.SaleCanceled);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Ticket storedCanceled = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == canceledTicketId);
+        Assert.NotNull(storedCanceled.DeletedAt);
+        Assert.NotNull(storedCanceled.UpdatedAt);
+        Ticket storedRemaining = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == remainingTicketId);
+        Assert.Null(storedRemaining.DeletedAt);
+        Sale storedSale = await readDb.Sales.SingleAsync(stored => stored.Id == saleId);
+        Assert.Equal(30m, storedSale.TotalAmount);
+        Assert.Equal(
+            0,
+            await readDb.Tickets.CountAsync(stored =>
+                stored.RideId == ride.Id
+                && stored.UsageDate == usageDate
+                && stored.UsageTime == canceledTime));
+        Assert.Equal(
+            1,
+            await readDb.Tickets.CountAsync(stored =>
+                stored.RideId == ride.Id
+                && stored.UsageDate == usageDate
+                && stored.UsageTime == remainingTime));
+    }
+
     private static DateOnly GetParkDate()
     {
         DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
