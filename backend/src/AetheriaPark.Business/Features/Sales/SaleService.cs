@@ -233,6 +233,59 @@ public sealed class SaleService(
             isAssigned: true);
     }
 
+    public async Task<SaleTicketCancellationResponse> CancelTicketAsync(
+        Guid employeeId,
+        Guid saleId,
+        Guid ticketId,
+        CancellationToken cancellationToken)
+    {
+        Sale sale = await saleRepository.FindSaleForActionReadAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket ticket = FindActiveTicket(sale, ticketId);
+        _ = await EnsureTicketActionAccessAsync(
+            employeeId,
+            ticket,
+            cancellationToken);
+        DateTimeOffset now = parkClock.Now;
+        ValidateCancellationEligibility(ticket, now);
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            [ticket.RideId],
+            cancellationToken);
+
+        Sale trackedSale = await saleRepository.FindSaleForActionAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket trackedTicket = FindActiveTicket(trackedSale, ticketId);
+        _ = await EnsureTicketActionAccessAsync(
+            employeeId,
+            trackedTicket,
+            cancellationToken);
+        ValidateCancellationEligibility(trackedTicket, now);
+
+        saleRepository.RemoveTicket(trackedTicket);
+        var remainingTickets = trackedSale.Tickets
+            .Where(candidate =>
+                candidate.Id != trackedTicket.Id && candidate.DeletedAt == null)
+            .ToList();
+        bool saleCanceled = remainingTickets.Count == 0;
+        trackedSale.TotalAmount = remainingTickets.Sum(candidate => candidate.UnitPrice);
+        if (saleCanceled)
+        {
+            saleRepository.RemoveSale(trackedSale);
+        }
+
+        await SaveActionChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
+
+        return new SaleTicketCancellationResponse(
+            trackedSale.TotalAmount,
+            saleCanceled);
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,
@@ -463,6 +516,23 @@ public sealed class SaleService(
         {
             throw new SaleSlotUnavailableException(
                 "La franja seleccionada ya pasó. Elige una franja futura.");
+        }
+    }
+
+    private static void ValidateCancellationEligibility(
+        Ticket ticket,
+        DateTimeOffset now)
+    {
+        if (ticket.CheckedInAt is not null)
+        {
+            throw new TicketActionNotAllowedException(
+                "El ticket ya fue utilizado y no puede cancelarse.");
+        }
+
+        if (!HasMoreThan24Hours(now, ticket.UsageDate, ticket.UsageTime))
+        {
+            throw new TicketActionNotAllowedException(
+                "Solo puedes cancelar tickets con más de 24 horas de anticipación.");
         }
     }
 
