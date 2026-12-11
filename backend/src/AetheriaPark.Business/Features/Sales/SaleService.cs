@@ -123,6 +123,42 @@ public sealed class SaleService(
             totalCount);
     }
 
+    public async Task<SaleDetailResponse> GetSaleAsync(
+        Guid employeeId,
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Sale sale = await saleRepository.FindSaleAsync(saleId, cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        if (sale.EmployeeId != employeeId)
+        {
+            List<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
+                employeeId,
+                cancellationToken);
+            if (!sale.Tickets.Any(ticket => assignedRideIds.Contains(ticket.RideId)))
+            {
+                throw new SaleAccessDeniedException("No tienes acceso a esta venta.");
+            }
+        }
+
+        return new SaleDetailResponse(
+            sale.Id,
+            $"{sale.Employee.FirstName} {sale.Employee.LastName}",
+            ToBuyerResponse(sale.Buyer),
+            sale.SaleDate,
+            sale.TotalAmount,
+            sale.Tickets
+                .Select(ticket => new SaleTicketResponse(
+                    ticket.Id,
+                    ticket.TicketCode,
+                    ticket.RideId,
+                    ticket.Ride.Name,
+                    ticket.UsageDate,
+                    ticket.UsageTime,
+                    ticket.UnitPrice))
+                .ToList());
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,

@@ -108,6 +108,14 @@ public sealed class GetSalesPageTests
             return Task.FromResult(Rows);
         }
 
+        public Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken) =>
+            Task.FromResult<Sale?>(null);
+
+        public Task<List<Guid>> GetAssignedRideIdsAsync(
+            Guid employeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<Guid>>([]);
+
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,
             CancellationToken cancellationToken) =>

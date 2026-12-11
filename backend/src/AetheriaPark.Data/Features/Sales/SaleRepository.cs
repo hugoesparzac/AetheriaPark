@@ -45,6 +45,26 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                 sale.Tickets.Count))
             .ToListAsync(cancellationToken);
 
+    public Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken) =>
+        dbContext.Sales
+            .AsNoTracking()
+            .Include(sale => sale.Buyer)
+            .Include(sale => sale.Employee)
+            .Include(sale => sale.Tickets)
+            .ThenInclude(ticket => ticket.Ride)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(sale => sale.Id == saleId, cancellationToken);
+
+    public Task<List<Guid>> GetAssignedRideIdsAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment => assignment.EmployeeId == employeeId)
+            .Select(assignment => assignment.RideId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken) =>
