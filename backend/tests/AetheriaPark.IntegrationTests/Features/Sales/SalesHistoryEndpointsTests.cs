@@ -12,6 +12,7 @@ using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -166,6 +167,66 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             Assert.Equal(expectedBuyerName, item.BuyerFullName);
             Assert.Equal(1, page.TotalCount);
         }
+    }
+
+    [Theory]
+    [InlineData(0, 10, "La página debe ser mayor o igual a 1.")]
+    [InlineData(1, 25, "El tamaño de página debe ser 10, 30 o 100.")]
+    public async Task GetSales_RejectsInvalidPaginationInSpanish(
+        int page,
+        int pageSize,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/sales?page={page}&pageSize={pageSize}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.Contains(
+            problem.Errors.SelectMany(entry => entry.Value),
+            message => message == expectedMessage);
+    }
+
+    [Fact]
+    public async Task GetSales_RejectsOversizedSearchInSpanish()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        string search = new('a', 256);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri(
+                $"/api/sales?page=1&pageSize=10&search={Uri.EscapeDataString(search)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Datos inválidos", problem.Title);
+        Assert.Contains(
+            problem.Errors.SelectMany(entry => entry.Value),
+            message => message == "La búsqueda no debe superar 255 caracteres.");
     }
 
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>

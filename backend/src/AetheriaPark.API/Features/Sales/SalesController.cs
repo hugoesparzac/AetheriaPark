@@ -36,6 +36,14 @@ public sealed class SalesController(
             return paginationProblem;
         }
 
+        if (search is { Length: > MaxSearchLength })
+        {
+            ModelState.AddModelError(
+                nameof(search),
+                "La búsqueda no debe superar 255 caracteres.");
+            return BadRequest(CreateValidationProblem());
+        }
+
         Guid? employeeId = ActorEmployeeId;
         if (employeeId is null)
         {
