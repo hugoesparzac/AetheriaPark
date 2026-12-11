@@ -551,6 +551,148 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         Assert.Equal(0, history.TotalCount);
     }
 
+    [Fact]
+    public async Task CancelSale_CascadesSoftDeleteAndFreesAllSlotCapacity()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-SALE-CANCEL-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride firstRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        Ride secondRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Montaña {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule firstSchedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = firstRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        RideSchedule secondSchedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = secondRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        EmployeeRide firstAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = firstRide.Id,
+        };
+        EmployeeRide secondAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = secondRide.Id,
+        };
+        DateOnly usageDate = GetParkDate().AddDays(2);
+        var saleId = Guid.CreateVersion7();
+        var firstTicketId = Guid.CreateVersion7();
+        var secondTicketId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 60m,
+        };
+        Ticket firstTicket = new()
+        {
+            Id = firstTicketId,
+            SaleId = saleId,
+            RideId = firstRide.Id,
+            TicketCode = $"AP-SALE-CANCEL-A-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 30m,
+        };
+        Ticket secondTicket = new()
+        {
+            Id = secondTicketId,
+            SaleId = saleId,
+            RideId = secondRide.Id,
+            TicketCode = $"AP-SALE-CANCEL-B-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = new TimeOnly(11, 0),
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            db.Rides.AddRange(firstRide, secondRide);
+            db.RideSchedules.AddRange(firstSchedule, secondSchedule);
+            db.EmployeeRides.AddRange(firstAssignment, secondAssignment);
+            _ = db.Sales.Add(sale);
+            db.Tickets.AddRange(firstTicket, secondTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.DeleteAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await using AetheriaParkDbContext readDb = new(_options);
+        Sale storedSale = await readDb.Sales
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == saleId);
+        Assert.NotNull(storedSale.DeletedAt);
+        List<Ticket> storedTickets = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .Where(stored => stored.SaleId == saleId)
+            .ToListAsync();
+        Assert.Equal(2, storedTickets.Count);
+        Assert.All(storedTickets, storedTicket => Assert.NotNull(storedTicket.DeletedAt));
+        Assert.Equal(0, await readDb.Tickets.CountAsync(
+            stored => stored.RideId == firstRide.Id));
+        Assert.Equal(0, await readDb.Tickets.CountAsync(
+            stored => stored.RideId == secondRide.Id));
+
+        HttpResponseMessage detailResponse = await client.GetAsync(
+            new Uri($"/api/sales/{saleId}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, detailResponse.StatusCode);
+        HttpResponseMessage historyResponse = await client.GetAsync(
+            new Uri("/api/sales", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        PagedResult<SaleListItemResponse>? history =
+            await historyResponse.Content.ReadFromJsonAsync<PagedResult<SaleListItemResponse>>();
+        Assert.NotNull(history);
+        Assert.DoesNotContain(history.Items, item => item.Id == saleId);
+        Assert.Equal(0, history.TotalCount);
+    }
+
     private static DateOnly GetParkDate()
     {
         DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
