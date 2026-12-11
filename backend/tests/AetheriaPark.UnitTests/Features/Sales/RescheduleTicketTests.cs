@@ -1,4 +1,5 @@
 using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Sales;
@@ -281,6 +282,102 @@ public sealed class RescheduleTicketTests
         Assert.Equal(
             "El ticket ya fue utilizado y no puede reprogramarse.",
             checkedInException.Message);
+        Assert.Equal(new DateOnly(2026, 12, 9), ticket.UsageDate);
+        Assert.Equal(new TimeOnly(10, 0), ticket.UsageTime);
+        Assert.Equal(0, ticket.RescheduleCount);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
+    [Fact]
+    public async Task RescheduleTicket_RejectsUnassignedOrInactiveRide()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-DDDDDDDD",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        SaleService service = CreateService(repository);
+        SaleTicketRescheduleRequest request = new(
+            new DateOnly(2026, 12, 9),
+            new TimeOnly(8, 0));
+
+        // Act
+        RideAccessDeniedException unassignedException =
+            await Assert.ThrowsAsync<RideAccessDeniedException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    request,
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal("No tienes acceso a esta atracción.", unassignedException.Message);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+
+        // Arrange
+        repository.AssignedRides[ride.Id] = ride;
+        ride.IsActive = false;
+
+        // Act
+        SaleRideUnavailableException inactiveException =
+            await Assert.ThrowsAsync<SaleRideUnavailableException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    request,
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "La atracción no está disponible para la venta.",
+            inactiveException.Message);
         Assert.Equal(new DateOnly(2026, 12, 9), ticket.UsageDate);
         Assert.Equal(new TimeOnly(10, 0), ticket.UsageTime);
         Assert.Equal(0, ticket.RescheduleCount);
