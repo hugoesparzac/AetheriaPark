@@ -26,7 +26,7 @@ export class VoucherCard {
   });
   protected readonly qrViewBox = computed(() => {
     const size = this.qr().size;
-    return `${-2} ${-2} ${size + 4} ${size + 4}`;
+    return `${-4} ${-4} ${size + 8} ${size + 8}`;
   });
 
   protected formatDisplayDate(value: string): string {

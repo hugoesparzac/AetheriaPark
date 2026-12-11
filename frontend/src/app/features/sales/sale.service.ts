@@ -7,6 +7,7 @@ import { Buyer, BuyerInput } from '../buyers/buyer.service';
 export interface SaleContext {
   parkDate: string;
   windowEndDate: string;
+  parkTimeZone: string;
 }
 
 export interface SaleRide {

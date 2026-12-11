@@ -13,7 +13,9 @@ export function downloadVoucherPng(voucher: Voucher): void {
   const anchor = document.createElement('a');
   anchor.download = `boleto-${voucher.ticketCode}.png`;
   anchor.href = canvas.toDataURL('image/png');
+  document.body.append(anchor);
   anchor.click();
+  anchor.remove();
 }
 
 function drawVoucherPng(canvas: HTMLCanvasElement, voucher: Voucher): void {
@@ -32,10 +34,10 @@ function drawVoucherPng(canvas: HTMLCanvasElement, voucher: Voucher): void {
   context.font = '700 40px sans-serif';
   context.fillText('Pase de atracción', 48, 140);
   context.font = '700 34px sans-serif';
-  context.fillText(voucher.rideName, 48, 220);
+  context.fillText(truncate(voucher.rideName, 28), 48, 220);
   const details: [string, string][] = [
-    ['Comprador', voucher.buyerName],
-    ['Documento', voucher.buyerDocumentNumber],
+    ['Comprador', truncate(voucher.buyerName, 32)],
+    ['Documento', truncate(voucher.buyerDocumentNumber, 30)],
     ['Fecha', formatDisplayDate(voucher.usageDate)],
     ['Franja', voucher.usageTime.slice(0, 5)],
     ['Precio', `$${voucher.unitPrice.toFixed(2)}`],
@@ -78,4 +80,8 @@ function drawVoucherPng(canvas: HTMLCanvasElement, voucher: Voucher): void {
 function formatDisplayDate(value: string): string {
   const [year, month, day] = value.split('-');
   return `${day}/${month}/${year}`;
+}
+
+function truncate(value: string, maxLength: number): string {
+  return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
 }

@@ -286,7 +286,6 @@ button:disabled {
 
 .detail-list dd {
   margin: 0;
-  font-weight: 500;
 }
 
 .voucher-overlay {
@@ -299,6 +298,17 @@ button:disabled {
   padding: 1.5rem;
   overflow: auto;
   background: rgba(16, 35, 31, 0.78);
+}
+
+.voucher-dialog-title {
+  margin: 0;
+  color: #fff;
+}
+
+.detail-error {
+  display: grid;
+  gap: 0.5rem;
+  align-items: start;
 }
 
 .voucher-actions {

@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, vi } from 'vitest';
+import { createQrMatrix } from './qr-code';
 import { SalesWorkspace } from './sales-workspace';
 
 describe('SalesWorkspace', () => {
@@ -1238,6 +1239,20 @@ describe('SalesWorkspace', () => {
     expect(summary.textContent).toContain('10:00');
     expect(summary.textContent).toContain('08/12/2026');
 
+    // Act: preview all vouchers from the completed sale
+    (root.querySelector('[data-testid="preview-sale-vouchers"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: both tickets render their own QR payload
+    const completedQrCodes = root.querySelectorAll(
+      '[data-testid="voucher-preview"] [data-testid="voucher-qr"]'
+    );
+    expect(completedQrCodes.length).toBe(2);
+    expect(completedQrCodes[0].getAttribute('data-qr-payload')).toBe('AP-20261207-AAAAAAAA');
+    expect(completedQrCodes[1].getAttribute('data-qr-payload')).toBe('AP-20261207-BBBBBBBB');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+
     // Act: select a different buyer after the completed sale
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     setInputValue(root, '#sales-buyer-search', 'grace');
@@ -1335,15 +1350,32 @@ describe('SalesWorkspace', () => {
     // Assert: the second page replaces the list
     expect(root.querySelectorAll('[data-testid="sale-history-item"]').length).toBe(1);
 
+    // Act: change the page size
+    const sizeSelect = root.querySelector('app-pagination select') as HTMLSelectElement;
+    sizeSelect.value = '30';
+    sizeSelect.dispatchEvent(new Event('change'));
+    httpMock.expectOne('/api/sales?page=1&pageSize=30&search=ada').flush({
+      items,
+      page: 1,
+      pageSize: 30,
+      totalCount: 11,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the listing resets to the first page
+    expect(root.querySelectorAll('[data-testid="sale-history-item"]').length).toBe(10);
+
     // Act: search without matches
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     setInputValue(root, '#sales-history-search', 'zzz');
     await vi.advanceTimersByTimeAsync(300);
     vi.useRealTimers();
-    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=zzz').flush({
+    httpMock.expectOne('/api/sales?page=1&pageSize=30&search=zzz').flush({
       items: [],
       page: 1,
-      pageSize: 10,
+      pageSize: 30,
       totalCount: 0,
       totalPages: 0,
     });
@@ -1354,6 +1386,64 @@ describe('SalesWorkspace', () => {
     expect(
       (root.querySelector('[data-testid="sales-history-empty"]') as HTMLElement).textContent
     ).toContain('No se encontraron ventas con ese criterio.');
+
+    // Act: the next history request fails
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'error');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock
+      .expectOne('/api/sales?page=1&pageSize=30&search=error')
+      .flush('error', { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the Spanish load error replaces the stale empty state
+    expect(root.textContent).toContain(
+      'No se pudo cargar el historial de ventas. Intenta nuevamente.'
+    );
+    httpMock.verify();
+  });
+
+  it('salesWorkspace_FormatsSaleDateInParkTimeZone', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/context').flush({
+      parkDate: '2026-12-07',
+      windowEndDate: '2026-12-14',
+      parkTimeZone: 'America/Mexico_City',
+    });
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 20,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the UTC purchase time is shown in park local time
+    expect(
+      (root.querySelector('[data-testid="sale-history-item"]') as HTMLElement).textContent
+    ).toContain('11/12/2026 12:30');
     httpMock.verify();
   });
 
@@ -1514,9 +1604,13 @@ describe('SalesWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const voucherButton = root.querySelector(
+      '[data-testid="preview-voucher"]'
+    ) as HTMLButtonElement;
+    voucherButton.focus();
 
     // Act
-    (root.querySelector('[data-testid="preview-voucher"]') as HTMLButtonElement).click();
+    voucherButton.click();
     fixture.detectChanges();
     const preview = root.querySelector('[data-testid="voucher-preview"]') as HTMLElement;
     (root.querySelector('[data-testid="print-vouchers"]') as HTMLButtonElement).click();
@@ -1524,6 +1618,10 @@ describe('SalesWorkspace', () => {
     // Assert
     expect(preview).not.toBeNull();
     expect(preview.classList).toContain('voucher-print-root');
+    expect(preview.getAttribute('role')).toBe('dialog');
+    expect(preview.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement?.id).toBe('voucher-preview-title');
+    expect(document.body.classList).toContain('voucher-print-active');
     expect(preview.textContent).toContain('AetheriaPark');
     expect(preview.textContent).toContain('Pase de atracción');
     expect(preview.textContent).toContain('Carrusel');
@@ -1536,8 +1634,20 @@ describe('SalesWorkspace', () => {
     const qr = preview.querySelector('[data-testid="voucher-qr"]') as SVGElement;
     expect(qr).not.toBeNull();
     expect(qr.getAttribute('data-qr-payload')).toBe('AP-20261211-AAAAAAAA');
-    expect((qr.querySelector('path') as SVGPathElement).getAttribute('d')).not.toBe('');
+    expect((qr.querySelector('path') as SVGPathElement).getAttribute('d')).toBe(
+      qrPath('AP-20261211-AAAAAAAA')
+    );
     expect(printSpy).toHaveBeenCalledTimes(1);
+
+    // Act: close the preview with Escape
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the dialog closes, the print class clears, and focus returns
+    expect(root.querySelector('[data-testid="voucher-preview"]')).toBeNull();
+    expect(document.body.classList).not.toContain('voucher-print-active');
+    expect(document.activeElement).toBe(voucherButton);
     httpMock.verify();
   });
 
@@ -1796,8 +1906,12 @@ describe('SalesWorkspace', () => {
     expect(root.querySelector('[data-testid="sale-detail"]')).toBeNull();
     expect(root.querySelector('[data-testid="preview-voucher"]')).toBeNull();
 
-    // Act: the sale was canceled between listing and opening
-    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    // Act: retry from the error block
+    const errorButtons = root.querySelectorAll(
+      '.detail-error button'
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(errorButtons.length).toBe(2);
+    errorButtons[0].click();
     httpMock.expectOne('/api/sales/sale-1').flush(
       {
         title: 'Venta no encontrada',
@@ -1812,6 +1926,13 @@ describe('SalesWorkspace', () => {
     // Assert: the cancellation message is shown
     expect(root.textContent).toContain('La venta no existe o fue cancelada.');
     expect(root.querySelector('[data-testid="sale-detail"]')).toBeNull();
+
+    // Act: dismiss the error
+    (root.querySelectorAll('.detail-error button')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert: the error clears
+    expect(root.querySelector('.detail-error')).toBeNull();
     httpMock.verify();
   });
 });
@@ -1820,6 +1941,7 @@ function flushContext(httpMock: HttpTestingController): void {
   httpMock.expectOne('/api/sales/context').flush({
     parkDate: '2026-12-07',
     windowEndDate: '2026-12-14',
+    parkTimeZone: 'UTC',
   });
   httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
 }
@@ -1832,6 +1954,19 @@ function emptySalesPage() {
     totalCount: 0,
     totalPages: 0,
   };
+}
+
+function qrPath(ticketCode: string): string {
+  const matrix = createQrMatrix(ticketCode);
+  let path = '';
+  for (let row = 0; row < matrix.size; row++) {
+    for (let column = 0; column < matrix.size; column++) {
+      if (matrix.isDark(row, column)) {
+        path += `M${column} ${row}h1v1h-1z`;
+      }
+    }
+  }
+  return path;
 }
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {

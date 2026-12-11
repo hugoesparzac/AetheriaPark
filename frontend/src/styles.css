@@ -1,15 +1,14 @@
 /* You can add global styles to this file, and also import other style files */
 
 @media print {
-  html,
-  body,
-  app-root,
-  app-portal-shell,
-  .portal,
-  .workspace,
-  main.content,
-  app-sales-workspace,
-  .sales-workspace {
+  body.voucher-print-active,
+  body.voucher-print-active app-root,
+  body.voucher-print-active app-portal-shell,
+  body.voucher-print-active .portal,
+  body.voucher-print-active .workspace,
+  body.voucher-print-active main.content,
+  body.voucher-print-active app-sales-workspace,
+  body.voucher-print-active .sales-workspace {
     display: block !important;
     height: auto !important;
     min-height: 0 !important;
@@ -19,23 +18,27 @@
     background: #ffffff !important;
   }
 
-  body *:not(:has(.voucher-print-root)):not(.voucher-print-root):not(.voucher-print-root *) {
+  body.voucher-print-active .topbar,
+  body.voucher-print-active .workspace nav,
+  body.voucher-print-active .workspace-content {
     display: none !important;
   }
 
-  .voucher-print-root {
+  body.voucher-print-active .voucher-print-root {
     position: static !important;
+    inset: auto !important;
     width: 100% !important;
     height: auto !important;
     padding: 0 !important;
+    overflow: visible !important;
     background: #ffffff !important;
   }
 
-  .voucher-screen-only {
+  body.voucher-print-active .voucher-screen-only {
     display: none !important;
   }
 
-  .voucher-stack {
+  body.voucher-print-active .voucher-stack {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
     gap: 1rem;

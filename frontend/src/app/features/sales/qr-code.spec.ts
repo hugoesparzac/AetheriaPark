@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { createQrMatrix } from './qr-code';
 
 describe('createQrMatrix', () => {
@@ -31,5 +32,20 @@ describe('createQrMatrix', () => {
 
     expect(repeatedDifferences).toBe(0);
     expect(otherDifferences).toBeGreaterThan(0);
+
+    // Assert: every module matches the library encoding of the exact payload
+    const encoded = QRCode.create(ticketCode, { errorCorrectionLevel: 'M' });
+    expect(matrix.size).toBe(encoded.modules.size);
+    let encodingDifferences = 0;
+    for (let row = 0; row < matrix.size; row++) {
+      for (let column = 0; column < matrix.size; column++) {
+        const expected = encoded.modules.data[row * encoded.modules.size + column] === 1;
+        if (matrix.isDark(row, column) !== expected) {
+          encodingDifferences++;
+        }
+      }
+    }
+
+    expect(encodingDifferences).toBe(0);
   });
 });

@@ -5,7 +5,9 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
+  HostListener,
   inject,
   Injector,
   signal,
@@ -50,6 +52,8 @@ export class SalesWorkspace extends PagedDirectory {
   private readonly elementRef = inject(ElementRef);
   private readonly injector = inject(Injector);
   private readonly saleSummaryTitle = viewChild<ElementRef<HTMLElement>>('saleSummaryTitle');
+  private readonly voucherPreviewTitle = viewChild<ElementRef<HTMLElement>>('voucherPreviewTitle');
+  private lastVoucherTrigger: HTMLElement | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private historySearchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
@@ -70,6 +74,7 @@ export class SalesWorkspace extends PagedDirectory {
   protected readonly saleDetailLoading = signal(false);
   protected readonly saleDetailError = signal<string | null>(null);
   protected readonly voucherPreview = signal<Voucher[] | null>(null);
+  protected readonly lastOpenedSaleId = signal<string | null>(null);
   protected readonly historyLoading = signal(true);
   protected readonly historySearching = signal(false);
   protected readonly historyError = signal<string | null>(null);
@@ -85,6 +90,7 @@ export class SalesWorkspace extends PagedDirectory {
   protected readonly slotsError = signal<string | null>(null);
   protected readonly parkDate = signal<string | null>(null);
   protected readonly windowEndDate = signal<string | null>(null);
+  protected readonly parkTimeZone = signal<string | null>(null);
   protected readonly contextError = signal<string | null>(null);
   protected readonly searching = signal(false);
   protected readonly saving = signal(false);
@@ -108,6 +114,9 @@ export class SalesWorkspace extends PagedDirectory {
 
   constructor() {
     super();
+    effect(() => {
+      document.body.classList.toggle('voucher-print-active', this.voucherPreview() !== null);
+    });
     this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
       const normalizedSearch = search.trim();
       this.cancelPendingSearch();
@@ -140,6 +149,7 @@ export class SalesWorkspace extends PagedDirectory {
     this.destroyRef.onDestroy(() => {
       this.cancelPendingSearch();
       this.cancelPendingHistorySearch();
+      document.body.classList.remove('voucher-print-active');
     });
     this.loadContext();
     this.loadRides();
@@ -218,7 +228,23 @@ export class SalesWorkspace extends PagedDirectory {
   }
 
   protected formatSaleDate(value: string): string {
-    return `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
+    const timeZone = this.parkTimeZone();
+    if (timeZone === null) {
+      return `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
+    }
+
+    const parts = new Intl.DateTimeFormat('es-MX', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone,
+    }).formatToParts(new Date(value));
+    const part = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((entry) => entry.type === type)?.value ?? '';
+    return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
   }
 
   protected ticketCountLabel(count: number): string {
@@ -232,11 +258,11 @@ export class SalesWorkspace extends PagedDirectory {
   }
 
   protected changeHistoryPage(page: number): void {
-    this.goToPage(page, () => this.loadHistory(false));
+    this.goToPage(page, () => this.loadHistory());
   }
 
   protected changeHistoryPageSize(pageSize: number): void {
-    this.setPageSize(pageSize, () => this.loadHistory(false));
+    this.setPageSize(pageSize, () => this.loadHistory());
   }
 
   protected openSale(saleId: string): void {
@@ -244,32 +270,44 @@ export class SalesWorkspace extends PagedDirectory {
       return;
     }
 
+    this.lastOpenedSaleId.set(saleId);
     this.saleDetailLoading.set(true);
     this.saleDetailError.set(null);
     this.saleDetail.set(null);
-    this.saleService.getSale(saleId).subscribe({
-      next: (detail) => {
-        this.saleDetail.set(detail);
-        this.saleDetailLoading.set(false);
-      },
-      error: (error: unknown) => {
-        this.saleDetailLoading.set(false);
-        this.saleDetailError.set(saleDetailErrorMessage(error));
-      },
-    });
+    this.saleService
+      .getSale(saleId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (detail) => {
+          this.saleDetail.set(detail);
+          this.saleDetailLoading.set(false);
+        },
+        error: (error: unknown) => {
+          this.saleDetailLoading.set(false);
+          this.saleDetailError.set(saleDetailErrorMessage(error));
+        },
+      });
+  }
+
+  protected retrySaleDetail(): void {
+    const saleId = this.lastOpenedSaleId();
+    if (saleId !== null) {
+      this.openSale(saleId);
+    }
   }
 
   protected closeSaleDetail(): void {
     this.saleDetail.set(null);
     this.saleDetailError.set(null);
+    this.lastOpenedSaleId.set(null);
   }
 
   protected openTicketVoucher(ticket: SaleTicketSummary, buyer: Buyer): void {
-    this.voucherPreview.set([this.toVoucher(ticket, buyer)]);
+    this.showVouchers([this.toVoucher(ticket, buyer)]);
   }
 
   protected openSaleVouchers(tickets: SaleTicketSummary[], buyer: Buyer): void {
-    this.voucherPreview.set(tickets.map((ticket) => this.toVoucher(ticket, buyer)));
+    this.showVouchers(tickets.map((ticket) => this.toVoucher(ticket, buyer)));
   }
 
   protected downloadVoucher(voucher: Voucher): void {
@@ -278,6 +316,16 @@ export class SalesWorkspace extends PagedDirectory {
 
   protected closeVoucherPreview(): void {
     this.voucherPreview.set(null);
+    const trigger = this.lastVoucherTrigger;
+    this.lastVoucherTrigger = null;
+    afterNextRender(() => trigger?.focus(), { injector: this.injector });
+  }
+
+  @HostListener('document:keydown.escape')
+  protected closeVoucherOnEscape(): void {
+    if (this.voucherPreview() !== null) {
+      this.closeVoucherPreview();
+    }
   }
 
   protected printVouchers(): void {
@@ -387,6 +435,9 @@ export class SalesWorkspace extends PagedDirectory {
       next: (sale) => {
         this.saleSaving.set(false);
         this.completedSale.set(sale);
+        this.saleDetail.set(null);
+        this.saleDetailError.set(null);
+        this.lastOpenedSaleId.set(null);
         this.cart.set([]);
         this.saleSuccessMessage.set('Venta registrada.');
         this.loadSlots();
@@ -462,6 +513,7 @@ export class SalesWorkspace extends PagedDirectory {
       next: (context: SaleContext) => {
         this.parkDate.set(context.parkDate);
         this.windowEndDate.set(context.windowEndDate);
+        this.parkTimeZone.set(context.parkTimeZone ?? null);
         if (this.slotForm.controls.date.value.length === 0) {
           this.slotForm.controls.date.setValue(context.parkDate);
         }
@@ -481,32 +533,35 @@ export class SalesWorkspace extends PagedDirectory {
     }
 
     this.historyError.set(null);
-    this.saleService.listSales(this.historySearchTerm(), this.page(), this.pageSize()).subscribe({
-      next: (result) => {
-        if (!this.isCurrentLoad(sequence)) {
-          return;
-        }
+    this.saleService
+      .listSales(this.historySearchTerm(), this.page(), this.pageSize())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (!this.isCurrentLoad(sequence)) {
+            return;
+          }
 
-        this.hasLoadedHistory = true;
-        if (this.reconcilePage(result.totalCount)) {
-          this.loadHistory(showSearching);
-          return;
-        }
+          this.hasLoadedHistory = true;
+          if (this.reconcilePage(result.totalCount)) {
+            this.loadHistory(showSearching);
+            return;
+          }
 
-        this.sales.set(result.items);
-        this.historyLoading.set(false);
-        this.historySearching.set(false);
-      },
-      error: () => {
-        if (!this.isCurrentLoad(sequence)) {
-          return;
-        }
+          this.sales.set(result.items);
+          this.historyLoading.set(false);
+          this.historySearching.set(false);
+        },
+        error: () => {
+          if (!this.isCurrentLoad(sequence)) {
+            return;
+          }
 
-        this.historyLoading.set(false);
-        this.historySearching.set(false);
-        this.historyError.set('No se pudo cargar el historial de ventas. Intenta nuevamente.');
-      },
-    });
+          this.historyLoading.set(false);
+          this.historySearching.set(false);
+          this.historyError.set('No se pudo cargar el historial de ventas. Intenta nuevamente.');
+        },
+      });
   }
 
   private loadRides(): void {
@@ -595,6 +650,15 @@ export class SalesWorkspace extends PagedDirectory {
       clearTimeout(this.historySearchTimer);
       this.historySearchTimer = undefined;
     }
+  }
+
+  private showVouchers(vouchers: Voucher[]): void {
+    this.lastVoucherTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.voucherPreview.set(vouchers);
+    afterNextRender(() => this.voucherPreviewTitle()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   private toVoucher(ticket: SaleTicketSummary, buyer: Buyer): Voucher {

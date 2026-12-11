@@ -36,12 +36,13 @@
     [attr.aria-label]="'Código QR del ticket ' + voucher().ticketCode"
     data-testid="voucher-qr"
     [attr.data-qr-payload]="voucher().ticketCode"
+    shape-rendering="crispEdges"
   >
     <rect
-      [attr.x]="-2"
-      [attr.y]="-2"
-      [attr.width]="qr().size + 4"
-      [attr.height]="qr().size + 4"
+      [attr.x]="-4"
+      [attr.y]="-4"
+      [attr.width]="qr().size + 8"
+      [attr.height]="qr().size + 8"
       fill="#ffffff"
     />
     <path [attr.d]="qr().path" fill="#000000" />
