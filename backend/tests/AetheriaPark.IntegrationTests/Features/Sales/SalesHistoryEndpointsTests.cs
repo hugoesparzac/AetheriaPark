@@ -110,6 +110,66 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             });
     }
 
+    [Fact]
+    public async Task GetSales_PagesBeyondTheFirstPageAndAcceptsThirtyPerPage()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = CreateBuyer("Ada", "Lovelace", "DOC-PAGES-001");
+        Ride ride = CreateRide("Carrusel");
+        DateTimeOffset now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        List<Sale> sales = [];
+        List<Ticket> tickets = [];
+        for (int index = 0; index < 12; index++)
+        {
+            Sale sale = CreateSale(employeeId, buyer.Id, now.AddHours(-index), 10m);
+            sales.Add(sale);
+            tickets.Add(CreateTicket(sale.Id, ride.Id, $"AP-PAGES-{index:D2}"));
+        }
+
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            db.Sales.AddRange(sales);
+            db.Tickets.AddRange(tickets);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage secondPageResponse = await client.GetAsync(
+            new Uri("/api/sales?page=2&pageSize=10", UriKind.Relative));
+        HttpResponseMessage thirtyPerPageResponse = await client.GetAsync(
+            new Uri("/api/sales?page=1&pageSize=30", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, secondPageResponse.StatusCode);
+        PagedResult<SaleListItemResponse>? secondPage =
+            await secondPageResponse.Content.ReadFromJsonAsync<PagedResult<SaleListItemResponse>>();
+        Assert.NotNull(secondPage);
+        Assert.Equal(2, secondPage.Page);
+        Assert.Equal(12, secondPage.TotalCount);
+        Assert.Equal(2, secondPage.TotalPages);
+        Assert.Collection(
+            secondPage.Items,
+            item => Assert.Equal(sales[10].Id, item.Id),
+            item => Assert.Equal(sales[11].Id, item.Id));
+
+        Assert.Equal(HttpStatusCode.OK, thirtyPerPageResponse.StatusCode);
+        PagedResult<SaleListItemResponse>? thirtyPerPage =
+            await thirtyPerPageResponse.Content.ReadFromJsonAsync<
+                PagedResult<SaleListItemResponse>>();
+        Assert.NotNull(thirtyPerPage);
+        Assert.Equal(12, thirtyPerPage.Items.Count);
+        Assert.Equal(1, thirtyPerPage.TotalPages);
+    }
+
     [Theory]
     [InlineData("  AP-20261211-AAAA1111  ", "Ada Lovelace")]
     [InlineData("lovel", "Ada Lovelace")]
@@ -126,20 +186,24 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
         (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        (_, Guid otherEmployeeId) = await CreateRideOperatorUserAsync();
         Buyer firstBuyer = CreateBuyer("Ada", "Lovelace", "DOC-SEARCH-001");
         Buyer secondBuyer = CreateBuyer("Grace", "Hopper", "CC-SEARCH-002");
         Ride ride = CreateRide("Carrusel");
+        Ride unassignedRide = CreateRide("Sin asignar");
         DateTimeOffset now = DateTimeOffset.UtcNow;
         Sale firstSale = CreateSale(employeeId, firstBuyer.Id, now.AddHours(-1), 20m);
         Sale secondSale = CreateSale(employeeId, secondBuyer.Id, now.AddHours(-2), 30m);
+        Sale hiddenSale = CreateSale(otherEmployeeId, firstBuyer.Id, now.AddHours(-3), 40m);
         await using (AetheriaParkDbContext db = new(_options))
         {
             db.Buyers.AddRange(firstBuyer, secondBuyer);
-            _ = db.Rides.Add(ride);
-            db.Sales.AddRange(firstSale, secondSale);
+            db.Rides.AddRange(ride, unassignedRide);
+            db.Sales.AddRange(firstSale, secondSale, hiddenSale);
             db.Tickets.AddRange(
                 CreateTicket(firstSale.Id, ride.Id, "AP-20261211-AAAA1111"),
-                CreateTicket(secondSale.Id, ride.Id, "AP-20261211-BBBB2222"));
+                CreateTicket(secondSale.Id, ride.Id, "AP-20261211-BBBB2222"),
+                CreateTicket(hiddenSale.Id, unassignedRide.Id, "AP-HIDDEN-SEARCH-1"));
             _ = await db.SaveChangesAsync();
         }
 
