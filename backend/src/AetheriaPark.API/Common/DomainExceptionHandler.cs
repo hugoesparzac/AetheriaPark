@@ -36,6 +36,8 @@ public sealed class DomainExceptionHandler(
         [typeof(SaleSlotUnavailableException)] = (StatusCodes.Status409Conflict, "Franja no disponible"),
         [typeof(SaleTicketCountException)] = (StatusCodes.Status400BadRequest, "Cantidad de tickets inválida"),
         [typeof(SaleTicketCodeConflictException)] = (StatusCodes.Status409Conflict, "Conflicto de emisión"),
+        [typeof(SaleNotFoundException)] = (StatusCodes.Status404NotFound, "Venta no encontrada"),
+        [typeof(SaleAccessDeniedException)] = (StatusCodes.Status403Forbidden, "Acceso denegado"),
         [typeof(UserNotFoundException)] = (StatusCodes.Status404NotFound, "Cuenta no encontrada"),
         [typeof(UserEmployeeNotFoundException)] = (StatusCodes.Status400BadRequest, "Empleado inválido"),
         [typeof(UserEmployeeAccountConflictException)] = (StatusCodes.Status409Conflict, "Cuenta duplicada"),

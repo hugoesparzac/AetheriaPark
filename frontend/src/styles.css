@@ -1,1 +1,50 @@
 /* You can add global styles to this file, and also import other style files */
+
+@media print {
+  body.voucher-print-active,
+  body.voucher-print-active app-root,
+  body.voucher-print-active app-portal-shell,
+  body.voucher-print-active .portal,
+  body.voucher-print-active .workspace,
+  body.voucher-print-active main.content,
+  body.voucher-print-active app-sales-workspace,
+  body.voucher-print-active .sales-workspace {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.voucher-print-active .topbar,
+  body.voucher-print-active .workspace nav,
+  body.voucher-print-active .workspace-content {
+    display: none !important;
+  }
+
+  body.voucher-print-active .voucher-print-root {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.voucher-print-active .voucher-screen-only {
+    display: none !important;
+  }
+
+  body.voucher-print-active .voucher-stack {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1rem;
+  }
+}
+
+@page {
+  margin: 12mm;
+}

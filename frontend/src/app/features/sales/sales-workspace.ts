@@ -5,7 +5,9 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
+  HostListener,
   inject,
   Injector,
   signal,
@@ -13,6 +15,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
+import { Pagination } from '../../shared/pagination/pagination';
 import {
   trimmedEmail,
   trimmedMaxLength,
@@ -22,29 +26,41 @@ import { buyerApiErrorMessage } from '../buyers/buyer-api-error';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
 import {
   SaleContext,
+  SaleDetail,
   SaleInput,
+  SaleListItem,
   SaleRide,
   SaleService,
   SaleSlot,
   SaleSummary,
+  SaleTicketSummary,
 } from './sale.service';
+import { Voucher } from './voucher';
+import { VoucherCard } from './voucher-card';
+import { downloadVoucherPng } from './voucher-png';
 
 @Component({
   selector: 'app-sales-workspace',
-  imports: [DecimalPipe, ReactiveFormsModule],
+  imports: [DecimalPipe, Pagination, ReactiveFormsModule, VoucherCard],
   templateUrl: './sales-workspace.html',
   styleUrl: './sales-workspace.css',
 })
-export class SalesWorkspace {
+export class SalesWorkspace extends PagedDirectory {
   private readonly saleService = inject(SaleService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private readonly elementRef = inject(ElementRef);
   private readonly injector = inject(Injector);
   private readonly saleSummaryTitle = viewChild<ElementRef<HTMLElement>>('saleSummaryTitle');
+  private readonly voucherPreviewTitle = viewChild<ElementRef<HTMLElement>>('voucherPreviewTitle');
+  private lastVoucherTrigger: HTMLElement | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  private historySearchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
   private slotsSequence = 0;
+  private hasLoadedHistory = false;
+  private saleDateFormatter: Intl.DateTimeFormat | null = null;
+  private saleDateFormatterTimeZone: string | null = null;
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
@@ -55,6 +71,17 @@ export class SalesWorkspace {
   protected readonly cartTotal = computed(() =>
     this.cart().reduce((total, ticket) => total + ticket.unitPrice, 0)
   );
+  protected readonly sales = signal<SaleListItem[]>([]);
+  protected readonly saleDetail = signal<SaleDetail | null>(null);
+  protected readonly saleDetailLoading = signal(false);
+  protected readonly saleDetailError = signal<string | null>(null);
+  protected readonly voucherPreview = signal<Voucher[] | null>(null);
+  protected readonly lastOpenedSaleId = signal<string | null>(null);
+  protected readonly historyLoading = signal(true);
+  protected readonly historySearching = signal(false);
+  protected readonly historyError = signal<string | null>(null);
+  protected readonly historySearchTerm = signal('');
+  protected readonly historySearchControl = this.formBuilder.control('');
   protected readonly rides = signal<SaleRide[]>([]);
   protected readonly slots = signal<SaleSlot[]>([]);
   protected readonly slotsContext = signal<SlotsContext | null>(null);
@@ -65,6 +92,7 @@ export class SalesWorkspace {
   protected readonly slotsError = signal<string | null>(null);
   protected readonly parkDate = signal<string | null>(null);
   protected readonly windowEndDate = signal<string | null>(null);
+  protected readonly parkTimeZone = signal<string | null>(null);
   protected readonly contextError = signal<string | null>(null);
   protected readonly searching = signal(false);
   protected readonly saving = signal(false);
@@ -87,6 +115,12 @@ export class SalesWorkspace {
   });
 
   constructor() {
+    super();
+    effect(() => {
+      const active = this.voucherPreview() !== null;
+      document.body.classList.toggle('voucher-print-active', active);
+      this.setPortalChromeInert(active);
+    });
     this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
       const normalizedSearch = search.trim();
       this.cancelPendingSearch();
@@ -99,12 +133,32 @@ export class SalesWorkspace {
         this.searchBuyers(normalizedSearch);
       }, 300);
     });
+    this.historySearchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
+      const normalizedSearch = search.trim();
+      this.cancelPendingHistorySearch();
+      if (normalizedSearch === this.historySearchTerm()) {
+        return;
+      }
+
+      this.historySearchTimer = setTimeout(() => {
+        this.historySearchTimer = undefined;
+        this.historySearchTerm.set(normalizedSearch);
+        this.page.set(1);
+        this.loadHistory();
+      }, 300);
+    });
     this.slotForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.clearSlots();
     });
-    this.destroyRef.onDestroy(() => this.cancelPendingSearch());
+    this.destroyRef.onDestroy(() => {
+      this.cancelPendingSearch();
+      this.cancelPendingHistorySearch();
+      document.body.classList.remove('voucher-print-active');
+      this.setPortalChromeInert(false);
+    });
     this.loadContext();
     this.loadRides();
+    this.loadHistory();
   }
 
   protected loadSlots(): void {
@@ -176,6 +230,108 @@ export class SalesWorkspace {
   protected formatDisplayDate(value: string): string {
     const [year, month, day] = value.split('-');
     return `${day}/${month}/${year}`;
+  }
+
+  protected formatSaleDate(value: string): string {
+    const fallback = `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
+    const timeZone = this.parkTimeZone();
+    if (timeZone === null) {
+      return fallback;
+    }
+
+    try {
+      const parts = this.getSaleDateFormatter(timeZone).formatToParts(new Date(value));
+      const part = (type: Intl.DateTimeFormatPartTypes): string =>
+        parts.find((entry) => entry.type === type)?.value ?? '';
+      return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
+    } catch {
+      return fallback;
+    }
+  }
+
+  protected ticketCountLabel(count: number): string {
+    return count === 1 ? '1 ticket' : `${count} tickets`;
+  }
+
+  protected historyEmptyMessage(): string {
+    return this.historySearchTerm().trim().length > 0
+      ? 'No se encontraron ventas con ese criterio.'
+      : 'No hay ventas registradas.';
+  }
+
+  protected changeHistoryPage(page: number): void {
+    this.goToPage(page, () => this.loadHistory());
+  }
+
+  protected changeHistoryPageSize(pageSize: number): void {
+    this.setPageSize(pageSize, () => this.loadHistory());
+  }
+
+  protected openSale(saleId: string): void {
+    if (this.saleDetailLoading()) {
+      return;
+    }
+
+    this.lastOpenedSaleId.set(saleId);
+    this.saleDetailLoading.set(true);
+    this.saleDetailError.set(null);
+    this.saleDetail.set(null);
+    this.saleService
+      .getSale(saleId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (detail) => {
+          this.saleDetail.set(detail);
+          this.saleDetailLoading.set(false);
+        },
+        error: (error: unknown) => {
+          this.saleDetailLoading.set(false);
+          this.saleDetailError.set(saleDetailErrorMessage(error));
+        },
+      });
+  }
+
+  protected retrySaleDetail(): void {
+    const saleId = this.lastOpenedSaleId();
+    if (saleId !== null) {
+      this.openSale(saleId);
+    }
+  }
+
+  protected closeSaleDetail(): void {
+    this.saleDetail.set(null);
+    this.saleDetailError.set(null);
+    this.lastOpenedSaleId.set(null);
+  }
+
+  protected openTicketVoucher(ticket: SaleTicketSummary, buyer: Buyer): void {
+    this.showVouchers([this.toVoucher(ticket, buyer)]);
+  }
+
+  protected openSaleVouchers(tickets: SaleTicketSummary[], buyer: Buyer): void {
+    this.showVouchers(tickets.map((ticket) => this.toVoucher(ticket, buyer)));
+  }
+
+  protected downloadVoucher(voucher: Voucher): void {
+    downloadVoucherPng(voucher);
+  }
+
+  protected closeVoucherPreview(): void {
+    this.voucherPreview.set(null);
+    const trigger = this.lastVoucherTrigger;
+    this.lastVoucherTrigger = null;
+    afterNextRender(() => trigger?.focus(), { injector: this.injector });
+  }
+
+  @HostListener('document:keydown.escape')
+  protected closeVoucherOnEscape(): void {
+    if (this.voucherPreview() !== null) {
+      this.closeVoucherPreview();
+    }
+  }
+
+  protected printVouchers(): void {
+    window.print();
   }
 
   protected availableRemaining(slot: SaleSlot): number {
@@ -281,9 +437,13 @@ export class SalesWorkspace {
       next: (sale) => {
         this.saleSaving.set(false);
         this.completedSale.set(sale);
+        this.saleDetail.set(null);
+        this.saleDetailError.set(null);
+        this.lastOpenedSaleId.set(null);
         this.cart.set([]);
         this.saleSuccessMessage.set('Venta registrada.');
         this.loadSlots();
+        this.loadHistory(false);
         afterNextRender(() => this.saleSummaryTitle()?.nativeElement.focus(), {
           injector: this.injector,
         });
@@ -355,6 +515,7 @@ export class SalesWorkspace {
       next: (context: SaleContext) => {
         this.parkDate.set(context.parkDate);
         this.windowEndDate.set(context.windowEndDate);
+        this.parkTimeZone.set(context.parkTimeZone ?? null);
         if (this.slotForm.controls.date.value.length === 0) {
           this.slotForm.controls.date.setValue(context.parkDate);
         }
@@ -363,6 +524,46 @@ export class SalesWorkspace {
         this.contextError.set('No se pudo cargar la fecha del parque. Intenta nuevamente.');
       },
     });
+  }
+
+  private loadHistory(showSearching = true): void {
+    const sequence = this.beginLoad();
+    if (!this.hasLoadedHistory) {
+      this.historyLoading.set(true);
+    } else if (showSearching) {
+      this.historySearching.set(true);
+    }
+
+    this.historyError.set(null);
+    this.saleService
+      .listSales(this.historySearchTerm(), this.page(), this.pageSize())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (!this.isCurrentLoad(sequence)) {
+            return;
+          }
+
+          this.hasLoadedHistory = true;
+          if (this.reconcilePage(result.totalCount)) {
+            this.loadHistory(showSearching);
+            return;
+          }
+
+          this.sales.set(result.items);
+          this.historyLoading.set(false);
+          this.historySearching.set(false);
+        },
+        error: () => {
+          if (!this.isCurrentLoad(sequence)) {
+            return;
+          }
+
+          this.historyLoading.set(false);
+          this.historySearching.set(false);
+          this.historyError.set('No se pudo cargar el historial de ventas. Intenta nuevamente.');
+        },
+      });
   }
 
   private loadRides(): void {
@@ -445,6 +646,63 @@ export class SalesWorkspace {
       this.searchTimer = undefined;
     }
   }
+
+  private cancelPendingHistorySearch(): void {
+    if (this.historySearchTimer !== undefined) {
+      clearTimeout(this.historySearchTimer);
+      this.historySearchTimer = undefined;
+    }
+  }
+
+  private getSaleDateFormatter(timeZone: string): Intl.DateTimeFormat {
+    if (this.saleDateFormatter === null || this.saleDateFormatterTimeZone !== timeZone) {
+      this.saleDateFormatter = new Intl.DateTimeFormat('es-MX', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone,
+      });
+      this.saleDateFormatterTimeZone = timeZone;
+    }
+
+    return this.saleDateFormatter;
+  }
+
+  private setPortalChromeInert(active: boolean): void {
+    document
+      .querySelectorAll<HTMLElement>('app-portal-shell .topbar, app-portal-shell .workspace > nav')
+      .forEach((element) => {
+        if (active) {
+          element.setAttribute('inert', '');
+        } else {
+          element.removeAttribute('inert');
+        }
+      });
+  }
+
+  private showVouchers(vouchers: Voucher[]): void {
+    this.lastVoucherTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.voucherPreview.set(vouchers);
+    afterNextRender(() => this.voucherPreviewTitle()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  private toVoucher(ticket: SaleTicketSummary, buyer: Buyer): Voucher {
+    return {
+      ticketCode: ticket.ticketCode,
+      rideName: ticket.rideName,
+      buyerName: `${buyer.firstName} ${buyer.lastName}`,
+      buyerDocumentNumber: buyer.documentNumber,
+      usageDate: ticket.usageDate,
+      usageTime: ticket.usageTime,
+      unitPrice: ticket.unitPrice,
+    };
+  }
 }
 
 const MaxTicketsPerSale = 50;
@@ -486,4 +744,19 @@ function saleErrorMessage(error: unknown): string {
   }
 
   return 'No se pudo registrar la venta. Intenta nuevamente.';
+}
+
+function saleDetailErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    if (error.status === 403) {
+      return detail ?? 'No tienes acceso a esta venta.';
+    }
+
+    if (error.status === 404) {
+      return detail ?? 'La venta no existe o fue cancelada.';
+    }
+  }
+
+  return 'No se pudo cargar el detalle de la venta. Intenta nuevamente.';
 }

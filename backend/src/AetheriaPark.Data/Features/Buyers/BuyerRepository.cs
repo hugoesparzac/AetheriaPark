@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -42,7 +43,7 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
         IQueryable<Buyer> query = dbContext.Buyers.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            string pattern = $"%{EscapeLikePattern(search.Trim())}%";
+            string pattern = LikePattern.Contains(search);
             query = query.Where(buyer =>
                 EF.Functions.ILike(buyer.FirstName, pattern, "\\")
                 || EF.Functions.ILike(buyer.LastName, pattern, "\\")
@@ -116,10 +117,4 @@ public sealed class BuyerRepository(AetheriaParkDbContext dbContext) : IBuyerRep
                 exception);
         }
     }
-
-    private static string EscapeLikePattern(string value) =>
-        value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 }

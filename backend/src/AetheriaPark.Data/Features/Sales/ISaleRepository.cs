@@ -7,6 +7,25 @@ public interface ISaleRepository
 {
     Task<Buyer?> FindBuyerAsync(Guid buyerId, CancellationToken cancellationToken);
 
+    Task<int> CountAsync(
+        Guid employeeId,
+        string? search,
+        CancellationToken cancellationToken);
+
+    Task<List<SaleListRow>> GetPageAsync(
+        Guid employeeId,
+        string? search,
+        int skip,
+        int take,
+        CancellationToken cancellationToken);
+
+    Task<Sale?> FindAccessibleSaleAsync(
+        Guid saleId,
+        Guid employeeId,
+        CancellationToken cancellationToken);
+
+    Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken);
+
     Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken);

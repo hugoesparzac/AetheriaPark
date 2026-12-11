@@ -16,7 +16,7 @@ public sealed class SaleService(
     public SaleContextResponse GetContext()
     {
         var parkDate = DateOnly.FromDateTime(parkClock.Now.DateTime);
-        return new SaleContextResponse(parkDate, parkDate.AddDays(7));
+        return new SaleContextResponse(parkDate, parkDate.AddDays(7), parkClock.TimeZoneId);
     }
 
     public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
@@ -88,6 +88,79 @@ public sealed class SaleService(
         }
 
         return slots.OrderBy(slot => slot.StartTime).ToList();
+    }
+
+    public async Task<PagedResult<SaleListItemResponse>> GetSalesPageAsync(
+        Guid employeeId,
+        int page,
+        int pageSize,
+        string? search,
+        CancellationToken cancellationToken)
+    {
+        string normalizedSearch = search?.Trim() ?? string.Empty;
+        int totalCount = await saleRepository.CountAsync(
+            employeeId,
+            normalizedSearch,
+            cancellationToken);
+        List<SaleListRow> rows = await saleRepository.GetPageAsync(
+            employeeId,
+            normalizedSearch,
+            PageRequest.GetSkip(page, pageSize),
+            pageSize,
+            cancellationToken);
+        return new PagedResult<SaleListItemResponse>(
+            rows
+                .Select(row => new SaleListItemResponse(
+                    row.Id,
+                    $"{row.BuyerFirstName} {row.BuyerLastName}",
+                    row.BuyerDocumentNumber,
+                    row.SaleDate,
+                    row.TotalAmount,
+                    row.TicketCount))
+                .ToList(),
+            page,
+            pageSize,
+            totalCount);
+    }
+
+    public async Task<SaleDetailResponse> GetSaleAsync(
+        Guid employeeId,
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Sale? sale = await saleRepository.FindAccessibleSaleAsync(
+            saleId,
+            employeeId,
+            cancellationToken);
+        if (sale is null)
+        {
+            if (await saleRepository.SaleExistsAsync(saleId, cancellationToken))
+            {
+                throw new SaleAccessDeniedException("No tienes acceso a esta venta.");
+            }
+
+            throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        }
+
+        return new SaleDetailResponse(
+            sale.Id,
+            $"{sale.Employee.FirstName} {sale.Employee.LastName}",
+            ToBuyerResponse(sale.Buyer),
+            sale.SaleDate,
+            sale.TotalAmount,
+            sale.Tickets
+                .OrderBy(ticket => ticket.UsageDate)
+                .ThenBy(ticket => ticket.UsageTime)
+                .ThenBy(ticket => ticket.TicketCode)
+                .Select(ticket => new SaleTicketResponse(
+                    ticket.Id,
+                    ticket.TicketCode,
+                    ticket.RideId,
+                    ticket.Ride.Name,
+                    ticket.UsageDate,
+                    ticket.UsageTime,
+                    ticket.UnitPrice))
+                .ToList());
     }
 
     public async Task<SaleResponse> CreateSaleAsync(

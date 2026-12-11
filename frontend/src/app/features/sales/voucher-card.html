@@ -1,0 +1,52 @@
+<article class="voucher-card">
+  <header class="voucher-header">
+    <p class="voucher-park">AetheriaPark</p>
+    <h3>Pase de atracción</h3>
+  </header>
+
+  <p class="voucher-ride">{{ voucher().rideName }}</p>
+
+  <dl class="voucher-details">
+    <div>
+      <dt>Comprador</dt>
+      <dd>{{ voucher().buyerName }}</dd>
+    </div>
+    <div>
+      <dt>Documento</dt>
+      <dd>{{ voucher().buyerDocumentNumber }}</dd>
+    </div>
+    <div>
+      <dt>Fecha</dt>
+      <dd>{{ formatDisplayDate(voucher().usageDate) }}</dd>
+    </div>
+    <div>
+      <dt>Franja</dt>
+      <dd>{{ formatTime(voucher().usageTime) }}</dd>
+    </div>
+    <div>
+      <dt>Precio</dt>
+      <dd>${{ voucher().unitPrice | number: '1.2-2' }}</dd>
+    </div>
+  </dl>
+
+  <svg
+    class="voucher-qr"
+    [attr.viewBox]="qrViewBox()"
+    role="img"
+    [attr.aria-label]="'Código QR del ticket ' + voucher().ticketCode"
+    data-testid="voucher-qr"
+    [attr.data-qr-payload]="voucher().ticketCode"
+    shape-rendering="crispEdges"
+  >
+    <rect
+      [attr.x]="-4"
+      [attr.y]="-4"
+      [attr.width]="qr().size + 8"
+      [attr.height]="qr().size + 8"
+      fill="#ffffff"
+    />
+    <path [attr.d]="qr().path" fill="#000000" />
+  </svg>
+
+  <p class="voucher-code">{{ voucher().ticketCode }}</p>
+</article>

@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -64,7 +65,7 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
         Guid? excludeEmployeeId,
         CancellationToken cancellationToken)
     {
-        string pattern = EscapeLikePattern(documentNumber);
+        string pattern = LikePattern.Exact(documentNumber);
         return dbContext.Employees.AnyAsync(
             employee => EF.Functions.ILike(employee.DocumentNumber, pattern, "\\")
                 && (excludeEmployeeId == null || employee.Id != excludeEmployeeId),
@@ -76,7 +77,7 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
         Guid? excludeEmployeeId,
         CancellationToken cancellationToken)
     {
-        string pattern = EscapeLikePattern(email);
+        string pattern = LikePattern.Exact(email);
         return dbContext.Employees.AnyAsync(
             employee => EF.Functions.ILike(employee.Email, pattern, "\\")
                 && (excludeEmployeeId == null || employee.Id != excludeEmployeeId),
@@ -163,10 +164,4 @@ public sealed class EmployeeRepository(AetheriaParkDbContext dbContext) : IEmplo
                 exception);
         }
     }
-
-    private static string EscapeLikePattern(string value) =>
-        value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 }

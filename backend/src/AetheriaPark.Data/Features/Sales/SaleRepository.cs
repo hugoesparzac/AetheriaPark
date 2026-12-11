@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Persistence;
@@ -17,6 +18,62 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
         dbContext.Buyers
             .AsNoTracking()
             .SingleOrDefaultAsync(buyer => buyer.Id == buyerId, cancellationToken);
+
+    public Task<int> CountAsync(
+        Guid employeeId,
+        string? search,
+        CancellationToken cancellationToken) =>
+        BuildVisibleSalesQuery(employeeId, search).CountAsync(cancellationToken);
+
+    public Task<List<SaleListRow>> GetPageAsync(
+        Guid employeeId,
+        string? search,
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
+        BuildVisibleSalesQuery(employeeId, search)
+            .OrderByDescending(sale => sale.SaleDate)
+            .ThenByDescending(sale => sale.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(sale => new SaleListRow(
+                sale.Id,
+                sale.Buyer.FirstName,
+                sale.Buyer.LastName,
+                sale.Buyer.DocumentNumber,
+                sale.SaleDate,
+                sale.TotalAmount,
+                sale.Tickets.Count(ticket => ticket.DeletedAt == null)))
+            .ToListAsync(cancellationToken);
+
+    public Task<Sale?> FindAccessibleSaleAsync(
+        Guid saleId,
+        Guid employeeId,
+        CancellationToken cancellationToken) =>
+        dbContext.Sales
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(sale =>
+                sale.DeletedAt == null
+                && sale.Id == saleId
+                && (sale.EmployeeId == employeeId
+                    || sale.Tickets.Any(ticket =>
+                        ticket.DeletedAt == null
+                        && dbContext.EmployeeRides.Any(assignment =>
+                            assignment.EmployeeId == employeeId
+                            && assignment.RideId == ticket.RideId
+                            && assignment.DeletedAt == null))))
+            .Include(sale => sale.Buyer)
+            .Include(sale => sale.Employee)
+            .Include(sale => sale.Tickets.Where(ticket => ticket.DeletedAt == null))
+            .ThenInclude(ticket => ticket.Ride)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
+        dbContext.Sales
+            .IgnoreQueryFilters()
+            .AnyAsync(sale => sale.Id == saleId && sale.DeletedAt == null, cancellationToken);
 
     public Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
@@ -161,6 +218,39 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                 "A ticket code collided with an existing ticket.",
                 exception);
         }
+    }
+
+    private IQueryable<Sale> BuildVisibleSalesQuery(Guid employeeId, string? search)
+    {
+        IQueryable<Sale> query = dbContext.Sales
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(sale =>
+                sale.DeletedAt == null
+                && (sale.EmployeeId == employeeId
+                    || sale.Tickets.Any(ticket =>
+                        ticket.DeletedAt == null
+                        && dbContext.EmployeeRides.Any(assignment =>
+                            assignment.EmployeeId == employeeId
+                            && assignment.RideId == ticket.RideId
+                            && assignment.DeletedAt == null))));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string pattern = LikePattern.Contains(search);
+            query = query.Where(sale =>
+                EF.Functions.ILike(sale.Buyer.FirstName, pattern, "\\")
+                || EF.Functions.ILike(sale.Buyer.LastName, pattern, "\\")
+                || EF.Functions.ILike(
+                    sale.Buyer.FirstName + " " + sale.Buyer.LastName,
+                    pattern,
+                    "\\")
+                || EF.Functions.ILike(sale.Buyer.DocumentNumber, pattern, "\\")
+                || sale.Tickets.Any(ticket =>
+                    ticket.DeletedAt == null
+                    && EF.Functions.ILike(ticket.TicketCode, pattern, "\\")));
+        }
+
+        return query;
     }
 
     private sealed class SaleWriteLock(IDbContextTransaction transaction) : IRideWriteLock
