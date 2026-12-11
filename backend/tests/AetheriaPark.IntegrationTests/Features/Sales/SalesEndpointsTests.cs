@@ -258,6 +258,7 @@ public sealed class SalesEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifet
         Assert.NotNull(context);
         Assert.Equal(parkToday, context.ParkDate);
         Assert.Equal(parkToday.AddDays(7), context.WindowEndDate);
+        Assert.Equal("America/Mexico_City", context.ParkTimeZone);
     }
 
     [Fact]

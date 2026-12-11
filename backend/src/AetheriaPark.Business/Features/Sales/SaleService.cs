@@ -16,7 +16,7 @@ public sealed class SaleService(
     public SaleContextResponse GetContext()
     {
         var parkDate = DateOnly.FromDateTime(parkClock.Now.DateTime);
-        return new SaleContextResponse(parkDate, parkDate.AddDays(7));
+        return new SaleContextResponse(parkDate, parkDate.AddDays(7), parkClock.TimeZoneId);
     }
 
     public async Task<IReadOnlyList<SaleRideResponse>> GetAvailableRidesAsync(
