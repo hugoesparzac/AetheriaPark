@@ -385,6 +385,151 @@ public sealed class RescheduleTicketTests
         Assert.Equal(0, repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task RescheduleTicket_RejectsSamePastOutOfWindowOrUnalignedSlot()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-EEEEEEEE",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        SaleSlotUnavailableException sameSlotException =
+            await Assert.ThrowsAsync<SaleSlotUnavailableException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    new SaleTicketRescheduleRequest(
+                        new DateOnly(2026, 12, 9),
+                        new TimeOnly(10, 0)),
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "Selecciona una franja diferente a la actual.",
+            sameSlotException.Message);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+
+        // Act
+        SaleSlotUnavailableException pastSlotException =
+            await Assert.ThrowsAsync<SaleSlotUnavailableException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    new SaleTicketRescheduleRequest(
+                        new DateOnly(2026, 12, 7),
+                        new TimeOnly(11, 0)),
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "La franja seleccionada ya pasó. Elige una franja futura.",
+            pastSlotException.Message);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+
+        // Act
+        SaleDateWindowException beforeWindowException =
+            await Assert.ThrowsAsync<SaleDateWindowException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    new SaleTicketRescheduleRequest(
+                        new DateOnly(2026, 12, 6),
+                        new TimeOnly(10, 0)),
+                    CancellationToken.None));
+        SaleDateWindowException afterWindowException =
+            await Assert.ThrowsAsync<SaleDateWindowException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    new SaleTicketRescheduleRequest(
+                        new DateOnly(2026, 12, 15),
+                        new TimeOnly(10, 0)),
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "La fecha de uso debe estar entre la fecha actual del parque y 7 días posteriores.",
+            beforeWindowException.Message);
+        Assert.Equal(beforeWindowException.Message, afterWindowException.Message);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+
+        // Act
+        SaleSlotUnavailableException unalignedException =
+            await Assert.ThrowsAsync<SaleSlotUnavailableException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    new SaleTicketRescheduleRequest(
+                        new DateOnly(2026, 12, 9),
+                        new TimeOnly(8, 15)),
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "La franja seleccionada no está disponible para esta atracción.",
+            unalignedException.Message);
+        Assert.Equal(new DateOnly(2026, 12, 9), ticket.UsageDate);
+        Assert.Equal(new TimeOnly(10, 0), ticket.UsageTime);
+        Assert.Equal(0, ticket.RescheduleCount);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(
