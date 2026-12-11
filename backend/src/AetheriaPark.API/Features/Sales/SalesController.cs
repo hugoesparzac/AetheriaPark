@@ -36,7 +36,8 @@ public sealed class SalesController(
             return paginationProblem;
         }
 
-        if (search is { Length: > MaxSearchLength })
+        string? normalizedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (normalizedSearch is { Length: > MaxSearchLength })
         {
             ModelState.AddModelError(
                 nameof(search),
@@ -54,7 +55,7 @@ public sealed class SalesController(
             employeeId.Value,
             page,
             pageSize,
-            search,
+            normalizedSearch,
             cancellationToken);
         return Ok(sales);
     }

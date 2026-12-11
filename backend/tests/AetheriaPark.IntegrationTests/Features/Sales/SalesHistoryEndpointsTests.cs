@@ -502,6 +502,34 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(HttpStatusCode.Forbidden, hiddenDetailResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task GetSales_TrimsSearchBeforeValidatingLength()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        string paddedSearch = $"  {new string('a', 255)}  ";
+        string blankSearch = new(' ', 256);
+
+        // Act
+        HttpResponseMessage paddedResponse = await client.GetAsync(
+            new Uri(
+                $"/api/sales?page=1&pageSize=10&search={Uri.EscapeDataString(paddedSearch)}",
+                UriKind.Relative));
+        HttpResponseMessage blankResponse = await client.GetAsync(
+            new Uri(
+                $"/api/sales?page=1&pageSize=10&search={Uri.EscapeDataString(blankSearch)}",
+                UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, paddedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, blankResponse.StatusCode);
+    }
+
     [Theory]
     [InlineData("LIST", null, HttpStatusCode.Unauthorized)]
     [InlineData("LIST", "Admin", HttpStatusCode.Forbidden)]
