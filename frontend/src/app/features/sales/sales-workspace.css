@@ -314,6 +314,12 @@ button:disabled {
   justify-items: center;
 }
 
+.voucher-slot {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
 @media (max-width: 520px) {
   .slot-list li,
   .cart-list li,

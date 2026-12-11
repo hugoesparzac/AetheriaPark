@@ -35,6 +35,7 @@ import {
 } from './sale.service';
 import { Voucher } from './voucher';
 import { VoucherCard } from './voucher-card';
+import { downloadVoucherPng } from './voucher-png';
 
 @Component({
   selector: 'app-sales-workspace',
@@ -269,6 +270,10 @@ export class SalesWorkspace extends PagedDirectory {
 
   protected openSaleVouchers(tickets: SaleTicketSummary[], buyer: Buyer): void {
     this.voucherPreview.set(tickets.map((ticket) => this.toVoucher(ticket, buyer)));
+  }
+
+  protected downloadVoucher(voucher: Voucher): void {
+    downloadVoucherPng(voucher);
   }
 
   protected closeVoucherPreview(): void {

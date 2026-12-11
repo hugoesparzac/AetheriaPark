@@ -539,7 +539,17 @@
       </div>
       <div class="voucher-stack">
         @for (voucher of vouchers; track voucher.ticketCode) {
-          <app-voucher-card [voucher]="voucher" />
+          <div class="voucher-slot">
+            <app-voucher-card [voucher]="voucher" />
+            <button
+              type="button"
+              class="voucher-screen-only"
+              data-testid="download-voucher"
+              (click)="downloadVoucher(voucher)"
+            >
+              Descargar PNG
+            </button>
+          </div>
         }
       </div>
     </section>

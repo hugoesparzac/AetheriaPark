@@ -1634,6 +1634,112 @@ describe('SalesWorkspace', () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
     httpMock.verify();
   });
+
+  it('salesWorkspace_DownloadsPngVoucherNamedAfterTicketCode', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 22.75,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/sale-1').flush({
+      id: 'sale-1',
+      employeeName: 'Grace Hopper',
+      buyer: {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'DOC-1',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+      saleDate: '2026-12-11T18:30:00Z',
+      totalAmount: 22.75,
+      tickets: [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const drawnText: string[] = [];
+    const fakeContext = {
+      fillStyle: '',
+      font: '',
+      textAlign: 'left',
+      fillRect: vi.fn(),
+      fillText: vi.fn((text: string) => drawnText.push(text)),
+      scale: vi.fn(),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      fakeContext as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,AAAA'
+    );
+    const anchors: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ): void {
+      anchors.push(this);
+    });
+
+    // Act
+    (root.querySelector('[data-testid="preview-voucher"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="download-voucher"]') as HTMLButtonElement).click();
+
+    // Assert
+    expect(anchors.length).toBe(1);
+    expect(anchors[0].download).toBe('boleto-AP-20261211-AAAAAAAA.png');
+    expect(anchors[0].href).toBe('data:image/png;base64,AAAA');
+    expect(drawnText).toContain('Carrusel');
+    expect(drawnText).toContain('Ada Lovelace');
+    expect(drawnText).toContain('DOC-1');
+    expect(drawnText).toContain('12/12/2026');
+    expect(drawnText).toContain('10:00');
+    expect(drawnText).toContain('$22.75');
+    expect(drawnText).toContain('AP-20261211-AAAAAAAA');
+    expect(fakeContext.fillRect.mock.calls.length).toBeGreaterThan(1);
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {
