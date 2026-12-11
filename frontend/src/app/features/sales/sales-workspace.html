@@ -198,6 +198,13 @@
   @if (completedSale(); as sale) {
     <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
       <h3 id="sale-summary-title" #saleSummaryTitle tabindex="-1">Venta completada</h3>
+      <button
+        type="button"
+        data-testid="preview-sale-vouchers"
+        (click)="openSaleVouchers(sale.tickets, sale.buyer)"
+      >
+        Imprimir todos
+      </button>
       <p>
         Comprador: {{ sale.buyer.firstName }} {{ sale.buyer.lastName }} —
         {{ sale.buyer.documentNumber }}
@@ -300,6 +307,13 @@
     <section class="sale-detail" data-testid="sale-detail" aria-labelledby="sale-detail-title">
       <div class="detail-header">
         <h3 id="sale-detail-title">Detalle de venta</h3>
+        <button
+          type="button"
+          data-testid="preview-detail-vouchers"
+          (click)="openSaleVouchers(detail.tickets, detail.buyer)"
+        >
+          Imprimir todos
+        </button>
         <button type="button" class="secondary-button" (click)="closeSaleDetail()">
           Cerrar detalle
         </button>

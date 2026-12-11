@@ -267,6 +267,10 @@ export class SalesWorkspace extends PagedDirectory {
     this.voucherPreview.set([this.toVoucher(ticket, buyer)]);
   }
 
+  protected openSaleVouchers(tickets: SaleTicketSummary[], buyer: Buyer): void {
+    this.voucherPreview.set(tickets.map((ticket) => this.toVoucher(ticket, buyer)));
+  }
+
   protected closeVoucherPreview(): void {
     this.voucherPreview.set(null);
   }
