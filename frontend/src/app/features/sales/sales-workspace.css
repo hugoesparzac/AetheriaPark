@@ -305,14 +305,12 @@ button:disabled {
 }
 
 .voucher-dialog-title {
-  margin: 0;
   color: #fff;
 }
 
 .detail-error {
   display: grid;
   gap: 0.5rem;
-  align-items: start;
 }
 
 .voucher-actions {
