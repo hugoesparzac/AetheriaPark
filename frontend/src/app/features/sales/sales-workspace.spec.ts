@@ -1447,6 +1447,48 @@ describe('SalesWorkspace', () => {
     httpMock.verify();
   });
 
+  it('salesWorkspace_FallsBackWhenParkTimeZoneIsInvalid', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/sales/context').flush({
+      parkDate: '2026-12-07',
+      windowEndDate: '2026-12-14',
+      parkTimeZone: 'Invalid/Zone',
+    });
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 20,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the listing still renders with the fallback formatting
+    expect(
+      (root.querySelector('[data-testid="sale-history-item"]') as HTMLElement).textContent
+    ).toContain('11/12/2026 18:30');
+    httpMock.verify();
+  });
+
   it('salesWorkspace_OpensSaleDetailWithSpanishSummary', async () => {
     // Arrange
     TestBed.configureTestingModule({
@@ -1656,6 +1698,16 @@ describe('SalesWorkspace', () => {
     expect(root.querySelector('[data-testid="voucher-preview"]')).toBeNull();
     expect(document.body.classList).not.toContain('voucher-print-active');
     expect(document.activeElement).toBe(voucherButton);
+    expect((portalShell.querySelector('nav') as HTMLElement).hasAttribute('inert')).toBe(false);
+
+    // Act: reopen the dialog and destroy the component while it is open
+    voucherButton.click();
+    fixture.detectChanges();
+    expect((portalShell.querySelector('.topbar') as HTMLElement).hasAttribute('inert')).toBe(true);
+    fixture.destroy();
+
+    // Assert: teardown clears modal state and portal inertness
+    expect(document.body.classList).not.toContain('voucher-print-active');
     expect((portalShell.querySelector('.topbar') as HTMLElement).hasAttribute('inert')).toBe(false);
     expect((portalShell.querySelector('nav') as HTMLElement).hasAttribute('inert')).toBe(false);
     portalShell.remove();

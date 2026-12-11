@@ -1,5 +1,4 @@
 .sales-workspace {
-  display: block;
   max-width: 960px;
 }
 
@@ -305,6 +304,7 @@ button:disabled {
 }
 
 .voucher-dialog-title {
+  margin: 0;
   color: #fff;
 }
 
