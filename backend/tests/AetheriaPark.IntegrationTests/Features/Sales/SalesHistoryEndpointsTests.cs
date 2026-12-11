@@ -406,6 +406,36 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal("AP-ACCESS-ASSIGNED", ticket.TicketCode);
     }
 
+    [Theory]
+    [InlineData("LIST", null, HttpStatusCode.Unauthorized)]
+    [InlineData("LIST", "Admin", HttpStatusCode.Forbidden)]
+    [InlineData("DETAIL", null, HttpStatusCode.Unauthorized)]
+    [InlineData("DETAIL", "Admin", HttpStatusCode.Forbidden)]
+    public async Task SalesHistoryEndpoints_DenyAdminAndUnauthenticated(
+        string action,
+        string? role,
+        HttpStatusCode expectedStatus)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        if (role is not null)
+        {
+            await AuthenticateAsAdminAsync(client);
+        }
+
+        string requestPath = action == "LIST"
+            ? "/api/sales?page=1&pageSize=10"
+            : $"/api/sales/{Guid.CreateVersion7()}";
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri(requestPath, UriKind.Relative));
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+    }
+
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>
         new()
         {
@@ -479,6 +509,20 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         _ = await db.SaveChangesAsync();
         return (user.Id, employee.Id);
     }
+
+    private static async Task AuthenticateAsAdminAsync(HttpClient client)
+    {
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        loginResponse.EnsureSuccessStatusCode();
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+    }
+
+    private sealed record LoginResponse(string Token, string EmployeeName, string Role);
 
     private static string CreateTokenForRole(string role, Guid userId, Guid employeeId)
     {
