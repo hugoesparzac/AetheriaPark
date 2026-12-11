@@ -2472,6 +2472,115 @@ describe('SalesWorkspace', () => {
     ).toContain('No se encontraron ventas con ese criterio.');
     httpMock.verify();
   });
+
+  it('salesWorkspace_FlagsIneligibleTicketsAndShowsSpanishActionErrors', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await openSaleDetail(
+      httpMock,
+      root,
+      fixture,
+      [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-CCCCCCCC',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+          rescheduleCount: 1,
+          checkedInAt: '2026-12-11T18:30:00Z',
+          canReschedule: false,
+          canCancel: false,
+        },
+        {
+          id: 'ticket-2',
+          ticketCode: 'AP-20261211-DDDDDDDD',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:30:00',
+          unitPrice: 22.75,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+      ],
+      45.5
+    );
+
+    const ticketRows = Array.from(
+      root.querySelectorAll('[data-testid="sale-detail-ticket"]')
+    ) as HTMLElement[];
+    const ineligibleRow = ticketRows.find((row) =>
+      row.textContent?.includes('AP-20261211-CCCCCCCC')
+    ) as HTMLElement;
+    const eligibleRow = ticketRows.find((row) =>
+      row.textContent?.includes('AP-20261211-DDDDDDDD')
+    ) as HTMLElement;
+
+    // Assert
+    expect(ineligibleRow.textContent).toContain('Reprogramación no disponible');
+    expect(ineligibleRow.textContent).toContain('Cancelación no disponible');
+    expect(ineligibleRow.querySelector('[data-testid="reschedule-ticket"]')).toBeNull();
+    expect(ineligibleRow.querySelector('[data-testid="cancel-ticket"]')).toBeNull();
+    expect(eligibleRow.querySelector('[data-testid="reschedule-ticket"]')).not.toBeNull();
+    expect(eligibleRow.querySelector('[data-testid="cancel-ticket"]')).not.toBeNull();
+
+    // Act
+    (eligibleRow.querySelector('[data-testid="reschedule-ticket"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-13');
+    (root.querySelector('[data-testid="load-reschedule-slots"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-13').flush([
+      {
+        startTime: '08:00:00',
+        endTime: '08:30:00',
+        capacity: 5,
+        remaining: 1,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="reschedule-slot"] button') as HTMLButtonElement).click();
+    httpMock
+      .expectOne({
+        method: 'POST',
+        url: '/api/sales/sale-1/tickets/ticket-2/reschedule',
+      })
+      .flush(
+        {
+          title: 'Franja no disponible',
+          detail: 'La franja seleccionada ya no tiene capacidad disponible.',
+          status: 409,
+        },
+        { status: 409, statusText: 'Conflict' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(
+      (root.querySelector('[data-testid="ticket-action-error"]') as HTMLElement).textContent
+    ).toContain('La franja seleccionada ya no tiene capacidad disponible.');
+    expect(root.querySelector('[data-testid="reschedule-editor"]')).not.toBeNull();
+    httpMock.verify();
+  });
 });
 
 async function openSaleDetail(
