@@ -485,6 +485,7 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         removedBuyer.DeletedAt = now;
         Ride removedRide = CreateRide("Atracción retirada");
         removedRide.DeletedAt = now;
+        Ride activeAssignedRide = CreateRide("Carrusel");
         Ride unassignedRide = CreateRide("Sin asignar");
         Sale ownSale = CreateSale(employeeId, removedBuyer.Id, now.AddHours(-1), 20m);
         Sale assignedRideSale = CreateSale(
@@ -496,7 +497,7 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         await using (AetheriaParkDbContext db = new(_options))
         {
             _ = db.Buyers.Add(removedBuyer);
-            db.Rides.AddRange(removedRide, unassignedRide);
+            db.Rides.AddRange(removedRide, activeAssignedRide, unassignedRide);
             Employee removedEmployee = await db.Employees.SingleAsync(
                 employee => employee.Id == removedEmployeeId);
             removedEmployee.DeletedAt = now;
@@ -505,7 +506,7 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
                 {
                     Id = Guid.CreateVersion7(),
                     EmployeeId = employeeId,
-                    RideId = removedRide.Id,
+                    RideId = activeAssignedRide.Id,
                 },
                 new EmployeeRide
                 {
@@ -521,7 +522,7 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             db.Tickets.AddRange(
                 activeTicket,
                 canceledTicket,
-                CreateTicket(assignedRideSale.Id, removedRide.Id, "AP-REMOVED-ASSIGNED"),
+                CreateTicket(assignedRideSale.Id, activeAssignedRide.Id, "AP-REMOVED-ASSIGNED"),
                 CreateTicket(hiddenSale.Id, unassignedRide.Id, "AP-REMOVED-HIDDEN"));
             _ = await db.SaveChangesAsync();
         }

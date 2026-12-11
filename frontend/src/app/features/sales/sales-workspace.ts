@@ -59,6 +59,8 @@ export class SalesWorkspace extends PagedDirectory {
   private searchSequence = 0;
   private slotsSequence = 0;
   private hasLoadedHistory = false;
+  private saleDateFormatter: Intl.DateTimeFormat | null = null;
+  private saleDateFormatterTimeZone: string | null = null;
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
@@ -115,7 +117,9 @@ export class SalesWorkspace extends PagedDirectory {
   constructor() {
     super();
     effect(() => {
-      document.body.classList.toggle('voucher-print-active', this.voucherPreview() !== null);
+      const active = this.voucherPreview() !== null;
+      document.body.classList.toggle('voucher-print-active', active);
+      this.setPortalChromeInert(active);
     });
     this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
       const normalizedSearch = search.trim();
@@ -150,6 +154,7 @@ export class SalesWorkspace extends PagedDirectory {
       this.cancelPendingSearch();
       this.cancelPendingHistorySearch();
       document.body.classList.remove('voucher-print-active');
+      this.setPortalChromeInert(false);
     });
     this.loadContext();
     this.loadRides();
@@ -228,23 +233,20 @@ export class SalesWorkspace extends PagedDirectory {
   }
 
   protected formatSaleDate(value: string): string {
+    const fallback = `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
     const timeZone = this.parkTimeZone();
     if (timeZone === null) {
-      return `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
+      return fallback;
     }
 
-    const parts = new Intl.DateTimeFormat('es-MX', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZone,
-    }).formatToParts(new Date(value));
-    const part = (type: Intl.DateTimeFormatPartTypes): string =>
-      parts.find((entry) => entry.type === type)?.value ?? '';
-    return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
+    try {
+      const parts = this.getSaleDateFormatter(timeZone).formatToParts(new Date(value));
+      const part = (type: Intl.DateTimeFormatPartTypes): string =>
+        parts.find((entry) => entry.type === type)?.value ?? '';
+      return `${part('day')}/${part('month')}/${part('year')} ${part('hour')}:${part('minute')}`;
+    } catch {
+      return fallback;
+    }
   }
 
   protected ticketCountLabel(count: number): string {
@@ -650,6 +652,35 @@ export class SalesWorkspace extends PagedDirectory {
       clearTimeout(this.historySearchTimer);
       this.historySearchTimer = undefined;
     }
+  }
+
+  private getSaleDateFormatter(timeZone: string): Intl.DateTimeFormat {
+    if (this.saleDateFormatter === null || this.saleDateFormatterTimeZone !== timeZone) {
+      this.saleDateFormatter = new Intl.DateTimeFormat('es-MX', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone,
+      });
+      this.saleDateFormatterTimeZone = timeZone;
+    }
+
+    return this.saleDateFormatter;
+  }
+
+  private setPortalChromeInert(active: boolean): void {
+    document
+      .querySelectorAll<HTMLElement>('app-portal-shell .topbar, app-portal-shell .workspace > nav')
+      .forEach((element) => {
+        if (active) {
+          element.setAttribute('inert', '');
+        } else {
+          element.removeAttribute('inert');
+        }
+      });
   }
 
   private showVouchers(vouchers: Voucher[]): void {

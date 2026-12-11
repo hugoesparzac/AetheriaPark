@@ -1545,6 +1545,10 @@ describe('SalesWorkspace', () => {
       imports: [SalesWorkspace],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
+    const portalShell = document.createElement('app-portal-shell');
+    portalShell.innerHTML =
+      '<header class="topbar"></header><div class="workspace"><nav></nav></div>';
+    document.body.append(portalShell);
     const fixture = TestBed.createComponent(SalesWorkspace);
     fixture.detectChanges();
     const httpMock = TestBed.inject(HttpTestingController);
@@ -1622,6 +1626,8 @@ describe('SalesWorkspace', () => {
     expect(preview.getAttribute('aria-modal')).toBe('true');
     expect(document.activeElement?.id).toBe('voucher-preview-title');
     expect(document.body.classList).toContain('voucher-print-active');
+    expect((portalShell.querySelector('.topbar') as HTMLElement).hasAttribute('inert')).toBe(true);
+    expect((portalShell.querySelector('nav') as HTMLElement).hasAttribute('inert')).toBe(true);
     expect(preview.textContent).toContain('AetheriaPark');
     expect(preview.textContent).toContain('Pase de atracción');
     expect(preview.textContent).toContain('Carrusel');
@@ -1634,6 +1640,8 @@ describe('SalesWorkspace', () => {
     const qr = preview.querySelector('[data-testid="voucher-qr"]') as SVGElement;
     expect(qr).not.toBeNull();
     expect(qr.getAttribute('data-qr-payload')).toBe('AP-20261211-AAAAAAAA');
+    const qrSize = createQrMatrix('AP-20261211-AAAAAAAA').size;
+    expect(qr.getAttribute('viewBox')).toBe(`-4 -4 ${qrSize + 8} ${qrSize + 8}`);
     expect((qr.querySelector('path') as SVGPathElement).getAttribute('d')).toBe(
       qrPath('AP-20261211-AAAAAAAA')
     );
@@ -1648,6 +1656,9 @@ describe('SalesWorkspace', () => {
     expect(root.querySelector('[data-testid="voucher-preview"]')).toBeNull();
     expect(document.body.classList).not.toContain('voucher-print-active');
     expect(document.activeElement).toBe(voucherButton);
+    expect((portalShell.querySelector('.topbar') as HTMLElement).hasAttribute('inert')).toBe(false);
+    expect((portalShell.querySelector('nav') as HTMLElement).hasAttribute('inert')).toBe(false);
+    portalShell.remove();
     httpMock.verify();
   });
 

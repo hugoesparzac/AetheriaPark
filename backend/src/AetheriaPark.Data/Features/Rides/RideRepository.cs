@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -49,7 +50,7 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
         Guid? excludeRideId,
         CancellationToken cancellationToken)
     {
-        string pattern = EscapeLikePattern(name);
+        string pattern = LikePattern.Exact(name);
         return dbContext.Rides.AnyAsync(
             ride => EF.Functions.ILike(ride.Name, pattern, "\\")
                 && (excludeRideId == null || ride.Id != excludeRideId),
@@ -122,10 +123,4 @@ public sealed class RideRepository(AetheriaParkDbContext dbContext) : IRideRepos
                 exception);
         }
     }
-
-    private static string EscapeLikePattern(string value) =>
-        value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 }

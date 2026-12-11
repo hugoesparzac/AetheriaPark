@@ -1,7 +1,11 @@
 .sales-workspace {
+  display: block;
+  max-width: 960px;
+}
+
+.workspace-content {
   display: grid;
   gap: 1.5rem;
-  max-width: 960px;
 }
 
 .workspace-header .eyebrow {
