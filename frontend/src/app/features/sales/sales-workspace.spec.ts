@@ -2389,6 +2389,89 @@ describe('SalesWorkspace', () => {
     ).toContain('Ticket cancelado.');
     httpMock.verify();
   });
+  it('salesWorkspace_CancelsFullSaleAfterConfirmationAndRefreshesHistory', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await openSaleDetail(
+      httpMock,
+      root,
+      fixture,
+      [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+        {
+          id: 'ticket-2',
+          ticketCode: 'AP-20261211-BBBBBBBB',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:30:00',
+          unitPrice: 22.75,
+          rescheduleCount: 0,
+          checkedInAt: null,
+          canReschedule: true,
+          canCancel: true,
+        },
+      ],
+      45.5
+    );
+
+    // Act
+    (root.querySelector('[data-testid="cancel-sale"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Assert
+    const confirmation = root.querySelector(
+      '[data-testid="cancel-sale-confirmation"]'
+    ) as HTMLElement;
+    expect(confirmation.textContent).toContain(
+      '¿Cancelar toda la venta? Se liberarán todos los lugares.'
+    );
+    httpMock.expectNone({ method: 'DELETE', url: '/api/sales/sale-1' });
+
+    // Act
+    (root.querySelector('[data-testid="confirm-cancel-sale"]') as HTMLButtonElement).click();
+    httpMock
+      .expectOne({ method: 'DELETE', url: '/api/sales/sale-1' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush(emptySalesPage());
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.querySelector('[data-testid="sale-detail"]')).toBeNull();
+    expect(root.querySelector('[data-testid="cancel-sale-confirmation"]')).toBeNull();
+    expect(
+      (root.querySelector('[data-testid="ticket-action-success"]') as HTMLElement).textContent
+    ).toContain('Venta cancelada.');
+    expect(
+      (root.querySelector('[data-testid="sales-history-empty"]') as HTMLElement).textContent
+    ).toContain('No se encontraron ventas con ese criterio.');
+    httpMock.verify();
+  });
 });
 
 async function openSaleDetail(
