@@ -8,6 +8,7 @@ These conventions apply to every backend endpoint and its Angular consumer. Keep
 - Controllers inherit `AetheriaParkControllerBase` and do **not** catch domain exceptions. The handler maps each business exception to a `ProblemDetails` response (status, Spanish `Title`, domain `Detail`).
 - Unknown exceptions fall through to the built-in exception handler and return a generic `500 problem+json` without exposing stack traces or internal messages.
 - `RideAccessDeniedException` returns `403` with a `problem+json` body; it no longer returns an empty body.
+- `SaleNotFoundException` returns `404` and `SaleAccessDeniedException` returns `403`; both use Spanish `ProblemDetails` bodies.
 - Request validation uses `[ApiController]` model state plus FluentValidation through `ValidateRequestAsync`. Invalid requests return `ValidationProblemDetails` with Spanish UI messages.
 - `ValidatePagination` rejects invalid `page` / `pageSize` values with `400 ValidationProblemDetails`.
 - When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests. Defensive mappings that HTTP validators cannot reach may be covered by a handler unit test instead.
@@ -27,7 +28,7 @@ Directory endpoints return a paged envelope instead of a bare array:
 ```
 
 - Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
-- Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, and `GET /api/users`.
+- Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, `GET /api/users`, and `GET /api/sales` (`RideOperator` only; `search` matches ticket code, buyer name, or document number, max 255 characters and trimmed before matching).
 - Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
 - Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
 - Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
