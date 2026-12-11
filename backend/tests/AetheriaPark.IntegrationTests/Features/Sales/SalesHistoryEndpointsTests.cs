@@ -299,6 +299,48 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetSaleDetail_Returns404ForMissingOrCanceledSale(bool canceled)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer? buyer = canceled ? CreateBuyer("Ada", "Lovelace", "DOC-CANCELED-001") : null;
+        Sale seededSale = CreateSale(
+            employeeId,
+            buyer?.Id ?? Guid.CreateVersion7(),
+            new DateTimeOffset(2026, 12, 11, 17, 0, 0, TimeSpan.Zero),
+            30m);
+        seededSale.DeletedAt = canceled ? DateTimeOffset.UtcNow : null;
+        var requestedSaleId = Guid.CreateVersion7();
+        if (buyer is not null)
+        {
+            await using AetheriaParkDbContext db = new(_options);
+            _ = db.Buyers.Add(buyer);
+            _ = db.Sales.Add(seededSale);
+            _ = await db.SaveChangesAsync();
+            requestedSaleId = seededSale.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/sales/{requestedSaleId}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Venta no encontrada", problem.Title);
+        Assert.Equal("La venta no existe o fue cancelada.", problem.Detail);
+    }
+
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>
         new()
         {
