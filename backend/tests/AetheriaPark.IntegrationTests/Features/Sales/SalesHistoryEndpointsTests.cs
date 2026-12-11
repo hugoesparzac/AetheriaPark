@@ -115,6 +115,8 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
     [InlineData("lovel", "Ada Lovelace")]
     [InlineData("ada lovelace", "Ada Lovelace")]
     [InlineData("CC-SEARCH", "Grace Hopper")]
+    [InlineData("%", null)]
+    [InlineData("_", null)]
     [InlineData("NO-MATCH", null)]
     public async Task GetSales_FiltersByTicketCodeBuyerNameOrDocument(
         string search,

@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Persistence;
@@ -235,7 +236,7 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                             && assignment.DeletedAt == null))));
         if (!string.IsNullOrWhiteSpace(search))
         {
-            string pattern = $"%{EscapeLikePattern(search.Trim())}%";
+            string pattern = LikePattern.Contains(search);
             query = query.Where(sale =>
                 EF.Functions.ILike(sale.Buyer.FirstName, pattern, "\\")
                 || EF.Functions.ILike(sale.Buyer.LastName, pattern, "\\")
@@ -251,12 +252,6 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
 
         return query;
     }
-
-    private static string EscapeLikePattern(string value) =>
-        value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 
     private sealed class SaleWriteLock(IDbContextTransaction transaction) : IRideWriteLock
     {
