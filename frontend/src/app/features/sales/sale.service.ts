@@ -43,6 +43,20 @@ export interface SaleTicketSummary {
   usageDate: string;
   usageTime: string;
   unitPrice: number;
+  rescheduleCount?: number;
+  checkedInAt?: string | null;
+  canReschedule?: boolean;
+  canCancel?: boolean;
+}
+
+export interface SaleTicketRescheduleInput {
+  usageDate: string;
+  usageTime: string;
+}
+
+export interface SaleTicketCancellation {
+  totalAmount: number;
+  saleCanceled: boolean;
 }
 
 export interface SaleSummary {
@@ -116,5 +130,24 @@ export class SaleService {
 
   getSale(id: string): Observable<SaleDetail> {
     return this.http.get<SaleDetail>(`/api/sales/${id}`);
+  }
+
+  rescheduleTicket(
+    saleId: string,
+    ticketId: string,
+    input: SaleTicketRescheduleInput
+  ): Observable<SaleTicketSummary> {
+    return this.http.post<SaleTicketSummary>(
+      `/api/sales/${saleId}/tickets/${ticketId}/reschedule`,
+      input
+    );
+  }
+
+  cancelTicket(saleId: string, ticketId: string): Observable<SaleTicketCancellation> {
+    return this.http.delete<SaleTicketCancellation>(`/api/sales/${saleId}/tickets/${ticketId}`);
+  }
+
+  cancelSale(saleId: string): Observable<void> {
+    return this.http.delete<void>(`/api/sales/${saleId}`);
   }
 }

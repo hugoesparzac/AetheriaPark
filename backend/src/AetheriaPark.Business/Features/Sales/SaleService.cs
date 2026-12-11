@@ -142,6 +142,11 @@ public sealed class SaleService(
             throw new SaleNotFoundException("La venta no existe o fue cancelada.");
         }
 
+        DateTimeOffset now = parkClock.Now;
+        HashSet<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
+            employeeId,
+            sale.Tickets.Select(ticket => ticket.RideId).Distinct().ToList(),
+            cancellationToken);
         return new SaleDetailResponse(
             sale.Id,
             $"{sale.Employee.FirstName} {sale.Employee.LastName}",
@@ -152,14 +157,11 @@ public sealed class SaleService(
                 .OrderBy(ticket => ticket.UsageDate)
                 .ThenBy(ticket => ticket.UsageTime)
                 .ThenBy(ticket => ticket.TicketCode)
-                .Select(ticket => new SaleTicketResponse(
-                    ticket.Id,
-                    ticket.TicketCode,
-                    ticket.RideId,
-                    ticket.Ride.Name,
-                    ticket.UsageDate,
-                    ticket.UsageTime,
-                    ticket.UnitPrice))
+                .Select(ticket => ToTicketResponse(
+                    ticket,
+                    ticket.Ride,
+                    now,
+                    assignedRideIds.Contains(ticket.RideId)))
                 .ToList());
     }
 
@@ -320,14 +322,11 @@ public sealed class SaleService(
             sale.SaleDate,
             sale.TotalAmount,
             tickets
-                .Select(ticket => new SaleTicketResponse(
-                    ticket.Id,
-                    ticket.TicketCode,
-                    ticket.RideId,
-                    rides[ticket.RideId].Name,
-                    ticket.UsageDate,
-                    ticket.UsageTime,
-                    ticket.UnitPrice))
+                .Select(ticket => ToTicketResponse(
+                    ticket,
+                    rides[ticket.RideId],
+                    now,
+                    isAssigned: true))
                 .ToList());
     }
 
@@ -380,6 +379,39 @@ public sealed class SaleService(
             }
         }
     }
+
+    private static SaleTicketResponse ToTicketResponse(
+        Ticket ticket,
+        Ride ride,
+        DateTimeOffset now,
+        bool isAssigned)
+    {
+        bool canCancel = ticket.CheckedInAt is null
+            && isAssigned
+            && HasMoreThan24Hours(now, ticket.UsageDate, ticket.UsageTime);
+        bool canReschedule = canCancel
+            && ticket.RescheduleCount == 0
+            && ride.IsActive;
+
+        return new SaleTicketResponse(
+            ticket.Id,
+            ticket.TicketCode,
+            ticket.RideId,
+            ride.Name,
+            ticket.UsageDate,
+            ticket.UsageTime,
+            ticket.UnitPrice,
+            ticket.RescheduleCount,
+            ticket.CheckedInAt,
+            canReschedule,
+            canCancel);
+    }
+
+    private static bool HasMoreThan24Hours(
+        DateTimeOffset now,
+        DateOnly usageDate,
+        TimeOnly usageTime) =>
+        usageDate.ToDateTime(usageTime) - now.DateTime > TimeSpan.FromHours(24);
 
     private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
         new(
