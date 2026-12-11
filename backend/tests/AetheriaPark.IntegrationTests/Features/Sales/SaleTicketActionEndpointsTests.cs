@@ -12,6 +12,7 @@ using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -160,6 +161,161 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
                 stored.RideId == ride.Id
                 && stored.UsageDate == usageDate
                 && stored.UsageTime == targetTime));
+    }
+
+    [Fact]
+    public async Task RescheduleTicket_ConcurrentRequestsCannotOversellLastSlot()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-CONCURRENT-{Guid.CreateVersion7():N}"[..30],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 1,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = ride.Id,
+        };
+        DateOnly usageDate = GetParkDate().AddDays(2);
+        var firstOriginalTime = new TimeOnly(10, 0);
+        var secondOriginalTime = new TimeOnly(10, 30);
+        var targetTime = new TimeOnly(8, 0);
+        var firstSaleId = Guid.CreateVersion7();
+        var secondSaleId = Guid.CreateVersion7();
+        var firstTicketId = Guid.CreateVersion7();
+        var secondTicketId = Guid.CreateVersion7();
+        Sale firstSale = new()
+        {
+            Id = firstSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 30m,
+        };
+        Sale secondSale = new()
+        {
+            Id = secondSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = DateTimeOffset.UtcNow,
+            TotalAmount = 30m,
+        };
+        Ticket firstTicket = new()
+        {
+            Id = firstTicketId,
+            SaleId = firstSaleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-CONCURRENT-A-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = firstOriginalTime,
+            UnitPrice = 30m,
+        };
+        Ticket secondTicket = new()
+        {
+            Id = secondTicketId,
+            SaleId = secondSaleId,
+            RideId = ride.Id,
+            TicketCode = $"AP-CONCURRENT-B-{Guid.CreateVersion7():N}"[..32],
+            UsageDate = usageDate,
+            UsageTime = secondOriginalTime,
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(assignment);
+            db.Sales.AddRange(firstSale, secondSale);
+            db.Tickets.AddRange(firstTicket, secondTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        string token = CreateTokenForRole("RideOperator", userId, employeeId);
+        var body = new
+        {
+            UsageDate = usageDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            UsageTime = targetTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+        };
+
+        async Task<(HttpStatusCode Status, SaleTicketResponse? Ticket, ProblemDetails? Problem)>
+            RescheduleAsync(Guid saleId, Guid ticketId)
+        {
+            using HttpClient requestClient = factory.CreateClient();
+            requestClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token);
+            using HttpResponseMessage response = await requestClient.PostAsJsonAsync(
+                $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+                body);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                SaleTicketResponse? ticket =
+                    await response.Content.ReadFromJsonAsync<SaleTicketResponse>();
+                return (response.StatusCode, ticket, null);
+            }
+
+            ProblemDetails? problem =
+                await response.Content.ReadFromJsonAsync<ProblemDetails>();
+            return (response.StatusCode, null, problem);
+        }
+
+        // Act
+        (HttpStatusCode Status, SaleTicketResponse? Ticket, ProblemDetails? Problem)[]
+            results = await Task.WhenAll(
+                RescheduleAsync(firstSaleId, firstTicketId),
+                RescheduleAsync(secondSaleId, secondTicketId));
+
+        // Assert
+        Assert.Equal(1, results.Count(result => result.Status == HttpStatusCode.OK));
+        (HttpStatusCode Status, SaleTicketResponse? Ticket, ProblemDetails? Problem) rejected =
+            Assert.Single(
+                results,
+                result => result.Status == HttpStatusCode.Conflict);
+        Assert.NotNull(rejected.Problem);
+        Assert.Equal("Franja no disponible", rejected.Problem.Title);
+        Assert.Equal(
+            "La franja seleccionada ya no tiene capacidad disponible.",
+            rejected.Problem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Assert.Equal(
+            1,
+            await readDb.Tickets.CountAsync(stored =>
+                stored.RideId == ride.Id
+                && stored.UsageDate == usageDate
+                && stored.UsageTime == targetTime));
+        Assert.Equal(
+            1,
+            await readDb.Tickets.CountAsync(stored =>
+                (stored.Id == firstTicketId || stored.Id == secondTicketId)
+                && stored.RescheduleCount == 1));
+        int ticketsAtOriginalSlots = await readDb.Tickets.CountAsync(stored =>
+            (stored.Id == firstTicketId && stored.UsageTime == firstOriginalTime)
+            || (stored.Id == secondTicketId && stored.UsageTime == secondOriginalTime));
+        Assert.Equal(1, ticketsAtOriginalSlots);
     }
 
     private static DateOnly GetParkDate()
