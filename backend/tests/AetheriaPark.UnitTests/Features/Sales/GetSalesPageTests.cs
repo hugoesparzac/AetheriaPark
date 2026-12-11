@@ -57,6 +57,25 @@ public sealed class GetSalesPageTests
         Assert.Equal(2, item.TicketCount);
     }
 
+    [Fact]
+    public async Task GetSalesPageAsync_UsesOverflowSafeSkipForExtremePage()
+    {
+        // Arrange
+        FakeSaleRepository repository = new();
+        SaleService service = CreateService(repository);
+
+        // Act
+        _ = await service.GetSalesPageAsync(
+            Guid.CreateVersion7(),
+            page: int.MaxValue,
+            pageSize: 100,
+            search: null,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(int.MaxValue, repository.LastSkip);
+    }
+
     private static SaleService CreateService(FakeSaleRepository repository)
     {
         ParkClock parkClock = new(

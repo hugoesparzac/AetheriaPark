@@ -105,7 +105,7 @@ public sealed class SaleService(
         List<SaleListRow> rows = await saleRepository.GetPageAsync(
             employeeId,
             normalizedSearch,
-            (page - 1) * pageSize,
+            PageRequest.GetSkip(page, pageSize),
             pageSize,
             cancellationToken);
         return new PagedResult<SaleListItemResponse>(
