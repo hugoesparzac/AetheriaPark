@@ -97,6 +97,24 @@ public sealed class GetSaleDetailTests
         Assert.Equal(1, repository.FindSaleCalls);
     }
 
+    [Fact]
+    public async Task GetSaleAsync_ThrowsNotFoundForMissingSale()
+    {
+        // Arrange
+        FakeSaleRepository repository = new() { Sale = null };
+        SaleService service = CreateService(repository);
+
+        // Act
+        SaleNotFoundException exception = await Assert.ThrowsAsync<SaleNotFoundException>(
+            () => service.GetSaleAsync(
+                Guid.CreateVersion7(),
+                Guid.CreateVersion7(),
+                CancellationToken.None));
+
+        // Assert
+        Assert.Equal("La venta no existe o fue cancelada.", exception.Message);
+    }
+
     private static SaleService CreateService(FakeSaleRepository repository)
     {
         ParkClock parkClock = new(
