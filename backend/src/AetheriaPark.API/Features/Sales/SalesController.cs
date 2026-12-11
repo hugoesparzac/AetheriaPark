@@ -19,6 +19,38 @@ public sealed class SalesController(
     private const int BuyerSearchLimit = 20;
     private const int MaxSearchLength = 255;
 
+    [HttpGet]
+    [ProducesResponseType<PagedResult<SaleListItemResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<PagedResult<SaleListItemResponse>>> GetSales(
+        [FromQuery] string? search,
+        [FromQuery] int page = PageRequest.DefaultPage,
+        [FromQuery] int pageSize = PageRequest.DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ActionResult? paginationProblem = ValidatePagination(page, pageSize);
+        if (paginationProblem is not null)
+        {
+            return paginationProblem;
+        }
+
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        PagedResult<SaleListItemResponse> sales = await saleService.GetSalesPageAsync(
+            employeeId.Value,
+            page,
+            pageSize,
+            search,
+            cancellationToken);
+        return Ok(sales);
+    }
+
     [HttpGet("buyers")]
     [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
