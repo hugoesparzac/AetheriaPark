@@ -406,6 +406,102 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal("AP-ACCESS-ASSIGNED", ticket.TicketCode);
     }
 
+    [Fact]
+    public async Task GetSalesHistory_RetainsSoftDeletedRelatedRecordsAndExcludesCanceledOnes()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        (_, Guid removedEmployeeId) = await CreateRideOperatorUserAsync();
+        DateTimeOffset now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        Buyer removedBuyer = CreateBuyer("Ada", "Lovelace", "DOC-REMOVED-001");
+        removedBuyer.DeletedAt = now;
+        Ride removedRide = CreateRide("Atracción retirada");
+        removedRide.DeletedAt = now;
+        Ride unassignedRide = CreateRide("Sin asignar");
+        Sale ownSale = CreateSale(employeeId, removedBuyer.Id, now.AddHours(-1), 20m);
+        Sale assignedRideSale = CreateSale(
+            removedEmployeeId,
+            removedBuyer.Id,
+            now.AddHours(-2),
+            20m);
+        Sale hiddenSale = CreateSale(removedEmployeeId, removedBuyer.Id, now.AddHours(-3), 20m);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(removedBuyer);
+            db.Rides.AddRange(removedRide, unassignedRide);
+            Employee removedEmployee = await db.Employees.SingleAsync(
+                employee => employee.Id == removedEmployeeId);
+            removedEmployee.DeletedAt = now;
+            db.EmployeeRides.AddRange(
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = employeeId,
+                    RideId = removedRide.Id,
+                },
+                new EmployeeRide
+                {
+                    Id = Guid.CreateVersion7(),
+                    EmployeeId = employeeId,
+                    RideId = unassignedRide.Id,
+                    DeletedAt = now,
+                });
+            db.Sales.AddRange(ownSale, assignedRideSale, hiddenSale);
+            Ticket activeTicket = CreateTicket(ownSale.Id, removedRide.Id, "AP-REMOVED-ACTIVE");
+            Ticket canceledTicket = CreateTicket(ownSale.Id, removedRide.Id, "AP-REMOVED-CANCELED");
+            canceledTicket.DeletedAt = now;
+            db.Tickets.AddRange(
+                activeTicket,
+                canceledTicket,
+                CreateTicket(assignedRideSale.Id, removedRide.Id, "AP-REMOVED-ASSIGNED"),
+                CreateTicket(hiddenSale.Id, unassignedRide.Id, "AP-REMOVED-HIDDEN"));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage listResponse = await client.GetAsync(
+            new Uri("/api/sales?page=1&pageSize=10", UriKind.Relative));
+        HttpResponseMessage ownDetailResponse = await client.GetAsync(
+            new Uri($"/api/sales/{ownSale.Id}", UriKind.Relative));
+        HttpResponseMessage assignedDetailResponse = await client.GetAsync(
+            new Uri($"/api/sales/{assignedRideSale.Id}", UriKind.Relative));
+        HttpResponseMessage hiddenDetailResponse = await client.GetAsync(
+            new Uri($"/api/sales/{hiddenSale.Id}", UriKind.Relative));
+
+        // Assert: history keeps deleted buyers/rides and drops canceled tickets
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        PagedResult<SaleListItemResponse>? page =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<SaleListItemResponse>>();
+        Assert.NotNull(page);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(2, page.Items.Count);
+        Assert.All(page.Items, item => Assert.Equal("Ada Lovelace", item.BuyerFullName));
+        Assert.Equal(1, page.Items.Single(item => item.Id == ownSale.Id).TicketCount);
+
+        Assert.Equal(HttpStatusCode.OK, ownDetailResponse.StatusCode);
+        SaleDetailResponse? ownDetail =
+            await ownDetailResponse.Content.ReadFromJsonAsync<SaleDetailResponse>();
+        Assert.NotNull(ownDetail);
+        Assert.Equal("Ada", ownDetail.Buyer.FirstName);
+        SaleTicketResponse ownTicket = Assert.Single(ownDetail.Tickets);
+        Assert.Equal("AP-REMOVED-ACTIVE", ownTicket.TicketCode);
+        Assert.Equal("Atracción retirada", ownTicket.RideName);
+
+        Assert.Equal(HttpStatusCode.OK, assignedDetailResponse.StatusCode);
+        SaleDetailResponse? assignedDetail =
+            await assignedDetailResponse.Content.ReadFromJsonAsync<SaleDetailResponse>();
+        Assert.NotNull(assignedDetail);
+        Assert.Equal("Grace Hopper", assignedDetail.EmployeeName);
+
+        Assert.Equal(HttpStatusCode.Forbidden, hiddenDetailResponse.StatusCode);
+    }
+
     [Theory]
     [InlineData("LIST", null, HttpStatusCode.Unauthorized)]
     [InlineData("LIST", "Admin", HttpStatusCode.Forbidden)]

@@ -42,28 +42,37 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                 sale.Buyer.DocumentNumber,
                 sale.SaleDate,
                 sale.TotalAmount,
-                sale.Tickets.Count))
+                sale.Tickets.Count(ticket => ticket.DeletedAt == null)))
             .ToListAsync(cancellationToken);
 
-    public Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken) =>
-        dbContext.Sales
-            .AsNoTracking()
-            .Include(sale => sale.Buyer)
-            .Include(sale => sale.Employee)
-            .Include(sale => sale.Tickets)
-            .ThenInclude(ticket => ticket.Ride)
-            .AsSplitQuery()
-            .SingleOrDefaultAsync(sale => sale.Id == saleId, cancellationToken);
-
-    public Task<List<Guid>> GetAssignedRideIdsAsync(
+    public Task<Sale?> FindAccessibleSaleAsync(
+        Guid saleId,
         Guid employeeId,
         CancellationToken cancellationToken) =>
-        dbContext.EmployeeRides
+        dbContext.Sales
+            .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(assignment => assignment.EmployeeId == employeeId)
-            .Select(assignment => assignment.RideId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+            .Where(sale =>
+                sale.DeletedAt == null
+                && sale.Id == saleId
+                && (sale.EmployeeId == employeeId
+                    || sale.Tickets.Any(ticket =>
+                        ticket.DeletedAt == null
+                        && dbContext.EmployeeRides.Any(assignment =>
+                            assignment.EmployeeId == employeeId
+                            && assignment.RideId == ticket.RideId
+                            && assignment.DeletedAt == null))))
+            .Include(sale => sale.Buyer)
+            .Include(sale => sale.Employee)
+            .Include(sale => sale.Tickets.Where(ticket => ticket.DeletedAt == null))
+            .ThenInclude(ticket => ticket.Ride)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
+        dbContext.Sales
+            .IgnoreQueryFilters()
+            .AnyAsync(sale => sale.Id == saleId && sale.DeletedAt == null, cancellationToken);
 
     public Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
@@ -213,11 +222,17 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
     private IQueryable<Sale> BuildVisibleSalesQuery(Guid employeeId, string? search)
     {
         IQueryable<Sale> query = dbContext.Sales
+            .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(sale => sale.EmployeeId == employeeId
-                || sale.Tickets.Any(ticket => dbContext.EmployeeRides.Any(
-                    assignment => assignment.EmployeeId == employeeId
-                        && assignment.RideId == ticket.RideId)));
+            .Where(sale =>
+                sale.DeletedAt == null
+                && (sale.EmployeeId == employeeId
+                    || sale.Tickets.Any(ticket =>
+                        ticket.DeletedAt == null
+                        && dbContext.EmployeeRides.Any(assignment =>
+                            assignment.EmployeeId == employeeId
+                            && assignment.RideId == ticket.RideId
+                            && assignment.DeletedAt == null))));
         if (!string.IsNullOrWhiteSpace(search))
         {
             string pattern = $"%{EscapeLikePattern(search.Trim())}%";
@@ -230,7 +245,8 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                     "\\")
                 || EF.Functions.ILike(sale.Buyer.DocumentNumber, pattern, "\\")
                 || sale.Tickets.Any(ticket =>
-                    EF.Functions.ILike(ticket.TicketCode, pattern, "\\")));
+                    ticket.DeletedAt == null
+                    && EF.Functions.ILike(ticket.TicketCode, pattern, "\\")));
         }
 
         return query;

@@ -19,11 +19,12 @@ public interface ISaleRepository
         int take,
         CancellationToken cancellationToken);
 
-    Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken);
-
-    Task<List<Guid>> GetAssignedRideIdsAsync(
+    Task<Sale?> FindAccessibleSaleAsync(
+        Guid saleId,
         Guid employeeId,
         CancellationToken cancellationToken);
+
+    Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken);
 
     Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,

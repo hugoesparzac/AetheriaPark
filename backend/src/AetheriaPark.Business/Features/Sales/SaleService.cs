@@ -128,17 +128,18 @@ public sealed class SaleService(
         Guid saleId,
         CancellationToken cancellationToken)
     {
-        Sale sale = await saleRepository.FindSaleAsync(saleId, cancellationToken)
-            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
-        if (sale.EmployeeId != employeeId)
+        Sale? sale = await saleRepository.FindAccessibleSaleAsync(
+            saleId,
+            employeeId,
+            cancellationToken);
+        if (sale is null)
         {
-            List<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
-                employeeId,
-                cancellationToken);
-            if (!sale.Tickets.Any(ticket => assignedRideIds.Contains(ticket.RideId)))
+            if (await saleRepository.SaleExistsAsync(saleId, cancellationToken))
             {
                 throw new SaleAccessDeniedException("No tienes acceso a esta venta.");
             }
+
+            throw new SaleNotFoundException("La venta no existe o fue cancelada.");
         }
 
         return new SaleDetailResponse(
@@ -148,6 +149,9 @@ public sealed class SaleService(
             sale.SaleDate,
             sale.TotalAmount,
             sale.Tickets
+                .OrderBy(ticket => ticket.UsageDate)
+                .ThenBy(ticket => ticket.UsageTime)
+                .ThenBy(ticket => ticket.TicketCode)
                 .Select(ticket => new SaleTicketResponse(
                     ticket.Id,
                     ticket.TicketCode,

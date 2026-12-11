@@ -163,16 +163,24 @@ public sealed class GetSaleDetailTests
 
         public int FindSaleCalls { get; private set; }
 
-        public Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken)
+        public Task<Sale?> FindAccessibleSaleAsync(
+            Guid saleId,
+            Guid employeeId,
+            CancellationToken cancellationToken)
         {
             FindSaleCalls++;
-            return Task.FromResult(Sale);
+            if (Sale is null)
+            {
+                return Task.FromResult<Sale?>(null);
+            }
+
+            bool accessible = Sale.EmployeeId == employeeId
+                || Sale.Tickets.Any(ticket => AssignedRideIds.Contains(ticket.RideId));
+            return Task.FromResult(accessible ? Sale : null);
         }
 
-        public Task<List<Guid>> GetAssignedRideIdsAsync(
-            Guid employeeId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(AssignedRideIds);
+        public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
+            Task.FromResult(Sale is not null);
 
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,

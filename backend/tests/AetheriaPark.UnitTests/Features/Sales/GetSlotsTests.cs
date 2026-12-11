@@ -271,13 +271,14 @@ public sealed class GetSlotsTests
             CancellationToken cancellationToken) =>
             Task.FromResult<List<SaleListRow>>([]);
 
-        public Task<Sale?> FindSaleAsync(Guid saleId, CancellationToken cancellationToken) =>
-            Task.FromResult<Sale?>(null);
-
-        public Task<List<Guid>> GetAssignedRideIdsAsync(
+        public Task<Sale?> FindAccessibleSaleAsync(
+            Guid saleId,
             Guid employeeId,
             CancellationToken cancellationToken) =>
-            Task.FromResult<List<Guid>>([]);
+            Task.FromResult<Sale?>(null);
+
+        public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
 
         public Task<Ride?> FindAssignedRideAsync(
             Guid rideId,
