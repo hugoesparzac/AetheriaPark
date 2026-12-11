@@ -256,6 +256,15 @@
             <span>{{ sale.buyerDocumentNumber }}</span>
             <span>{{ ticketCountLabel(sale.ticketCount) }}</span>
             <span>${{ sale.totalAmount | number: '1.2-2' }}</span>
+            <button
+              type="button"
+              class="secondary-button"
+              data-testid="open-sale-detail"
+              [attr.aria-label]="'Ver detalle de la venta de ' + sale.buyerFullName"
+              (click)="openSale(sale.id)"
+            >
+              Ver detalle
+            </button>
           </li>
         }
       </ul>
@@ -269,6 +278,67 @@
       (pageSizeChange)="changeHistoryPageSize($event)"
     />
   </section>
+
+  @if (saleDetailLoading()) {
+    <p class="hint" role="status">Cargando detalle de la venta…</p>
+  }
+
+  @if (saleDetailError()) {
+    <p class="form-error" role="alert">{{ saleDetailError() }}</p>
+  }
+
+  @if (saleDetail(); as detail) {
+    <section class="sale-detail" data-testid="sale-detail" aria-labelledby="sale-detail-title">
+      <div class="detail-header">
+        <h3 id="sale-detail-title">Detalle de venta</h3>
+        <button type="button" class="secondary-button" (click)="closeSaleDetail()">
+          Cerrar detalle
+        </button>
+      </div>
+      <dl class="detail-list">
+        <div>
+          <dt>Fecha de compra</dt>
+          <dd>{{ formatSaleDate(detail.saleDate) }}</dd>
+        </div>
+        <div>
+          <dt>Registrada por</dt>
+          <dd>{{ detail.employeeName }}</dd>
+        </div>
+        <div>
+          <dt>Comprador</dt>
+          <dd>{{ detail.buyer.firstName }} {{ detail.buyer.lastName }}</dd>
+        </div>
+        <div>
+          <dt>Documento</dt>
+          <dd>{{ detail.buyer.documentNumber }}</dd>
+        </div>
+        <div>
+          <dt>Correo</dt>
+          <dd>{{ detail.buyer.email ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>Teléfono</dt>
+          <dd>{{ detail.buyer.phone ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>Total</dt>
+          <dd>${{ detail.totalAmount | number: '1.2-2' }}</dd>
+        </div>
+      </dl>
+      <ul class="cart-list">
+        @for (ticket of detail.tickets; track ticket.id) {
+          <li data-testid="sale-detail-ticket">
+            <span>{{ ticket.ticketCode }}</span>
+            <span>{{ ticket.rideName }}</span>
+            <span>
+              {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
+            </span>
+            <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
 
   <form
     class="buyer-quick-form"

@@ -61,6 +61,15 @@ export interface SaleListItem {
   ticketCount: number;
 }
 
+export interface SaleDetail {
+  id: string;
+  employeeName: string;
+  buyer: Buyer;
+  saleDate: string;
+  totalAmount: number;
+  tickets: SaleTicketSummary[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class SaleService {
   private readonly http = inject(HttpClient);
@@ -102,5 +111,9 @@ export class SaleService {
       params = params.set('search', normalizedSearch);
     }
     return this.http.get<PagedResult<SaleListItem>>('/api/sales', { params });
+  }
+
+  getSale(id: string): Observable<SaleDetail> {
+    return this.http.get<SaleDetail>(`/api/sales/${id}`);
   }
 }

@@ -24,6 +24,7 @@ import { buyerApiErrorMessage } from '../buyers/buyer-api-error';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
 import {
   SaleContext,
+  SaleDetail,
   SaleInput,
   SaleListItem,
   SaleRide,
@@ -61,6 +62,9 @@ export class SalesWorkspace extends PagedDirectory {
     this.cart().reduce((total, ticket) => total + ticket.unitPrice, 0)
   );
   protected readonly sales = signal<SaleListItem[]>([]);
+  protected readonly saleDetail = signal<SaleDetail | null>(null);
+  protected readonly saleDetailLoading = signal(false);
+  protected readonly saleDetailError = signal<string | null>(null);
   protected readonly historyLoading = signal(true);
   protected readonly historySearching = signal(false);
   protected readonly historyError = signal<string | null>(null);
@@ -228,6 +232,31 @@ export class SalesWorkspace extends PagedDirectory {
 
   protected changeHistoryPageSize(pageSize: number): void {
     this.setPageSize(pageSize, () => this.loadHistory(false));
+  }
+
+  protected openSale(saleId: string): void {
+    if (this.saleDetailLoading()) {
+      return;
+    }
+
+    this.saleDetailLoading.set(true);
+    this.saleDetailError.set(null);
+    this.saleDetail.set(null);
+    this.saleService.getSale(saleId).subscribe({
+      next: (detail) => {
+        this.saleDetail.set(detail);
+        this.saleDetailLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.saleDetailLoading.set(false);
+        this.saleDetailError.set(saleDetailErrorMessage(error));
+      },
+    });
+  }
+
+  protected closeSaleDetail(): void {
+    this.saleDetail.set(null);
+    this.saleDetailError.set(null);
   }
 
   protected availableRemaining(slot: SaleSlot): number {
@@ -583,4 +612,19 @@ function saleErrorMessage(error: unknown): string {
   }
 
   return 'No se pudo registrar la venta. Intenta nuevamente.';
+}
+
+function saleDetailErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const detail = (error.error as { detail?: string } | null)?.detail;
+    if (error.status === 403) {
+      return detail ?? 'No tienes acceso a esta venta.';
+    }
+
+    if (error.status === 404) {
+      return detail ?? 'La venta no existe o fue cancelada.';
+    }
+  }
+
+  return 'No se pudo cargar el detalle de la venta. Intenta nuevamente.';
 }

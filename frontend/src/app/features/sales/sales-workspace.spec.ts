@@ -1356,6 +1356,98 @@ describe('SalesWorkspace', () => {
     ).toContain('No se encontraron ventas con ese criterio.');
     httpMock.verify();
   });
+
+  it('salesWorkspace_OpensSaleDetailWithSpanishSummary', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 45.5,
+          ticketCount: 2,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/sale-1').flush({
+      id: 'sale-1',
+      employeeName: 'Grace Hopper',
+      buyer: {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'DOC-1',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+      saleDate: '2026-12-11T18:30:00Z',
+      totalAmount: 45.5,
+      tickets: [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+        },
+        {
+          id: 'ticket-2',
+          ticketCode: 'AP-20261211-BBBBBBBB',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:30:00',
+          unitPrice: 22.75,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const detail = root.querySelector('[data-testid="sale-detail"]') as HTMLElement;
+    expect(detail).not.toBeNull();
+    expect(detail.textContent).toContain('11/12/2026 18:30');
+    expect(detail.textContent).toContain('Grace Hopper');
+    expect(detail.textContent).toContain('Ada Lovelace');
+    expect(detail.textContent).toContain('DOC-1');
+    expect(detail.textContent).toContain('45.50');
+    expect(detail.textContent).toContain('AP-20261211-AAAAAAAA');
+    expect(detail.textContent).toContain('AP-20261211-BBBBBBBB');
+    expect(detail.textContent).toContain('Carrusel');
+    expect(detail.textContent).toContain('12/12/2026 10:00');
+    expect(root.querySelectorAll('[data-testid="sale-detail-ticket"]').length).toBe(2);
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {
