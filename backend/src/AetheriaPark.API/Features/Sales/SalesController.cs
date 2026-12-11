@@ -59,6 +59,28 @@ public sealed class SalesController(
         return Ok(sales);
     }
 
+    [HttpGet("{saleId:guid}")]
+    [ProducesResponseType<SaleDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SaleDetailResponse>> GetSale(
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Guid? employeeId = ActorEmployeeId;
+        if (employeeId is null)
+        {
+            return CreateUnauthorizedProblem();
+        }
+
+        SaleDetailResponse sale = await saleService.GetSaleAsync(
+            employeeId.Value,
+            saleId,
+            cancellationToken);
+        return Ok(sale);
+    }
+
     [HttpGet("buyers")]
     [ProducesResponseType<BuyerResponse[]>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

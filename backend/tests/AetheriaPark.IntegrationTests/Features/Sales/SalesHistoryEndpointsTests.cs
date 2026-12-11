@@ -229,6 +229,76 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
             message => message == "La búsqueda no debe superar 255 caracteres.");
     }
 
+    [Fact]
+    public async Task GetSaleDetail_ReturnsFullSummaryWithOperatorAndTickets()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = CreateBuyer("Ada", "Lovelace", "DOC-DETAIL-API-001");
+        buyer.Phone = "555-0100";
+        Ride ride = CreateRide("Carrusel");
+        DateTimeOffset saleDate = new(2026, 12, 11, 17, 0, 0, TimeSpan.Zero);
+        Sale sale = CreateSale(employeeId, buyer.Id, saleDate, 50.50m);
+        Ticket firstTicket = CreateTicket(sale.Id, ride.Id, "AP-20261211-AAAA1111");
+        firstTicket.UsageDate = new DateOnly(2026, 12, 12);
+        firstTicket.UsageTime = new TimeOnly(10, 0);
+        firstTicket.UnitPrice = 25.25m;
+        Ticket secondTicket = CreateTicket(sale.Id, ride.Id, "AP-20261211-BBBB2222");
+        secondTicket.UsageDate = new DateOnly(2026, 12, 12);
+        secondTicket.UsageTime = new TimeOnly(10, 30);
+        secondTicket.UnitPrice = 25.25m;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.Sales.Add(sale);
+            db.Tickets.AddRange(firstTicket, secondTicket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/sales/{sale.Id}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        SaleDetailResponse? detail =
+            await response.Content.ReadFromJsonAsync<SaleDetailResponse>();
+        Assert.NotNull(detail);
+        Assert.Equal(sale.Id, detail.Id);
+        Assert.Equal("Grace Hopper", detail.EmployeeName);
+        Assert.Equal(buyer.Id, detail.Buyer.Id);
+        Assert.Equal("Ada", detail.Buyer.FirstName);
+        Assert.Equal("Lovelace", detail.Buyer.LastName);
+        Assert.Equal("DOC-DETAIL-API-001", detail.Buyer.DocumentNumber);
+        Assert.Equal("555-0100", detail.Buyer.Phone);
+        Assert.Equal(saleDate, detail.SaleDate);
+        Assert.Equal(50.50m, detail.TotalAmount);
+        Assert.Collection(
+            detail.Tickets,
+            ticket =>
+            {
+                Assert.Equal("AP-20261211-AAAA1111", ticket.TicketCode);
+                Assert.Equal("Carrusel", ticket.RideName);
+                Assert.Equal(new DateOnly(2026, 12, 12), ticket.UsageDate);
+                Assert.Equal(new TimeOnly(10, 0), ticket.UsageTime);
+                Assert.Equal(25.25m, ticket.UnitPrice);
+            },
+            ticket =>
+            {
+                Assert.Equal("AP-20261211-BBBB2222", ticket.TicketCode);
+                Assert.Equal("Carrusel", ticket.RideName);
+                Assert.Equal(new TimeOnly(10, 30), ticket.UsageTime);
+                Assert.Equal(25.25m, ticket.UnitPrice);
+            });
+    }
+
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>
         new()
         {
