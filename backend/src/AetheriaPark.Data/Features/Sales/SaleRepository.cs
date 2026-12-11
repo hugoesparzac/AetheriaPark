@@ -18,6 +18,33 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
             .AsNoTracking()
             .SingleOrDefaultAsync(buyer => buyer.Id == buyerId, cancellationToken);
 
+    public Task<int> CountAsync(
+        Guid employeeId,
+        string? search,
+        CancellationToken cancellationToken) =>
+        BuildVisibleSalesQuery(employeeId, search).CountAsync(cancellationToken);
+
+    public Task<List<SaleListRow>> GetPageAsync(
+        Guid employeeId,
+        string? search,
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
+        BuildVisibleSalesQuery(employeeId, search)
+            .OrderByDescending(sale => sale.SaleDate)
+            .ThenByDescending(sale => sale.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(sale => new SaleListRow(
+                sale.Id,
+                sale.Buyer.FirstName,
+                sale.Buyer.LastName,
+                sale.Buyer.DocumentNumber,
+                sale.SaleDate,
+                sale.TotalAmount,
+                sale.Tickets.Count))
+            .ToListAsync(cancellationToken);
+
     public Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken) =>
@@ -162,6 +189,38 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                 exception);
         }
     }
+
+    private IQueryable<Sale> BuildVisibleSalesQuery(Guid employeeId, string? search)
+    {
+        IQueryable<Sale> query = dbContext.Sales
+            .AsNoTracking()
+            .Where(sale => sale.EmployeeId == employeeId
+                || sale.Tickets.Any(ticket => dbContext.EmployeeRides.Any(
+                    assignment => assignment.EmployeeId == employeeId
+                        && assignment.RideId == ticket.RideId)));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            string pattern = $"%{EscapeLikePattern(search.Trim())}%";
+            query = query.Where(sale =>
+                EF.Functions.ILike(sale.Buyer.FirstName, pattern, "\\")
+                || EF.Functions.ILike(sale.Buyer.LastName, pattern, "\\")
+                || EF.Functions.ILike(
+                    sale.Buyer.FirstName + " " + sale.Buyer.LastName,
+                    pattern,
+                    "\\")
+                || EF.Functions.ILike(sale.Buyer.DocumentNumber, pattern, "\\")
+                || sale.Tickets.Any(ticket =>
+                    EF.Functions.ILike(ticket.TicketCode, pattern, "\\")));
+        }
+
+        return query;
+    }
+
+    private static string EscapeLikePattern(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
 
     private sealed class SaleWriteLock(IDbContextTransaction transaction) : IRideWriteLock
     {

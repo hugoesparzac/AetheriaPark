@@ -90,6 +90,39 @@ public sealed class SaleService(
         return slots.OrderBy(slot => slot.StartTime).ToList();
     }
 
+    public async Task<PagedResult<SaleListItemResponse>> GetSalesPageAsync(
+        Guid employeeId,
+        int page,
+        int pageSize,
+        string? search,
+        CancellationToken cancellationToken)
+    {
+        string normalizedSearch = search?.Trim() ?? string.Empty;
+        int totalCount = await saleRepository.CountAsync(
+            employeeId,
+            normalizedSearch,
+            cancellationToken);
+        List<SaleListRow> rows = await saleRepository.GetPageAsync(
+            employeeId,
+            normalizedSearch,
+            (page - 1) * pageSize,
+            pageSize,
+            cancellationToken);
+        return new PagedResult<SaleListItemResponse>(
+            rows
+                .Select(row => new SaleListItemResponse(
+                    row.Id,
+                    $"{row.BuyerFirstName} {row.BuyerLastName}",
+                    row.BuyerDocumentNumber,
+                    row.SaleDate,
+                    row.TotalAmount,
+                    row.TicketCount))
+                .ToList(),
+            page,
+            pageSize,
+            totalCount);
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,
