@@ -341,6 +341,71 @@ public sealed class SalesHistoryEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal("La venta no existe o fue cancelada.", problem.Detail);
     }
 
+    [Fact]
+    public async Task GetSaleDetail_Returns403ForUnrelatedSaleAndAllowsAssignedRideTicket()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        (_, Guid otherEmployeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = CreateBuyer("Ada", "Lovelace", "DOC-ACCESS-001");
+        Ride assignedRide = CreateRide("Carrusel");
+        Ride unassignedRide = CreateRide("Montaña Rusa");
+        Sale unrelatedSale = CreateSale(
+            otherEmployeeId,
+            buyer.Id,
+            new DateTimeOffset(2026, 12, 11, 17, 0, 0, TimeSpan.Zero),
+            10m);
+        Sale assignedRideSale = CreateSale(
+            otherEmployeeId,
+            buyer.Id,
+            new DateTimeOffset(2026, 12, 11, 16, 0, 0, TimeSpan.Zero),
+            10m);
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            db.Rides.AddRange(assignedRide, unassignedRide);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = assignedRide.Id,
+            });
+            db.Sales.AddRange(unrelatedSale, assignedRideSale);
+            db.Tickets.AddRange(
+                CreateTicket(unrelatedSale.Id, unassignedRide.Id, "AP-ACCESS-UNRELATED"),
+                CreateTicket(assignedRideSale.Id, assignedRide.Id, "AP-ACCESS-ASSIGNED"));
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage unrelatedResponse = await client.GetAsync(
+            new Uri($"/api/sales/{unrelatedSale.Id}", UriKind.Relative));
+        HttpResponseMessage assignedRideResponse = await client.GetAsync(
+            new Uri($"/api/sales/{assignedRideSale.Id}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, unrelatedResponse.StatusCode);
+        ProblemDetails? problem =
+            await unrelatedResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Acceso denegado", problem.Title);
+        Assert.Equal("No tienes acceso a esta venta.", problem.Detail);
+
+        Assert.Equal(HttpStatusCode.OK, assignedRideResponse.StatusCode);
+        SaleDetailResponse? detail =
+            await assignedRideResponse.Content.ReadFromJsonAsync<SaleDetailResponse>();
+        Assert.NotNull(detail);
+        Assert.Equal(assignedRideSale.Id, detail.Id);
+        SaleTicketResponse ticket = Assert.Single(detail.Tickets);
+        Assert.Equal("AP-ACCESS-ASSIGNED", ticket.TicketCode);
+    }
+
     private static Buyer CreateBuyer(string firstName, string lastName, string documentNumber) =>
         new()
         {
