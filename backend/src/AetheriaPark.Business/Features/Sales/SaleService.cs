@@ -286,6 +286,48 @@ public sealed class SaleService(
             saleCanceled);
     }
 
+    public async Task CancelSaleAsync(
+        Guid employeeId,
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Sale sale = await saleRepository.FindSaleForActionReadAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        List<Ticket> activeTickets = GetActiveTickets(sale);
+        DateTimeOffset now = parkClock.Now;
+        await ValidateSaleCancellationAsync(
+            employeeId,
+            activeTickets,
+            now,
+            cancellationToken);
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            activeTickets.Select(ticket => ticket.RideId).Distinct().ToArray(),
+            cancellationToken);
+
+        Sale trackedSale = await saleRepository.FindSaleForActionAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        List<Ticket> trackedTickets = GetActiveTickets(trackedSale);
+        await ValidateSaleCancellationAsync(
+            employeeId,
+            trackedTickets,
+            now,
+            cancellationToken);
+
+        foreach (Ticket ticket in trackedTickets)
+        {
+            saleRepository.RemoveTicket(ticket);
+        }
+
+        saleRepository.RemoveSale(trackedSale);
+        await SaveActionChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
+    }
+
     public async Task<SaleResponse> CreateSaleAsync(
         Guid employeeId,
         SaleRequest request,
@@ -518,6 +560,32 @@ public sealed class SaleService(
                 "La franja seleccionada ya pasó. Elige una franja futura.");
         }
     }
+
+    private async Task ValidateSaleCancellationAsync(
+        Guid employeeId,
+        List<Ticket> tickets,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (tickets.Count == 0)
+        {
+            throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        }
+
+        foreach (Ticket ticket in tickets)
+        {
+            _ = await EnsureTicketActionAccessAsync(
+                employeeId,
+                ticket,
+                cancellationToken);
+            ValidateCancellationEligibility(ticket, now);
+        }
+    }
+
+    private static List<Ticket> GetActiveTickets(Sale sale) =>
+        sale.Tickets
+            .Where(ticket => ticket.DeletedAt == null)
+            .ToList();
 
     private static void ValidateCancellationEligibility(
         Ticket ticket,
