@@ -81,6 +81,63 @@ public sealed class CancelTicketTests
         Assert.Equal(1, repository.SaveCallsAtCommit);
     }
 
+    [Fact]
+    public async Task CancelTicket_AutoCancelsSaleWhenNoActiveTicketsRemain()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-IIIIIIII",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new() { Sale = sale };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        SaleTicketCancellationResponse response = await service.CancelTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0m, response.TotalAmount);
+        Assert.True(response.SaleCanceled);
+        Assert.Equal(0m, sale.TotalAmount);
+        Assert.Single(repository.RemovedTickets);
+        Sale removedSale = Assert.Single(repository.RemovedSales);
+        Assert.Equal(saleId, removedSale.Id);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(1, repository.SaveCalls);
+        Assert.Equal(1, repository.CommitCalls);
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(
