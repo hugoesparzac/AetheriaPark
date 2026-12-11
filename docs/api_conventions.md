@@ -8,7 +8,8 @@ These conventions apply to every backend endpoint and its Angular consumer. Keep
 - Controllers inherit `AetheriaParkControllerBase` and do **not** catch domain exceptions. The handler maps each business exception to a `ProblemDetails` response (status, Spanish `Title`, domain `Detail`).
 - Unknown exceptions fall through to the built-in exception handler and return a generic `500 problem+json` without exposing stack traces or internal messages.
 - `RideAccessDeniedException` returns `403` with a `problem+json` body; it no longer returns an empty body.
-- `SaleNotFoundException` returns `404` and `SaleAccessDeniedException` returns `403`; both use Spanish `ProblemDetails` bodies.
+- `SaleNotFoundException` and `TicketNotFoundException` return `404`, `SaleAccessDeniedException` and `RideAccessDeniedException` return `403`, and `TicketActionNotAllowedException` / `SaleConcurrencyConflictException` return `409`; all use Spanish `ProblemDetails` bodies.
+- `SaleDateWindowException` and `SaleRideUnavailableException` map to `400`; `SaleSlotUnavailableException` maps to `409`.
 - Request validation uses `[ApiController]` model state plus FluentValidation through `ValidateRequestAsync`. Invalid requests return `ValidationProblemDetails` with Spanish UI messages.
 - `ValidatePagination` rejects invalid `page` / `pageSize` values with `400 ValidationProblemDetails`.
 - When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests. Defensive mappings that HTTP validators cannot reach may be covered by a handler unit test instead.
@@ -30,6 +31,12 @@ Directory endpoints return a paged envelope instead of a bare array:
 - Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
 - Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, `GET /api/users`, and `GET /api/sales` (`RideOperator` only; `search` matches ticket code, buyer name, or document number, max 255 characters and trimmed before matching).
 - Sales history also exposes `GET /api/sales/{saleId}` for accessible sale detail (`404` for missing/canceled sales, `403` for sales outside the operator's visibility) and `GET /api/sales/context` returning `{ parkDate, windowEndDate, parkTimeZone }`; the Angular client formats purchase timestamps in `parkTimeZone`.
+- Ticket action endpoints (`RideOperator` only) require a current assignment to each affected ticket's ride, even when the operator registered the sale:
+  - `POST /api/sales/{saleId}/tickets/{ticketId}/reschedule` with `{ usageDate, usageTime }` returns `200 SaleTicketResponse`; `400` for validation/window/inactive ride, `403` for an unassigned ride, `404` for missing/canceled sale or ticket, and `409` for the 24-hour cutoff, single-reschedule/check-in guards, same/full/unavailable slot, or concurrency conflict.
+  - `DELETE /api/sales/{saleId}/tickets/{ticketId}` returns `200 SaleTicketCancellationResponse { totalAmount, saleCanceled }`; cancellation is allowed on deactivated rides, rejects checked-in tickets and tickets at or under 24 hours, and soft-deletes the sale automatically when no active tickets remain.
+  - `DELETE /api/sales/{saleId}` returns `204`; it validates every active ticket atomically and rejects the whole sale with `403`/`409` if any ticket is unassigned, checked in, or at or under 24 hours.
+  - Sale and ticket action writes lock the affected ride rows in deterministic order inside one transaction and surface optimistic concurrency conflicts as `409`.
+  - `SaleTicketResponse` exposes `rescheduleCount`, `checkedInAt`, and server-computed `canReschedule` / `canCancel` flags using the park clock. The Angular workspace disables ineligible actions with Spanish state labels and uses inline confirmations before ticket or full-sale cancellation.
 - Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
 - Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
 - Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
