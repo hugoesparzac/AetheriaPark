@@ -24,6 +24,10 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
 
     public int SaveCalls { get; private set; }
 
+    public int CountCalls { get; private set; }
+
+    public IReadOnlyCollection<SaleSlotKey> LastRequestedSlots { get; private set; } = [];
+
     public int CommitCalls { get; private set; }
 
     public int SaveCallsAtCommit { get; private set; }
@@ -99,6 +103,8 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
         IReadOnlyCollection<SaleSlotKey> slots,
         CancellationToken cancellationToken)
     {
+        CountCalls++;
+        LastRequestedSlots = slots;
         Dictionary<SaleSlotKey, int> counts = [];
         foreach (SaleSlotKey slot in slots)
         {
