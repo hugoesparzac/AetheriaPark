@@ -13,6 +13,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
+import { Pagination } from '../../shared/pagination/pagination';
 import {
   trimmedEmail,
   trimmedMaxLength,
@@ -23,6 +25,7 @@ import { Buyer, BuyerInput } from '../buyers/buyer.service';
 import {
   SaleContext,
   SaleInput,
+  SaleListItem,
   SaleRide,
   SaleService,
   SaleSlot,
@@ -31,11 +34,11 @@ import {
 
 @Component({
   selector: 'app-sales-workspace',
-  imports: [DecimalPipe, ReactiveFormsModule],
+  imports: [DecimalPipe, Pagination, ReactiveFormsModule],
   templateUrl: './sales-workspace.html',
   styleUrl: './sales-workspace.css',
 })
-export class SalesWorkspace {
+export class SalesWorkspace extends PagedDirectory {
   private readonly saleService = inject(SaleService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly destroyRef = inject(DestroyRef);
@@ -43,8 +46,10 @@ export class SalesWorkspace {
   private readonly injector = inject(Injector);
   private readonly saleSummaryTitle = viewChild<ElementRef<HTMLElement>>('saleSummaryTitle');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  private historySearchTimer: ReturnType<typeof setTimeout> | undefined;
   private searchSequence = 0;
   private slotsSequence = 0;
+  private hasLoadedHistory = false;
 
   protected readonly buyers = signal<Buyer[]>([]);
   protected readonly selectedBuyer = signal<Buyer | null>(null);
@@ -55,6 +60,12 @@ export class SalesWorkspace {
   protected readonly cartTotal = computed(() =>
     this.cart().reduce((total, ticket) => total + ticket.unitPrice, 0)
   );
+  protected readonly sales = signal<SaleListItem[]>([]);
+  protected readonly historyLoading = signal(true);
+  protected readonly historySearching = signal(false);
+  protected readonly historyError = signal<string | null>(null);
+  protected readonly historySearchTerm = signal('');
+  protected readonly historySearchControl = this.formBuilder.control('');
   protected readonly rides = signal<SaleRide[]>([]);
   protected readonly slots = signal<SaleSlot[]>([]);
   protected readonly slotsContext = signal<SlotsContext | null>(null);
@@ -87,6 +98,7 @@ export class SalesWorkspace {
   });
 
   constructor() {
+    super();
     this.searchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
       const normalizedSearch = search.trim();
       this.cancelPendingSearch();
@@ -99,12 +111,30 @@ export class SalesWorkspace {
         this.searchBuyers(normalizedSearch);
       }, 300);
     });
+    this.historySearchControl.valueChanges.pipe(takeUntilDestroyed()).subscribe((search) => {
+      const normalizedSearch = search.trim();
+      this.cancelPendingHistorySearch();
+      if (normalizedSearch === this.historySearchTerm()) {
+        return;
+      }
+
+      this.historySearchTimer = setTimeout(() => {
+        this.historySearchTimer = undefined;
+        this.historySearchTerm.set(normalizedSearch);
+        this.page.set(1);
+        this.loadHistory();
+      }, 300);
+    });
     this.slotForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.clearSlots();
     });
-    this.destroyRef.onDestroy(() => this.cancelPendingSearch());
+    this.destroyRef.onDestroy(() => {
+      this.cancelPendingSearch();
+      this.cancelPendingHistorySearch();
+    });
     this.loadContext();
     this.loadRides();
+    this.loadHistory();
   }
 
   protected loadSlots(): void {
@@ -176,6 +206,28 @@ export class SalesWorkspace {
   protected formatDisplayDate(value: string): string {
     const [year, month, day] = value.split('-');
     return `${day}/${month}/${year}`;
+  }
+
+  protected formatSaleDate(value: string): string {
+    return `${this.formatDisplayDate(value.slice(0, 10))} ${value.slice(11, 16)}`;
+  }
+
+  protected ticketCountLabel(count: number): string {
+    return count === 1 ? '1 ticket' : `${count} tickets`;
+  }
+
+  protected historyEmptyMessage(): string {
+    return this.historySearchTerm().trim().length > 0
+      ? 'No se encontraron ventas con ese criterio.'
+      : 'No hay ventas registradas.';
+  }
+
+  protected changeHistoryPage(page: number): void {
+    this.goToPage(page, () => this.loadHistory(false));
+  }
+
+  protected changeHistoryPageSize(pageSize: number): void {
+    this.setPageSize(pageSize, () => this.loadHistory(false));
   }
 
   protected availableRemaining(slot: SaleSlot): number {
@@ -284,6 +336,7 @@ export class SalesWorkspace {
         this.cart.set([]);
         this.saleSuccessMessage.set('Venta registrada.');
         this.loadSlots();
+        this.loadHistory(false);
         afterNextRender(() => this.saleSummaryTitle()?.nativeElement.focus(), {
           injector: this.injector,
         });
@@ -361,6 +414,43 @@ export class SalesWorkspace {
       },
       error: () => {
         this.contextError.set('No se pudo cargar la fecha del parque. Intenta nuevamente.');
+      },
+    });
+  }
+
+  private loadHistory(showSearching = true): void {
+    const sequence = this.beginLoad();
+    if (!this.hasLoadedHistory) {
+      this.historyLoading.set(true);
+    } else if (showSearching) {
+      this.historySearching.set(true);
+    }
+
+    this.historyError.set(null);
+    this.saleService.listSales(this.historySearchTerm(), this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        this.hasLoadedHistory = true;
+        if (this.reconcilePage(result.totalCount)) {
+          this.loadHistory(showSearching);
+          return;
+        }
+
+        this.sales.set(result.items);
+        this.historyLoading.set(false);
+        this.historySearching.set(false);
+      },
+      error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        this.historyLoading.set(false);
+        this.historySearching.set(false);
+        this.historyError.set('No se pudo cargar el historial de ventas. Intenta nuevamente.');
       },
     });
   }
@@ -443,6 +533,13 @@ export class SalesWorkspace {
     if (this.searchTimer !== undefined) {
       clearTimeout(this.searchTimer);
       this.searchTimer = undefined;
+    }
+  }
+
+  private cancelPendingHistorySearch(): void {
+    if (this.historySearchTimer !== undefined) {
+      clearTimeout(this.historySearchTimer);
+      this.historySearchTimer = undefined;
     }
   }
 }

@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { PagedResult } from '../../shared/pagination/paged-result';
 import { Buyer, BuyerInput } from '../buyers/buyer.service';
 
 export interface SaleContext {
@@ -51,6 +52,15 @@ export interface SaleSummary {
   tickets: SaleTicketSummary[];
 }
 
+export interface SaleListItem {
+  id: string;
+  buyerFullName: string;
+  buyerDocumentNumber: string;
+  saleDate: string;
+  totalAmount: number;
+  ticketCount: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class SaleService {
   private readonly http = inject(HttpClient);
@@ -79,5 +89,18 @@ export class SaleService {
 
   create(input: SaleInput): Observable<SaleSummary> {
     return this.http.post<SaleSummary>('/api/sales', input);
+  }
+
+  listSales(
+    search: string | undefined,
+    page: number,
+    pageSize: number
+  ): Observable<PagedResult<SaleListItem>> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    const normalizedSearch = search?.trim();
+    if (normalizedSearch) {
+      params = params.set('search', normalizedSearch);
+    }
+    return this.http.get<PagedResult<SaleListItem>>('/api/sales', { params });
   }
 }

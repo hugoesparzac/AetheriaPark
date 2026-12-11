@@ -218,6 +218,58 @@
     </section>
   }
 
+  <section class="history-panel" aria-labelledby="sales-history-title">
+    <div class="history-header">
+      <h3 id="sales-history-title">Historial de ventas</h3>
+      <div class="search-field">
+        <label for="sales-history-search">Buscar ventas</label>
+        <input
+          id="sales-history-search"
+          type="search"
+          [formControl]="historySearchControl"
+          maxlength="255"
+          placeholder="Código de ticket, comprador o documento"
+        />
+      </div>
+    </div>
+
+    @if (historySearching()) {
+      <p class="hint" role="status">Buscando ventas…</p>
+    }
+
+    @if (historyError()) {
+      <p class="form-error" role="alert">{{ historyError() }}</p>
+    }
+
+    @if (historyLoading()) {
+      <p class="hint" role="status">Cargando ventas…</p>
+    } @else if (!historyError() && sales().length === 0) {
+      <p class="hint" data-testid="sales-history-empty">{{ historyEmptyMessage() }}</p>
+    }
+
+    @if (sales().length > 0) {
+      <ul class="history-list">
+        @for (sale of sales(); track sale.id) {
+          <li data-testid="sale-history-item">
+            <span>{{ formatSaleDate(sale.saleDate) }}</span>
+            <span>{{ sale.buyerFullName }}</span>
+            <span>{{ sale.buyerDocumentNumber }}</span>
+            <span>{{ ticketCountLabel(sale.ticketCount) }}</span>
+            <span>${{ sale.totalAmount | number: '1.2-2' }}</span>
+          </li>
+        }
+      </ul>
+    }
+
+    <app-pagination
+      [page]="page()"
+      [pageSize]="pageSize()"
+      [totalCount]="totalCount()"
+      (pageChange)="changeHistoryPage($event)"
+      (pageSizeChange)="changeHistoryPageSize($event)"
+    />
+  </section>
+
   <form
     class="buyer-quick-form"
     [formGroup]="buyerForm"

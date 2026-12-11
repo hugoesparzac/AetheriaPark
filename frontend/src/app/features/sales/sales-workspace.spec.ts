@@ -680,6 +680,7 @@ describe('SalesWorkspace', () => {
     httpMock
       .expectOne('/api/sales/rides')
       .flush([{ id: 'ride-1', name: 'Carrusel', ticketPrice: 20 }]);
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -994,6 +995,7 @@ describe('SalesWorkspace', () => {
       ],
     });
     await fixture.whenStable();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
     httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`).flush([slot]);
     await fixture.whenStable();
     fixture.detectChanges();
@@ -1187,6 +1189,7 @@ describe('SalesWorkspace', () => {
       ],
     });
     await fixture.whenStable();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
     const slotRefresh = httpMock.expectOne(`/api/sales/rides/ride-1/slots?date=${saleDate}`);
     slotRefresh.flush([
       {
@@ -1260,6 +1263,99 @@ describe('SalesWorkspace', () => {
     expect(root.querySelector('[data-testid="sale-success"]')).toBeNull();
     httpMock.verify();
   });
+
+  it('salesWorkspace_ListsPagedSalesWithSpanishEmptyStateAndSearch', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: no recorded sales shows the default Spanish empty state
+    expect(
+      (root.querySelector('[data-testid="sales-history-empty"]') as HTMLElement).textContent
+    ).toContain('No hay ventas registradas.');
+
+    // Act: search for a buyer
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', '  ada  ');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    const items = Array.from({ length: 10 }, (_, index) => ({
+      id: `sale-${index}`,
+      buyerFullName: index === 0 ? 'Ada Lovelace' : `Comprador ${index}`,
+      buyerDocumentNumber: `DOC-${index}`,
+      saleDate: '2026-12-11T18:30:00Z',
+      totalAmount: 20 + index,
+      ticketCount: 1,
+    }));
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items,
+      page: 1,
+      pageSize: 10,
+      totalCount: 11,
+      totalPages: 2,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: matching sales render and the pager shows the range
+    const rows = root.querySelectorAll('[data-testid="sale-history-item"]');
+    expect(rows.length).toBe(10);
+    expect(rows[0].textContent).toContain('Ada Lovelace');
+    expect(rows[0].textContent).toContain('DOC-0');
+    expect(rows[0].textContent).toContain('11/12/2026 18:30');
+    expect((root.querySelector('app-pagination') as HTMLElement).textContent).toContain(
+      'Mostrando 1–10 de 11'
+    );
+
+    // Act: go to the next page
+    const nextButton = Array.from(root.querySelectorAll('app-pagination button')).find(
+      (button) => button.textContent?.trim() === 'Siguiente'
+    ) as HTMLButtonElement;
+    nextButton.click();
+    httpMock.expectOne('/api/sales?page=2&pageSize=10&search=ada').flush({
+      items: [{ ...items[0], id: 'sale-10' }],
+      page: 2,
+      pageSize: 10,
+      totalCount: 11,
+      totalPages: 2,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the second page replaces the list
+    expect(root.querySelectorAll('[data-testid="sale-history-item"]').length).toBe(1);
+
+    // Act: search without matches
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'zzz');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=zzz').flush({
+      items: [],
+      page: 1,
+      pageSize: 10,
+      totalCount: 0,
+      totalPages: 0,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the search empty state replaces the list
+    expect(
+      (root.querySelector('[data-testid="sales-history-empty"]') as HTMLElement).textContent
+    ).toContain('No se encontraron ventas con ese criterio.');
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {
@@ -1267,6 +1363,17 @@ function flushContext(httpMock: HttpTestingController): void {
     parkDate: '2026-12-07',
     windowEndDate: '2026-12-14',
   });
+  httpMock.expectOne('/api/sales?page=1&pageSize=10').flush(emptySalesPage());
+}
+
+function emptySalesPage() {
+  return {
+    items: [],
+    page: 1,
+    pageSize: 10,
+    totalCount: 0,
+    totalPages: 0,
+  };
 }
 
 function setInputValue(root: HTMLElement, selector: string, value: string): void {
