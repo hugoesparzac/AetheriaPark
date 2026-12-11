@@ -187,6 +187,107 @@ public sealed class RescheduleTicketTests
         Assert.Equal(1, repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task RescheduleTicket_RejectsAlreadyRescheduledOrCheckedInTicket()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-CCCCCCCC",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+            RescheduleCount = 1,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+        SaleTicketRescheduleRequest request = new(
+            new DateOnly(2026, 12, 9),
+            new TimeOnly(8, 0));
+
+        // Act
+        TicketActionNotAllowedException rescheduledException =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(
+                () => service.RescheduleTicketAsync(
+                    employeeId,
+                    saleId,
+                    ticketId,
+                    request,
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "El ticket ya fue reprogramado una vez.",
+            rescheduledException.Message);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+
+        // Arrange
+        ticket.RescheduleCount = 0;
+        TicketActionNotAllowedException checkedInException;
+
+        // Act
+        ticket.CheckedInAt = new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero);
+        ticket.CheckedInByEmployeeId = employeeId;
+        checkedInException = await Assert.ThrowsAsync<TicketActionNotAllowedException>(
+            () => service.RescheduleTicketAsync(
+                employeeId,
+                saleId,
+                ticketId,
+                request,
+                CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede reprogramarse.",
+            checkedInException.Message);
+        Assert.Equal(new DateOnly(2026, 12, 9), ticket.UsageDate);
+        Assert.Equal(new TimeOnly(10, 0), ticket.UsageTime);
+        Assert.Equal(0, ticket.RescheduleCount);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(
