@@ -1,1 +1,31 @@
 /* You can add global styles to this file, and also import other style files */
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .voucher-print-root,
+  .voucher-print-root * {
+    visibility: visible;
+  }
+
+  .voucher-print-root {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+    overflow: visible;
+    background: #ffffff;
+  }
+
+  .voucher-screen-only {
+    display: none !important;
+  }
+
+  .voucher-stack {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1rem;
+  }
+}

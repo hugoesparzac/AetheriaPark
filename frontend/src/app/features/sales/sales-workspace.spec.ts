@@ -1448,6 +1448,98 @@ describe('SalesWorkspace', () => {
     expect(root.querySelectorAll('[data-testid="sale-detail-ticket"]').length).toBe(2);
     httpMock.verify();
   });
+
+  it('salesWorkspace_PreviewsAndPrintsSingleVoucherWithExactQrPayload', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 22.75,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/sale-1').flush({
+      id: 'sale-1',
+      employeeName: 'Grace Hopper',
+      buyer: {
+        id: 'buyer-1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        documentNumber: 'DOC-1',
+        email: 'ada@example.com',
+        phone: '555-0100',
+      },
+      saleDate: '2026-12-11T18:30:00Z',
+      totalAmount: 22.75,
+      tickets: [
+        {
+          id: 'ticket-1',
+          ticketCode: 'AP-20261211-AAAAAAAA',
+          rideId: 'ride-1',
+          rideName: 'Carrusel',
+          usageDate: '2026-12-12',
+          usageTime: '10:00:00',
+          unitPrice: 22.75,
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+
+    // Act
+    (root.querySelector('[data-testid="preview-voucher"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const preview = root.querySelector('[data-testid="voucher-preview"]') as HTMLElement;
+    (root.querySelector('[data-testid="print-vouchers"]') as HTMLButtonElement).click();
+
+    // Assert
+    expect(preview).not.toBeNull();
+    expect(preview.classList).toContain('voucher-print-root');
+    expect(preview.textContent).toContain('AetheriaPark');
+    expect(preview.textContent).toContain('Pase de atracción');
+    expect(preview.textContent).toContain('Carrusel');
+    expect(preview.textContent).toContain('Ada Lovelace');
+    expect(preview.textContent).toContain('DOC-1');
+    expect(preview.textContent).toContain('12/12/2026');
+    expect(preview.textContent).toContain('10:00');
+    expect(preview.textContent).toContain('22.75');
+    expect(preview.textContent).toContain('AP-20261211-AAAAAAAA');
+    const qr = preview.querySelector('[data-testid="voucher-qr"]') as SVGElement;
+    expect(qr).not.toBeNull();
+    expect(qr.getAttribute('data-qr-payload')).toBe('AP-20261211-AAAAAAAA');
+    expect((qr.querySelector('path') as SVGPathElement).getAttribute('d')).not.toBe('');
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {

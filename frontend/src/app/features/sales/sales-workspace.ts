@@ -31,11 +31,14 @@ import {
   SaleService,
   SaleSlot,
   SaleSummary,
+  SaleTicketSummary,
 } from './sale.service';
+import { Voucher } from './voucher';
+import { VoucherCard } from './voucher-card';
 
 @Component({
   selector: 'app-sales-workspace',
-  imports: [DecimalPipe, Pagination, ReactiveFormsModule],
+  imports: [DecimalPipe, Pagination, ReactiveFormsModule, VoucherCard],
   templateUrl: './sales-workspace.html',
   styleUrl: './sales-workspace.css',
 })
@@ -65,6 +68,7 @@ export class SalesWorkspace extends PagedDirectory {
   protected readonly saleDetail = signal<SaleDetail | null>(null);
   protected readonly saleDetailLoading = signal(false);
   protected readonly saleDetailError = signal<string | null>(null);
+  protected readonly voucherPreview = signal<Voucher[] | null>(null);
   protected readonly historyLoading = signal(true);
   protected readonly historySearching = signal(false);
   protected readonly historyError = signal<string | null>(null);
@@ -257,6 +261,18 @@ export class SalesWorkspace extends PagedDirectory {
   protected closeSaleDetail(): void {
     this.saleDetail.set(null);
     this.saleDetailError.set(null);
+  }
+
+  protected openTicketVoucher(ticket: SaleTicketSummary, buyer: Buyer): void {
+    this.voucherPreview.set([this.toVoucher(ticket, buyer)]);
+  }
+
+  protected closeVoucherPreview(): void {
+    this.voucherPreview.set(null);
+  }
+
+  protected printVouchers(): void {
+    window.print();
   }
 
   protected availableRemaining(slot: SaleSlot): number {
@@ -570,6 +586,18 @@ export class SalesWorkspace extends PagedDirectory {
       clearTimeout(this.historySearchTimer);
       this.historySearchTimer = undefined;
     }
+  }
+
+  private toVoucher(ticket: SaleTicketSummary, buyer: Buyer): Voucher {
+    return {
+      ticketCode: ticket.ticketCode,
+      rideName: ticket.rideName,
+      buyerName: `${buyer.firstName} ${buyer.lastName}`,
+      buyerDocumentNumber: buyer.documentNumber,
+      usageDate: ticket.usageDate,
+      usageTime: ticket.usageTime,
+      unitPrice: ticket.unitPrice,
+    };
   }
 }
 

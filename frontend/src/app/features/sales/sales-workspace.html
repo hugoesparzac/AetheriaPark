@@ -212,6 +212,15 @@
               {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
             </span>
             <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
+            <button
+              type="button"
+              class="secondary-button"
+              data-testid="preview-sale-ticket-voucher"
+              [attr.aria-label]="'Ver voucher ' + ticket.ticketCode"
+              (click)="openTicketVoucher(ticket, sale.buyer)"
+            >
+              Ver voucher
+            </button>
           </li>
         }
       </ul>
@@ -334,6 +343,15 @@
               {{ formatDisplayDate(ticket.usageDate) }} {{ formatTime(ticket.usageTime) }}
             </span>
             <span>${{ ticket.unitPrice | number: '1.2-2' }}</span>
+            <button
+              type="button"
+              class="secondary-button"
+              data-testid="preview-voucher"
+              [attr.aria-label]="'Ver voucher ' + ticket.ticketCode"
+              (click)="openTicketVoucher(ticket, detail.buyer)"
+            >
+              Ver voucher
+            </button>
           </li>
         }
       </ul>
@@ -490,4 +508,26 @@
       {{ saving() ? 'Guardando…' : 'Registrar y seleccionar' }}
     </button>
   </form>
+
+  @if (voucherPreview(); as vouchers) {
+    <section
+      class="voucher-overlay voucher-print-root"
+      data-testid="voucher-preview"
+      aria-label="Vista previa de vouchers"
+    >
+      <div class="voucher-actions voucher-screen-only">
+        <button type="button" data-testid="print-vouchers" (click)="printVouchers()">
+          Imprimir
+        </button>
+        <button type="button" class="secondary-button" (click)="closeVoucherPreview()">
+          Cerrar
+        </button>
+      </div>
+      <div class="voucher-stack">
+        @for (voucher of vouchers; track voucher.ticketCode) {
+          <app-voucher-card [voucher]="voucher" />
+        }
+      </div>
+    </section>
+  }
 </section>
