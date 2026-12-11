@@ -1740,6 +1740,80 @@ describe('SalesWorkspace', () => {
     expect(fakeContext.fillRect.mock.calls.length).toBeGreaterThan(1);
     httpMock.verify();
   });
+
+  it('salesWorkspace_ShowsSpanishFeedbackForInaccessibleSale', async () => {
+    // Arrange
+    TestBed.configureTestingModule({
+      imports: [SalesWorkspace],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(SalesWorkspace);
+    fixture.detectChanges();
+    const httpMock = TestBed.inject(HttpTestingController);
+    const root = fixture.nativeElement as HTMLElement;
+    flushContext(httpMock);
+    httpMock.expectOne('/api/sales/rides').flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setInputValue(root, '#sales-history-search', 'ada');
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    httpMock.expectOne('/api/sales?page=1&pageSize=10&search=ada').flush({
+      items: [
+        {
+          id: 'sale-1',
+          buyerFullName: 'Ada Lovelace',
+          buyerDocumentNumber: 'DOC-1',
+          saleDate: '2026-12-11T18:30:00Z',
+          totalAmount: 22.75,
+          ticketCount: 1,
+        },
+      ],
+      page: 1,
+      pageSize: 10,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: the sale is not accessible to the operator
+    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/sale-1').flush(
+      {
+        title: 'Acceso denegado',
+        detail: 'No tienes acceso a esta venta.',
+        status: 403,
+      },
+      { status: 403, statusText: 'Forbidden' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the Spanish detail is shown and no voucher controls appear
+    expect(root.textContent).toContain('No tienes acceso a esta venta.');
+    expect(root.querySelector('[data-testid="sale-detail"]')).toBeNull();
+    expect(root.querySelector('[data-testid="preview-voucher"]')).toBeNull();
+
+    // Act: the sale was canceled between listing and opening
+    (root.querySelector('[data-testid="open-sale-detail"]') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/sales/sale-1').flush(
+      {
+        title: 'Venta no encontrada',
+        detail: 'La venta no existe o fue cancelada.',
+        status: 404,
+      },
+      { status: 404, statusText: 'Not Found' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the cancellation message is shown
+    expect(root.textContent).toContain('La venta no existe o fue cancelada.');
+    expect(root.querySelector('[data-testid="sale-detail"]')).toBeNull();
+    httpMock.verify();
+  });
 });
 
 function flushContext(httpMock: HttpTestingController): void {
