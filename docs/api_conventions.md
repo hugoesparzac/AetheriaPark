@@ -29,6 +29,7 @@ Directory endpoints return a paged envelope instead of a bare array:
 
 - Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
 - Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, `GET /api/users`, and `GET /api/sales` (`RideOperator` only; `search` matches ticket code, buyer name, or document number, max 255 characters and trimmed before matching).
+- Sales history also exposes `GET /api/sales/{saleId}` for accessible sale detail (`404` for missing/canceled sales, `403` for sales outside the operator's visibility) and `GET /api/sales/context` returning `{ parkDate, windowEndDate, parkTimeZone }`; the Angular client formats purchase timestamps in `parkTimeZone`.
 - Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
 - Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
 - Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
