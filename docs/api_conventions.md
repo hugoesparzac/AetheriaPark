@@ -31,12 +31,6 @@ Directory endpoints return a paged envelope instead of a bare array:
 - Query parameters: `page` (default `1`, minimum `1`) and `pageSize` (default `10`, allowed `10`, `30`, or `100`). Any other value returns `400`.
 - Paged endpoints: `GET /api/buyers` (also accepts `search`, max 255 characters and trimmed before matching), `GET /api/employees`, `GET /api/rides`, `GET /api/users`, and `GET /api/sales` (`RideOperator` only; `search` matches ticket code, buyer name, or document number, max 255 characters and trimmed before matching).
 - Sales history also exposes `GET /api/sales/{saleId}` for accessible sale detail (`404` for missing/canceled sales, `403` for sales outside the operator's visibility) and `GET /api/sales/context` returning `{ parkDate, windowEndDate, parkTimeZone }`; the Angular client formats purchase timestamps in `parkTimeZone`.
-- Ticket action endpoints (`RideOperator` only) require a current assignment to each affected ticket's ride, even when the operator registered the sale:
-  - `POST /api/sales/{saleId}/tickets/{ticketId}/reschedule` with `{ usageDate, usageTime }` returns `200 SaleTicketResponse`; `400` for validation/window/inactive ride, `403` for an unassigned ride, `404` for missing/canceled sale or ticket, and `409` for the 24-hour cutoff, single-reschedule/check-in guards, same/full/unavailable slot, or concurrency conflict.
-  - `DELETE /api/sales/{saleId}/tickets/{ticketId}` returns `200 SaleTicketCancellationResponse { totalAmount, saleCanceled }`; cancellation is allowed on deactivated rides, rejects checked-in tickets and tickets at or under 24 hours, and soft-deletes the sale automatically when no active tickets remain.
-  - `DELETE /api/sales/{saleId}` returns `204`; it validates every active ticket atomically and rejects the whole sale with `403`/`409` if any ticket is unassigned, checked in, or at or under 24 hours.
-  - Sale and ticket action writes lock the affected ride rows in deterministic order inside one transaction and surface optimistic concurrency conflicts as `409`.
-  - `SaleTicketResponse` exposes `rescheduleCount`, `checkedInAt`, and server-computed `canReschedule` / `canCancel` flags using the park clock. The Angular workspace disables ineligible actions with Spanish state labels and uses inline confirmations before ticket or full-sale cancellation.
 - Repositories expose `CountAsync` + `GetPageAsync`; every order must be deterministic and end with a unique tiebreaker (`ThenBy(entity => entity.Id)`).
 - Count and page queries run sequentially against the same `DbContext`; never execute them concurrently.
 - Collection includes combined with `Skip` / `Take` use `AsSplitQuery()`.
@@ -70,3 +64,12 @@ Directory endpoints return a paged envelope instead of a bare array:
 
 - No AutoMapper. Each Business service exposes private manual `ToResponse` mapping methods; keep DTOs read-only records.
 - Report queries (Admin only) project directly in the database with `Select` + `AsNoTracking()`; never load entity graphs and map them in memory.
+
+## 6. Sales Ticket Actions
+
+- Ticket action endpoints (`RideOperator` only) require a current assignment to each affected ticket's ride, even when the operator registered the sale:
+  - `POST /api/sales/{saleId}/tickets/{ticketId}/reschedule` with `{ usageDate, usageTime }` returns `200 SaleTicketResponse`; both fields are required (a midnight `00:00` time is valid), and the endpoint returns `400` for validation/window/inactive ride, `403` for an unassigned ride, `404` for missing/canceled sale or ticket, and `409` for the 24-hour cutoff, single-reschedule/check-in guards, same/full/unavailable slot, or concurrency conflict.
+  - `DELETE /api/sales/{saleId}/tickets/{ticketId}` returns `200 SaleTicketCancellationResponse { totalAmount, saleCanceled }`; cancellation is allowed on deactivated rides, rejects checked-in tickets and tickets at or under 24 hours, and soft-deletes the sale automatically when no active tickets remain.
+  - `DELETE /api/sales/{saleId}` returns `204`; it validates every active ticket atomically and rejects the whole sale with `403`/`409` if any ticket is unassigned, checked in, or at or under 24 hours.
+  - Sale and ticket action writes lock the affected ride rows in deterministic order inside one transaction and surface optimistic concurrency conflicts as `409`.
+  - `SaleTicketResponse` exposes `rescheduleCount`, `checkedInAt`, and server-computed `canReschedule` / `canCancel` flags using the park clock. The Angular workspace disables ineligible actions with Spanish state labels and uses inline confirmations before ticket or full-sale cancellation.

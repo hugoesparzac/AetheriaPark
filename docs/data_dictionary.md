@@ -44,7 +44,7 @@ Stores the amusement park rides managed in the catalog by `Admin` staff and oper
 
 ## 2. `ride_schedules`
 
-Defines the operating time blocks, fixed-duration slots, and per-slot capacities for each ride. Validated by `SaleService` and `TicketService` before issuing or rescheduling any ticket.
+Defines the operating time blocks, fixed-duration slots, and per-slot capacities for each ride. Validated by `SaleService` before issuing or rescheduling any ticket.
 
 |Column|Type|Nullable|Constraints / Default|Description|
 |---|---|---|---|---|
