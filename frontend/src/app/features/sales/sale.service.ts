@@ -43,10 +43,10 @@ export interface SaleTicketSummary {
   usageDate: string;
   usageTime: string;
   unitPrice: number;
-  rescheduleCount?: number;
-  checkedInAt?: string | null;
-  canReschedule?: boolean;
-  canCancel?: boolean;
+  rescheduleCount: number;
+  checkedInAt: string | null;
+  canReschedule: boolean;
+  canCancel: boolean;
 }
 
 export interface SaleTicketRescheduleInput {

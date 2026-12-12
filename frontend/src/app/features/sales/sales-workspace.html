@@ -196,13 +196,13 @@
       </p>
     }
 
-    @if (ticketActionSuccess()) {
+    @if (!hasTicketActionPane() && ticketActionSuccess()) {
       <p class="form-success" data-testid="ticket-action-success" role="status">
         {{ ticketActionSuccess() }}
       </p>
     }
 
-    @if (ticketActionError()) {
+    @if (!hasTicketActionPane() && ticketActionError()) {
       <p class="form-error" data-testid="ticket-action-error" role="alert">
         {{ ticketActionError() }}
       </p>
@@ -211,6 +211,16 @@
     @if (completedSale(); as sale) {
       <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
         <h3 id="sale-summary-title" #saleSummaryTitle tabindex="-1">Venta completada</h3>
+        @if (ticketActionSaleId() === sale.id && ticketActionSuccess()) {
+          <p class="form-success" data-testid="ticket-action-success" role="status">
+            {{ ticketActionSuccess() }}
+          </p>
+        }
+        @if (ticketActionSaleId() === sale.id && ticketActionError()) {
+          <p class="form-error" data-testid="ticket-action-error" role="alert">
+            {{ ticketActionError() }}
+          </p>
+        }
         <button
           type="button"
           data-testid="preview-sale-vouchers"
@@ -225,7 +235,7 @@
               <button
                 type="button"
                 data-testid="confirm-cancel-sale"
-                [disabled]="cancelSaving()"
+                [disabled]="cancelSaving() || rescheduleSaving()"
                 (click)="confirmCancelSale()"
               >
                 {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
@@ -234,7 +244,7 @@
                 type="button"
                 class="secondary-button"
                 data-testid="dismiss-cancel-sale"
-                [disabled]="cancelSaving()"
+                [disabled]="cancelSaving() || rescheduleSaving()"
                 (click)="dismissCancelSale()"
               >
                 Volver
@@ -245,7 +255,7 @@
               type="button"
               class="secondary-button"
               data-testid="cancel-sale"
-              [disabled]="cancelSaving()"
+              [disabled]="cancelSaving() || rescheduleSaving()"
               (click)="requestCancelSale(sale.id)"
             >
               Cancelar venta
@@ -296,7 +306,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="requestCancelTicket(ticket.id)"
                   >
                     Cancelar ticket
@@ -313,7 +323,7 @@
                   <button
                     type="button"
                     data-testid="confirm-cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="confirmCancelTicket(ticket.id)"
                   >
                     {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
@@ -322,7 +332,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="dismiss-cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="dismissCancelTicket()"
                   >
                     Volver
@@ -345,7 +355,12 @@
                   <button
                     type="button"
                     data-testid="load-reschedule-slots"
-                    [disabled]="rescheduleSlotsLoading() || parkDate() === null"
+                    [disabled]="
+                      rescheduleSlotsLoading() ||
+                      rescheduleSaving() ||
+                      cancelSaving() ||
+                      parkDate() === null
+                    "
                     (click)="loadRescheduleSlots()"
                   >
                     Consultar franjas
@@ -377,6 +392,7 @@
                           }
                           <button
                             type="button"
+                            [attr.aria-label]="'Reprogramar a las ' + formatTime(slot.startTime)"
                             [disabled]="rescheduleSlotDisabled(ticket, slot)"
                             (click)="confirmReschedule(ticket, slot)"
                           >
@@ -390,7 +406,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="close-reschedule"
-                    [disabled]="rescheduleSaving()"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
                     (click)="closeReschedule()"
                   >
                     Cerrar
@@ -480,7 +496,19 @@
     @if (saleDetail(); as detail) {
       <section class="sale-detail" data-testid="sale-detail" aria-labelledby="sale-detail-title">
         <div class="detail-header">
-          <h3 id="sale-detail-title">Detalle de venta</h3>
+          <h3 id="sale-detail-title" data-testid="sale-detail-title" tabindex="-1">
+            Detalle de venta
+          </h3>
+          @if (ticketActionSaleId() === detail.id && ticketActionSuccess()) {
+            <p class="form-success" data-testid="ticket-action-success" role="status">
+              {{ ticketActionSuccess() }}
+            </p>
+          }
+          @if (ticketActionSaleId() === detail.id && ticketActionError()) {
+            <p class="form-error" data-testid="ticket-action-error" role="alert">
+              {{ ticketActionError() }}
+            </p>
+          }
           <button
             type="button"
             data-testid="preview-detail-vouchers"
@@ -498,7 +526,7 @@
                 <button
                   type="button"
                   data-testid="confirm-cancel-sale"
-                  [disabled]="cancelSaving()"
+                  [disabled]="cancelSaving() || rescheduleSaving()"
                   (click)="confirmCancelSale()"
                 >
                   {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
@@ -507,7 +535,7 @@
                   type="button"
                   class="secondary-button"
                   data-testid="dismiss-cancel-sale"
-                  [disabled]="cancelSaving()"
+                  [disabled]="cancelSaving() || rescheduleSaving()"
                   (click)="dismissCancelSale()"
                 >
                   Volver
@@ -518,7 +546,7 @@
                 type="button"
                 class="secondary-button"
                 data-testid="cancel-sale"
-                [disabled]="cancelSaving()"
+                [disabled]="cancelSaving() || rescheduleSaving()"
                 (click)="requestCancelSale(detail.id)"
               >
                 Cancelar venta
@@ -595,7 +623,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="requestCancelTicket(ticket.id)"
                   >
                     Cancelar ticket
@@ -612,7 +640,7 @@
                   <button
                     type="button"
                     data-testid="confirm-cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="confirmCancelTicket(ticket.id)"
                   >
                     {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
@@ -621,7 +649,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="dismiss-cancel-ticket"
-                    [disabled]="cancelSaving()"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
                     (click)="dismissCancelTicket()"
                   >
                     Volver
@@ -644,7 +672,12 @@
                   <button
                     type="button"
                     data-testid="load-reschedule-slots"
-                    [disabled]="rescheduleSlotsLoading() || parkDate() === null"
+                    [disabled]="
+                      rescheduleSlotsLoading() ||
+                      rescheduleSaving() ||
+                      cancelSaving() ||
+                      parkDate() === null
+                    "
                     (click)="loadRescheduleSlots()"
                   >
                     Consultar franjas
@@ -676,6 +709,7 @@
                           }
                           <button
                             type="button"
+                            [attr.aria-label]="'Reprogramar a las ' + formatTime(slot.startTime)"
                             [disabled]="rescheduleSlotDisabled(ticket, slot)"
                             (click)="confirmReschedule(ticket, slot)"
                           >
@@ -689,7 +723,7 @@
                     type="button"
                     class="secondary-button"
                     data-testid="close-reschedule"
-                    [disabled]="rescheduleSaving()"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
                     (click)="closeReschedule()"
                   >
                     Cerrar
