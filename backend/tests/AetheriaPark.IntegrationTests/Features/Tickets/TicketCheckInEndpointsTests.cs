@@ -435,6 +435,119 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         Assert.Equal(ticket.DeletedAt, storedTicket.DeletedAt);
     }
 
+    [Fact]
+    public async Task CheckInEndpoint_ConcurrentSameTicketYieldsOneSuccessAndOneConflict()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 12, 18, 5, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-CONCURRENT-{Guid.CreateVersion7():N}"[..28],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        string ticketCode =
+            $"AP-CONCURRENT-{Guid.CreateVersion7():N}".ToUpperInvariant()[..24];
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 10, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 30m,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = ticketCode,
+            UsageDate = new DateOnly(2026, 12, 12),
+            UsageTime = new TimeOnly(12, 0),
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(CreateAssignment(employeeId, ride.Id));
+            _ = db.Sales.Add(sale);
+            _ = db.Tickets.Add(ticket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        string token = CreateTokenForRole("RideOperator", userId, employeeId);
+        var body = new
+        {
+            RideId = ride.Id,
+            TicketCode = ticketCode,
+        };
+
+        async Task<(HttpStatusCode Status, ProblemDetails? Problem)> CheckInAsync()
+        {
+            using HttpClient requestClient = factory.CreateClient();
+            requestClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token);
+            using HttpResponseMessage response = await requestClient.PostAsJsonAsync(
+                new Uri("/api/tickets/check-in", UriKind.Relative),
+                body);
+            ProblemDetails? problem = response.StatusCode == HttpStatusCode.OK
+                ? null
+                : await response.Content.ReadFromJsonAsync<ProblemDetails>();
+            return (response.StatusCode, problem);
+        }
+
+        // Act
+        (HttpStatusCode Status, ProblemDetails? Problem)[] results = await Task.WhenAll(
+            CheckInAsync(),
+            CheckInAsync());
+
+        // Assert
+        Assert.Equal(1, results.Count(result => result.Status == HttpStatusCode.OK));
+        (HttpStatusCode Status, ProblemDetails? Problem) rejected =
+            Assert.Single(
+                results,
+                result => result.Status == HttpStatusCode.Conflict);
+        Assert.NotNull(rejected.Problem);
+        Assert.NotNull(rejected.Problem.Detail);
+        string[] allowedDetails =
+        [
+            "El ticket ya fue utilizado.",
+            "El ticket fue modificado por otro usuario. Intenta nuevamente.",
+        ];
+        Assert.Contains(rejected.Problem.Detail, allowedDetails);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Ticket storedTicket = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == ticketId);
+        Assert.Equal(utcNow, storedTicket.CheckedInAt);
+        Assert.Equal(employeeId, storedTicket.CheckedInByEmployeeId);
+    }
+
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
         new(
             fixture,
