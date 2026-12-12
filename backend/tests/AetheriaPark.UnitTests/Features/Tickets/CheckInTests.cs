@@ -157,6 +157,31 @@ public sealed class CheckInTests
         Assert.Equal(0, fixture.Repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task CheckIn_RejectsDeactivatedRide()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Ride.IsActive = false;
+        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        SaleRideUnavailableException exception =
+            await Assert.ThrowsAsync<SaleRideUnavailableException>(
+                () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal("La atracción no está disponible.", exception.Message);
+        Assert.Null(fixture.Repository.LastRequestedTicketCode);
+        Assert.Null(fixture.Ticket.CheckedInAt);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+    }
+
     private static TicketCheckInFixture CreateFixture()
     {
         Buyer buyer = new()
