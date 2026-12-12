@@ -1,0 +1,123 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Tickets;
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
+using Microsoft.Extensions.Options;
+
+namespace AetheriaPark.UnitTests.Features.Tickets;
+
+public sealed class CheckInTests
+{
+    [Fact]
+    public async Task CheckIn_MarksAssignedActiveRideTicketAndRecordsOperatorAndTimestamp()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        TicketCheckInResponse response = await service.CheckInAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(fixture.Ticket.Id, response.TicketId);
+        Assert.Equal(fixture.Ticket.TicketCode, response.TicketCode);
+        Assert.Equal(fixture.Ride.Id, response.RideId);
+        Assert.Equal("Carrusel", response.RideName);
+        Assert.Equal(new DateOnly(2026, 12, 12), response.UsageDate);
+        Assert.Equal(new TimeOnly(12, 0), response.UsageTime);
+        Assert.Equal("Ada", response.BuyerFirstName);
+        Assert.Equal("Lovelace", response.BuyerLastName);
+        Assert.Equal("BUY-001", response.BuyerDocumentNumber);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 12, 12, 5, 0, TimeSpan.FromHours(-6)),
+            response.CheckedInAt);
+        Assert.Equal(response.CheckedInAt, fixture.Ticket.CheckedInAt);
+        Assert.Equal(employeeId, fixture.Ticket.CheckedInByEmployeeId);
+        Assert.Equal(1, fixture.Repository.SaveCalls);
+    }
+
+    private static TicketCheckInFixture CreateFixture()
+    {
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-001",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            Buyer = buyer,
+            EmployeeId = Guid.CreateVersion7(),
+            SaleDate = new DateTimeOffset(2026, 12, 10, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ticket = new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            Sale = sale,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261212-AAAAAAAA",
+            UsageDate = new DateOnly(2026, 12, 12),
+            UsageTime = new TimeOnly(12, 0),
+            UnitPrice = 25.25m,
+        };
+        return new TicketCheckInFixture(
+            new TicketCheckInFakeRepository { Ticket = ticket },
+            ride,
+            ticket);
+    }
+
+    private static RideSchedule CreateSchedule(Guid rideId) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = rideId,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+
+    private static TicketCheckInService CreateService(
+        TicketCheckInFakeRepository repository,
+        DateTimeOffset utcNow) =>
+        new(
+            repository,
+            new ParkClock(
+                new FixedTimeProvider(utcNow),
+                Options.Create(new ParkOptions { TimeZoneId = "America/Mexico_City" })));
+
+    private sealed record TicketCheckInFixture(
+        TicketCheckInFakeRepository Repository,
+        Ride Ride,
+        Ticket Ticket);
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}
