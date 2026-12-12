@@ -371,7 +371,11 @@
                   @if (rescheduleSlotsError()) {
                     <p class="form-error" role="alert">{{ rescheduleSlotsError() }}</p>
                   }
-                  @if (rescheduleSlotsQueried() && rescheduleSlots().length === 0) {
+                  @if (
+                    !rescheduleSlotsError() &&
+                    rescheduleSlotsQueried() &&
+                    rescheduleSlots().length === 0
+                  ) {
                     <p class="hint">No hay franjas disponibles para esa fecha.</p>
                   }
                   @if (rescheduleSlots().length > 0) {
@@ -688,7 +692,11 @@
                   @if (rescheduleSlotsError()) {
                     <p class="form-error" role="alert">{{ rescheduleSlotsError() }}</p>
                   }
-                  @if (rescheduleSlotsQueried() && rescheduleSlots().length === 0) {
+                  @if (
+                    !rescheduleSlotsError() &&
+                    rescheduleSlotsQueried() &&
+                    rescheduleSlots().length === 0
+                  ) {
                     <p class="hint">No hay franjas disponibles para esa fecha.</p>
                   }
                   @if (rescheduleSlots().length > 0) {

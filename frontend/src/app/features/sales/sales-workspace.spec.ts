@@ -2539,6 +2539,7 @@ describe('SalesWorkspace', () => {
     expect(ineligibleRow.querySelector('[data-testid="cancel-ticket"]')).toBeNull();
     expect(eligibleRow.querySelector('[data-testid="reschedule-ticket"]')).not.toBeNull();
     expect(eligibleRow.querySelector('[data-testid="cancel-ticket"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="cancel-sale"]')).toBeNull();
 
     // Act
     (eligibleRow.querySelector('[data-testid="reschedule-ticket"]') as HTMLButtonElement).click();
@@ -2636,7 +2637,28 @@ describe('SalesWorkspace', () => {
       url: '/api/sales/rides/ride-1/slots?date=2026-12-20',
     });
 
-    // Act
+    // Act: a stale slot response is discarded after the date changes
+    setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-13');
+    (root.querySelector('[data-testid="load-reschedule-slots"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-14');
+    fixture.detectChanges();
+    httpMock.expectOne('/api/sales/rides/ride-1/slots?date=2026-12-13').flush([
+      {
+        startTime: '08:00:00',
+        endTime: '08:30:00',
+        capacity: 5,
+        remaining: 2,
+        isPast: false,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.querySelectorAll('[data-testid="reschedule-slot"]').length).toBe(0);
+
+    // Act: loading the new date shows slots, then changing it clears them
     setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-13');
     (root.querySelector('[data-testid="load-reschedule-slots"]') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -2652,8 +2674,6 @@ describe('SalesWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.querySelectorAll('[data-testid="reschedule-slot"]').length).toBe(1);
-
-    // Act: changing the date invalidates the loaded slot list
     setInputValue(root, '[data-testid="reschedule-date"]', '2026-12-14');
     fixture.detectChanges();
 
