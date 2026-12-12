@@ -46,6 +46,33 @@ public sealed class CheckInTests
         Assert.Equal(1, fixture.Repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task CheckIn_NormalizesTrimmedCaseInsensitiveCode()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(
+            fixture.Ride.Id,
+            "  ap-20261212-aaaaaaaa  ");
+
+        // Act
+        TicketCheckInResponse response = await service.CheckInAsync(
+            employeeId,
+            request,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal("AP-20261212-AAAAAAAA", response.TicketCode);
+        Assert.Equal("AP-20261212-AAAAAAAA", fixture.Repository.LastRequestedTicketCode);
+        Assert.Equal(1, fixture.Repository.SaveCalls);
+    }
+
     private static TicketCheckInFixture CreateFixture()
     {
         Buyer buyer = new()
