@@ -1,4 +1,5 @@
 using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Tickets;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
@@ -71,6 +72,28 @@ public sealed class CheckInTests
         Assert.Equal("AP-20261212-AAAAAAAA", response.TicketCode);
         Assert.Equal("AP-20261212-AAAAAAAA", fixture.Repository.LastRequestedTicketCode);
         Assert.Equal(1, fixture.Repository.SaveCalls);
+    }
+
+    [Fact]
+    public async Task CheckIn_RejectsUnassignedStation()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        RideAccessDeniedException exception = await Assert.ThrowsAsync<RideAccessDeniedException>(
+            () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal("No tienes acceso a esta atracción.", exception.Message);
+        Assert.Null(fixture.Repository.LastRequestedTicketCode);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+        Assert.Null(fixture.Ticket.CheckedInAt);
     }
 
     private static TicketCheckInFixture CreateFixture()
