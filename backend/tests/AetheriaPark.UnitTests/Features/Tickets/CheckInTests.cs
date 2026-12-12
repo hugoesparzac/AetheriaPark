@@ -182,6 +182,32 @@ public sealed class CheckInTests
         Assert.Equal(0, fixture.Repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task CheckIn_RejectsWrongParkDate()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 13, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        SaleSlotUnavailableException exception =
+            await Assert.ThrowsAsync<SaleSlotUnavailableException>(
+                () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "El ticket no corresponde a la fecha actual del parque.",
+            exception.Message);
+        Assert.Null(fixture.Ticket.CheckedInAt);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+    }
+
     private static TicketCheckInFixture CreateFixture()
     {
         Buyer buyer = new()
