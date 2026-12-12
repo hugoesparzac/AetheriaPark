@@ -23,6 +23,20 @@ namespace AetheriaPark.IntegrationTests.Features.Tickets;
 [Collection(PostgreSqlCollection.Name)]
 public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifetime
 {
+    public enum InvalidCheckIn
+    {
+        AlreadyCheckedIn,
+        WrongStation,
+        DeactivatedRide,
+        WrongDate,
+        BeforeSlotStart,
+        AfterSlotEnd,
+        MissingSchedule,
+        UnassignedStation,
+        NonexistentCode,
+        CanceledTicket,
+    }
+
     private readonly DbContextOptions<AetheriaParkDbContext> _options =
         new DbContextOptionsBuilder<AetheriaParkDbContext>()
             .UseNpgsql(fixture.ConnectionString)
@@ -237,6 +251,188 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         Assert.Equal(
             "El ticket ya fue utilizado y no puede cancelarse.",
             cancelProblem.Detail);
+    }
+
+    [Theory]
+    [InlineData(
+        InvalidCheckIn.AlreadyCheckedIn,
+        HttpStatusCode.Conflict,
+        "El ticket ya fue utilizado.")]
+    [InlineData(
+        InvalidCheckIn.WrongStation,
+        HttpStatusCode.Conflict,
+        "El ticket pertenece a otra atracción.")]
+    [InlineData(
+        InvalidCheckIn.DeactivatedRide,
+        HttpStatusCode.BadRequest,
+        "La atracción no está disponible.")]
+    [InlineData(
+        InvalidCheckIn.WrongDate,
+        HttpStatusCode.Conflict,
+        "El ticket no corresponde a la fecha actual del parque.")]
+    [InlineData(
+        InvalidCheckIn.BeforeSlotStart,
+        HttpStatusCode.Conflict,
+        "El turno del ticket aún no ha comenzado.")]
+    [InlineData(
+        InvalidCheckIn.AfterSlotEnd,
+        HttpStatusCode.Conflict,
+        "El turno del ticket ya terminó.")]
+    [InlineData(
+        InvalidCheckIn.MissingSchedule,
+        HttpStatusCode.Conflict,
+        "El ticket no tiene una franja activa para su horario.")]
+    [InlineData(
+        InvalidCheckIn.UnassignedStation,
+        HttpStatusCode.Forbidden,
+        "No tienes acceso a esta atracción.")]
+    [InlineData(
+        InvalidCheckIn.NonexistentCode,
+        HttpStatusCode.NotFound,
+        "El ticket no existe o fue cancelado.")]
+    [InlineData(
+        InvalidCheckIn.CanceledTicket,
+        HttpStatusCode.NotFound,
+        "El ticket no existe o fue cancelado.")]
+    public async Task CheckInEndpoint_RejectsInvalidTicketsWithSpanishProblemsAndLeavesStateUnchanged(
+        InvalidCheckIn action,
+        HttpStatusCode expectedStatus,
+        string expectedDetail)
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 12, 18, 5, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = $"BUY-INVALID-{Guid.CreateVersion7():N}"[..28],
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = action != InvalidCheckIn.DeactivatedRide,
+        };
+        Ride otherRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Montaña {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        DateOnly usageDate = action == InvalidCheckIn.WrongDate
+            ? new DateOnly(2026, 12, 11)
+            : new DateOnly(2026, 12, 12);
+        TimeOnly usageTime = action switch
+        {
+            InvalidCheckIn.BeforeSlotStart => new TimeOnly(12, 30),
+            InvalidCheckIn.AfterSlotEnd => new TimeOnly(11, 30),
+            _ => new TimeOnly(12, 0),
+        };
+        DateTimeOffset? originalCheckedInAt =
+            action == InvalidCheckIn.AlreadyCheckedIn
+                ? new DateTimeOffset(2026, 12, 12, 17, 50, 0, TimeSpan.Zero)
+                : null;
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        string ticketCode =
+            $"AP-INVALID-{Guid.CreateVersion7():N}".ToUpperInvariant()[..24];
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 10, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 30m,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = ticketCode,
+            UsageDate = usageDate,
+            UsageTime = usageTime,
+            UnitPrice = 30m,
+            CheckedInAt = originalCheckedInAt,
+            CheckedInByEmployeeId = originalCheckedInAt is null ? null : employeeId,
+            DeletedAt = action == InvalidCheckIn.CanceledTicket
+                ? new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero)
+                : null,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            db.Rides.AddRange(ride, otherRide);
+            if (action != InvalidCheckIn.MissingSchedule)
+            {
+                _ = db.RideSchedules.Add(schedule);
+            }
+
+            if (action == InvalidCheckIn.WrongStation)
+            {
+                _ = db.EmployeeRides.Add(CreateAssignment(employeeId, otherRide.Id));
+            }
+            else if (action != InvalidCheckIn.UnassignedStation)
+            {
+                _ = db.EmployeeRides.Add(CreateAssignment(employeeId, ride.Id));
+            }
+
+            _ = db.Sales.Add(sale);
+            _ = db.Tickets.Add(ticket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+        Guid requestedRideId = action == InvalidCheckIn.WrongStation
+            ? otherRide.Id
+            : ride.Id;
+        string requestedCode = action == InvalidCheckIn.NonexistentCode
+            ? "AP-NOTFOUND-0000000000"
+            : ticketCode;
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = requestedRideId,
+                TicketCode = requestedCode,
+            });
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        ProblemDetails? problem =
+            await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal(expectedDetail, problem.Detail);
+
+        await using AetheriaParkDbContext readDb = new(_options);
+        Ticket storedTicket = await readDb.Tickets
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == ticketId);
+        Assert.Equal(originalCheckedInAt, storedTicket.CheckedInAt);
+        Assert.Equal(
+            originalCheckedInAt is null ? null : employeeId,
+            storedTicket.CheckedInByEmployeeId);
+        Assert.Equal(ticket.DeletedAt, storedTicket.DeletedAt);
     }
 
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
