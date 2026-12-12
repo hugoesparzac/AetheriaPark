@@ -1,5 +1,6 @@
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Tickets;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
@@ -94,6 +95,35 @@ public sealed class CheckInTests
         Assert.Null(fixture.Repository.LastRequestedTicketCode);
         Assert.Equal(0, fixture.Repository.SaveCalls);
         Assert.Null(fixture.Ticket.CheckedInAt);
+    }
+
+    [Fact]
+    public async Task CheckIn_RejectsAlreadyCheckedInTicket()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Ticket.CheckedInAt =
+            new DateTimeOffset(2026, 12, 12, 11, 50, 0, TimeSpan.FromHours(-6));
+        fixture.Ticket.CheckedInByEmployeeId = Guid.CreateVersion7();
+        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(
+                () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal("El ticket ya fue utilizado.", exception.Message);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 12, 11, 50, 0, TimeSpan.FromHours(-6)),
+            fixture.Ticket.CheckedInAt);
     }
 
     private static TicketCheckInFixture CreateFixture()
