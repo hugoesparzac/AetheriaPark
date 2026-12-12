@@ -70,6 +70,40 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
             .AsSplitQuery()
             .SingleOrDefaultAsync(cancellationToken);
 
+    public Task<Sale?> FindSaleForActionReadAsync(
+        Guid saleId,
+        CancellationToken cancellationToken) =>
+        BuildSaleForActionQuery()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(sale => sale.Id == saleId, cancellationToken);
+
+    public Task<Sale?> FindSaleForActionAsync(
+        Guid saleId,
+        CancellationToken cancellationToken) =>
+        BuildSaleForActionQuery()
+            .SingleOrDefaultAsync(sale => sale.Id == saleId, cancellationToken);
+
+    public async Task<HashSet<Guid>> GetAssignedRideIdsAsync(
+        Guid employeeId,
+        IReadOnlyCollection<Guid> rideIds,
+        CancellationToken cancellationToken)
+    {
+        if (rideIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] requestedRideIds = rideIds.Distinct().ToArray();
+        List<Guid> assignedRideIds = await dbContext.EmployeeRides
+            .AsNoTracking()
+            .Where(assignment =>
+                assignment.EmployeeId == employeeId
+                && requestedRideIds.Contains(assignment.RideId))
+            .Select(assignment => assignment.RideId)
+            .ToListAsync(cancellationToken);
+        return assignedRideIds.ToHashSet();
+    }
+
     public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
         dbContext.Sales
             .IgnoreQueryFilters()
@@ -188,6 +222,12 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
         return Task.CompletedTask;
     }
 
+    public void RemoveTicket(Ticket ticket) =>
+        _ = dbContext.Tickets.Remove(ticket);
+
+    public void RemoveSale(Sale sale) =>
+        _ = dbContext.Sales.Remove(sale);
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         IDbContextTransaction? transaction = dbContext.Database.CurrentTransaction;
@@ -218,7 +258,21 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
                 "A ticket code collided with an existing ticket.",
                 exception);
         }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new SaleUpdateConflictException(
+                "The sale was modified by another user.",
+                exception);
+        }
     }
+
+    private IQueryable<Sale> BuildSaleForActionQuery() =>
+        dbContext.Sales
+            .IgnoreQueryFilters()
+            .Where(sale => sale.DeletedAt == null)
+            .Include(sale => sale.Tickets.Where(ticket => ticket.DeletedAt == null))
+            .ThenInclude(ticket => ticket.Ride)
+            .AsSplitQuery();
 
     private IQueryable<Sale> BuildVisibleSalesQuery(Guid employeeId, string? search)
     {

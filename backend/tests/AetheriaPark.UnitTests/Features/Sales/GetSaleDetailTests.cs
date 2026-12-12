@@ -182,6 +182,30 @@ public sealed class GetSaleDetailTests
         public Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken) =>
             Task.FromResult(Sale is not null);
 
+        public Task<Sale?> FindSaleForActionReadAsync(
+            Guid saleId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Sale?>(null);
+
+        public Task<Sale?> FindSaleForActionAsync(
+            Guid saleId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<Sale?>(null);
+
+        public Task<HashSet<Guid>> GetAssignedRideIdsAsync(
+            Guid employeeId,
+            IReadOnlyCollection<Guid> rideIds,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(AssignedRideIds.ToHashSet());
+
+        public void RemoveTicket(Ticket ticket)
+        {
+        }
+
+        public void RemoveSale(Sale sale)
+        {
+        }
+
         public Task<Buyer?> FindBuyerAsync(
             Guid buyerId,
             CancellationToken cancellationToken) =>

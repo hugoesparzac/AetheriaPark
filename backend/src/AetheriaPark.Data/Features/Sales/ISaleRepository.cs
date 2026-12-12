@@ -24,6 +24,19 @@ public interface ISaleRepository
         Guid employeeId,
         CancellationToken cancellationToken);
 
+    Task<Sale?> FindSaleForActionReadAsync(
+        Guid saleId,
+        CancellationToken cancellationToken);
+
+    Task<Sale?> FindSaleForActionAsync(
+        Guid saleId,
+        CancellationToken cancellationToken);
+
+    Task<HashSet<Guid>> GetAssignedRideIdsAsync(
+        Guid employeeId,
+        IReadOnlyCollection<Guid> rideIds,
+        CancellationToken cancellationToken);
+
     Task<bool> SaleExistsAsync(Guid saleId, CancellationToken cancellationToken);
 
     Task<List<Ride>> GetActiveAssignedRidesAsync(
@@ -53,6 +66,10 @@ public interface ISaleRepository
         CancellationToken cancellationToken);
 
     Task AddAsync(Sale sale, CancellationToken cancellationToken);
+
+    void RemoveTicket(Ticket ticket);
+
+    void RemoveSale(Sale sale);
 
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

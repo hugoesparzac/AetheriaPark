@@ -49,6 +49,7 @@
                 type="button"
                 data-testid="select-sales-buyer"
                 [attr.aria-label]="'Seleccionar ' + buyer.firstName + ' ' + buyer.lastName"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="selectBuyer(buyer)"
               >
                 Seleccionar
@@ -98,7 +99,7 @@
         <button
           type="button"
           id="load-slots"
-          [disabled]="slotsLoading() || parkDate() === null"
+          [disabled]="slotsLoading() || rescheduleSaving() || cancelSaving() || parkDate() === null"
           (click)="loadSlots()"
         >
           Consultar franjas
@@ -133,7 +134,13 @@
               }
               <button
                 type="button"
-                [disabled]="slot.isPast || availableRemaining(slot) === 0 || saleSaving()"
+                [disabled]="
+                  slot.isPast ||
+                  availableRemaining(slot) === 0 ||
+                  saleSaving() ||
+                  rescheduleSaving() ||
+                  cancelSaving()
+                "
                 [attr.aria-label]="
                   'Agregar franja ' + formatTime(slot.startTime) + ' a ' + formatTime(slot.endTime)
                 "
@@ -154,7 +161,7 @@
           <button
             type="button"
             class="secondary-button"
-            [disabled]="saleSaving()"
+            [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
             (click)="clearCart()"
           >
             Vaciar
@@ -171,7 +178,7 @@
               <button
                 type="button"
                 [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
-                [disabled]="saleSaving()"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="removeTicket($index)"
               >
                 Quitar
@@ -180,7 +187,12 @@
           }
         </ul>
         <p class="cart-total">Total: ${{ cartTotal() | number: '1.2-2' }}</p>
-        <button type="button" id="submit-sale" [disabled]="saleSaving()" (click)="submitSale()">
+        <button
+          type="button"
+          id="submit-sale"
+          [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
+          (click)="submitSale()"
+        >
           {{ saleSaving() ? 'Registrando…' : 'Confirmar venta' }}
         </button>
       </section>
@@ -196,9 +208,31 @@
       </p>
     }
 
+    @if (!hasTicketActionPane() && ticketActionSuccess()) {
+      <p class="form-success" data-testid="ticket-action-success" role="status">
+        {{ ticketActionSuccess() }}
+      </p>
+    }
+
+    @if (!hasTicketActionPane() && ticketActionError()) {
+      <p class="form-error" data-testid="ticket-action-error" role="alert">
+        {{ ticketActionError() }}
+      </p>
+    }
+
     @if (completedSale(); as sale) {
       <section class="sale-summary" data-testid="sale-summary" aria-labelledby="sale-summary-title">
         <h3 id="sale-summary-title" #saleSummaryTitle tabindex="-1">Venta completada</h3>
+        @if (ticketActionSaleId() === sale.id && ticketActionSuccess()) {
+          <p class="form-success" data-testid="ticket-action-success" role="status">
+            {{ ticketActionSuccess() }}
+          </p>
+        }
+        @if (ticketActionSaleId() === sale.id && ticketActionError()) {
+          <p class="form-error" data-testid="ticket-action-error" role="alert">
+            {{ ticketActionError() }}
+          </p>
+        }
         <button
           type="button"
           data-testid="preview-sale-vouchers"
@@ -206,6 +240,40 @@
         >
           Ver todos los vouchers
         </button>
+        @if (canCancelSale(sale.tickets)) {
+          @if (confirmingSaleCancel() && confirmingSaleId() === sale.id) {
+            <div class="detail-header" data-testid="cancel-sale-confirmation">
+              <p>¿Cancelar toda la venta? Se liberarán todos los lugares.</p>
+              <button
+                type="button"
+                data-testid="confirm-cancel-sale"
+                [disabled]="cancelSaving() || rescheduleSaving()"
+                (click)="confirmCancelSale()"
+              >
+                {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
+              </button>
+              <button
+                type="button"
+                class="secondary-button"
+                data-testid="dismiss-cancel-sale"
+                [disabled]="cancelSaving() || rescheduleSaving()"
+                (click)="dismissCancelSale()"
+              >
+                Volver
+              </button>
+            </div>
+          } @else {
+            <button
+              type="button"
+              class="secondary-button"
+              data-testid="cancel-sale"
+              [disabled]="cancelSaving() || rescheduleSaving()"
+              (click)="requestCancelSale(sale.id)"
+            >
+              Cancelar venta
+            </button>
+          }
+        }
         <p>
           Comprador: {{ sale.buyer.firstName }} {{ sale.buyer.lastName }} —
           {{ sale.buyer.documentNumber }}
@@ -229,6 +297,138 @@
               >
                 Ver voucher
               </button>
+              <div class="detail-header">
+                @if (ticket.canReschedule === true) {
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="reschedule-ticket"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
+                    (click)="startReschedule(ticket)"
+                  >
+                    Reprogramar
+                  </button>
+                } @else {
+                  <span class="hint" data-testid="reschedule-unavailable">
+                    Reprogramación no disponible
+                  </span>
+                }
+                @if (ticket.canCancel === true) {
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="requestCancelTicket(ticket.id)"
+                  >
+                    Cancelar ticket
+                  </button>
+                } @else {
+                  <span class="hint" data-testid="cancel-unavailable">
+                    Cancelación no disponible
+                  </span>
+                }
+              </div>
+              @if (confirmingCancelTicketId() === ticket.id) {
+                <div class="detail-header" data-testid="cancel-ticket-confirmation">
+                  <p>¿Cancelar este ticket? Se liberará su lugar.</p>
+                  <button
+                    type="button"
+                    data-testid="confirm-cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="confirmCancelTicket(ticket.id)"
+                  >
+                    {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="dismiss-cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="dismissCancelTicket()"
+                  >
+                    Volver
+                  </button>
+                </div>
+              }
+              @if (rescheduleTicketId() === ticket.id) {
+                <div class="cart-panel" data-testid="reschedule-editor">
+                  <div class="field">
+                    <label [for]="'reschedule-date-' + ticket.id">Nueva fecha</label>
+                    <input
+                      [id]="'reschedule-date-' + ticket.id"
+                      data-testid="reschedule-date"
+                      type="date"
+                      [formControl]="rescheduleDateControl"
+                      [attr.min]="parkDate()"
+                      [attr.max]="windowEndDate()"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="load-reschedule-slots"
+                    [disabled]="
+                      rescheduleSlotsLoading() ||
+                      rescheduleSaving() ||
+                      cancelSaving() ||
+                      parkDate() === null
+                    "
+                    (click)="loadRescheduleSlots()"
+                  >
+                    Consultar franjas
+                  </button>
+                  @if (rescheduleSlotsLoading()) {
+                    <p class="hint" role="status">Cargando franjas…</p>
+                  }
+                  @if (rescheduleSlotsError()) {
+                    <p class="form-error" role="alert">{{ rescheduleSlotsError() }}</p>
+                  }
+                  @if (
+                    !rescheduleSlotsError() &&
+                    rescheduleSlotsQueried() &&
+                    rescheduleSlots().length === 0
+                  ) {
+                    <p class="hint">No hay franjas disponibles para esa fecha.</p>
+                  }
+                  @if (rescheduleSlots().length > 0) {
+                    <ul class="slot-list">
+                      @for (slot of rescheduleSlots(); track slot.startTime) {
+                        <li data-testid="reschedule-slot">
+                          <span>
+                            {{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}
+                          </span>
+                          @if (isCurrentRescheduleSlot(ticket, slot)) {
+                            <span class="slot-past">Franja actual</span>
+                          } @else if (slot.isPast) {
+                            <span class="slot-past">Ya pasó</span>
+                          } @else if (slot.remaining === 0) {
+                            <span class="slot-full">Agotado</span>
+                          } @else {
+                            <span>{{ slot.remaining }} lugares disponibles</span>
+                          }
+                          <button
+                            type="button"
+                            [attr.aria-label]="'Reprogramar a las ' + formatTime(slot.startTime)"
+                            [disabled]="rescheduleSlotDisabled(ticket, slot)"
+                            (click)="confirmReschedule(ticket, slot)"
+                          >
+                            {{ rescheduleSaving() ? 'Reprogramando…' : 'Reprogramar' }}
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="close-reschedule"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
+                    (click)="closeReschedule()"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              }
             </li>
           }
         </ul>
@@ -278,6 +478,7 @@
                 class="secondary-button"
                 data-testid="open-sale-detail"
                 [attr.aria-label]="'Ver detalle de la venta de ' + sale.buyerFullName"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="openSale(sale.id)"
               >
                 Ver detalle
@@ -312,7 +513,19 @@
     @if (saleDetail(); as detail) {
       <section class="sale-detail" data-testid="sale-detail" aria-labelledby="sale-detail-title">
         <div class="detail-header">
-          <h3 id="sale-detail-title">Detalle de venta</h3>
+          <h3 id="sale-detail-title" data-testid="sale-detail-title" tabindex="-1">
+            Detalle de venta
+          </h3>
+          @if (ticketActionSaleId() === detail.id && ticketActionSuccess()) {
+            <p class="form-success" data-testid="ticket-action-success" role="status">
+              {{ ticketActionSuccess() }}
+            </p>
+          }
+          @if (ticketActionSaleId() === detail.id && ticketActionError()) {
+            <p class="form-error" data-testid="ticket-action-error" role="alert">
+              {{ ticketActionError() }}
+            </p>
+          }
           <button
             type="button"
             data-testid="preview-detail-vouchers"
@@ -323,6 +536,40 @@
           <button type="button" class="secondary-button" (click)="closeSaleDetail()">
             Cerrar detalle
           </button>
+          @if (canCancelSale(detail.tickets)) {
+            @if (confirmingSaleCancel() && confirmingSaleId() === detail.id) {
+              <div class="detail-header" data-testid="cancel-sale-confirmation">
+                <p>¿Cancelar toda la venta? Se liberarán todos los lugares.</p>
+                <button
+                  type="button"
+                  data-testid="confirm-cancel-sale"
+                  [disabled]="cancelSaving() || rescheduleSaving()"
+                  (click)="confirmCancelSale()"
+                >
+                  {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
+                </button>
+                <button
+                  type="button"
+                  class="secondary-button"
+                  data-testid="dismiss-cancel-sale"
+                  [disabled]="cancelSaving() || rescheduleSaving()"
+                  (click)="dismissCancelSale()"
+                >
+                  Volver
+                </button>
+              </div>
+            } @else {
+              <button
+                type="button"
+                class="secondary-button"
+                data-testid="cancel-sale"
+                [disabled]="cancelSaving() || rescheduleSaving()"
+                (click)="requestCancelSale(detail.id)"
+              >
+                Cancelar venta
+              </button>
+            }
+          }
         </div>
         <dl class="detail-list">
           <div>
@@ -372,6 +619,138 @@
               >
                 Ver voucher
               </button>
+              <div class="detail-header">
+                @if (ticket.canReschedule === true) {
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="reschedule-ticket"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
+                    (click)="startReschedule(ticket)"
+                  >
+                    Reprogramar
+                  </button>
+                } @else {
+                  <span class="hint" data-testid="reschedule-unavailable">
+                    Reprogramación no disponible
+                  </span>
+                }
+                @if (ticket.canCancel === true) {
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="requestCancelTicket(ticket.id)"
+                  >
+                    Cancelar ticket
+                  </button>
+                } @else {
+                  <span class="hint" data-testid="cancel-unavailable">
+                    Cancelación no disponible
+                  </span>
+                }
+              </div>
+              @if (confirmingCancelTicketId() === ticket.id) {
+                <div class="detail-header" data-testid="cancel-ticket-confirmation">
+                  <p>¿Cancelar este ticket? Se liberará su lugar.</p>
+                  <button
+                    type="button"
+                    data-testid="confirm-cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="confirmCancelTicket(ticket.id)"
+                  >
+                    {{ cancelSaving() ? 'Cancelando…' : 'Confirmar cancelación' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="dismiss-cancel-ticket"
+                    [disabled]="cancelSaving() || rescheduleSaving()"
+                    (click)="dismissCancelTicket()"
+                  >
+                    Volver
+                  </button>
+                </div>
+              }
+              @if (rescheduleTicketId() === ticket.id) {
+                <div class="cart-panel" data-testid="reschedule-editor">
+                  <div class="field">
+                    <label [for]="'reschedule-date-' + ticket.id">Nueva fecha</label>
+                    <input
+                      [id]="'reschedule-date-' + ticket.id"
+                      data-testid="reschedule-date"
+                      type="date"
+                      [formControl]="rescheduleDateControl"
+                      [attr.min]="parkDate()"
+                      [attr.max]="windowEndDate()"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="load-reschedule-slots"
+                    [disabled]="
+                      rescheduleSlotsLoading() ||
+                      rescheduleSaving() ||
+                      cancelSaving() ||
+                      parkDate() === null
+                    "
+                    (click)="loadRescheduleSlots()"
+                  >
+                    Consultar franjas
+                  </button>
+                  @if (rescheduleSlotsLoading()) {
+                    <p class="hint" role="status">Cargando franjas…</p>
+                  }
+                  @if (rescheduleSlotsError()) {
+                    <p class="form-error" role="alert">{{ rescheduleSlotsError() }}</p>
+                  }
+                  @if (
+                    !rescheduleSlotsError() &&
+                    rescheduleSlotsQueried() &&
+                    rescheduleSlots().length === 0
+                  ) {
+                    <p class="hint">No hay franjas disponibles para esa fecha.</p>
+                  }
+                  @if (rescheduleSlots().length > 0) {
+                    <ul class="slot-list">
+                      @for (slot of rescheduleSlots(); track slot.startTime) {
+                        <li data-testid="reschedule-slot">
+                          <span>
+                            {{ formatTime(slot.startTime) }}–{{ formatTime(slot.endTime) }}
+                          </span>
+                          @if (isCurrentRescheduleSlot(ticket, slot)) {
+                            <span class="slot-past">Franja actual</span>
+                          } @else if (slot.isPast) {
+                            <span class="slot-past">Ya pasó</span>
+                          } @else if (slot.remaining === 0) {
+                            <span class="slot-full">Agotado</span>
+                          } @else {
+                            <span>{{ slot.remaining }} lugares disponibles</span>
+                          }
+                          <button
+                            type="button"
+                            [attr.aria-label]="'Reprogramar a las ' + formatTime(slot.startTime)"
+                            [disabled]="rescheduleSlotDisabled(ticket, slot)"
+                            (click)="confirmReschedule(ticket, slot)"
+                          >
+                            {{ rescheduleSaving() ? 'Reprogramando…' : 'Reprogramar' }}
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
+                  <button
+                    type="button"
+                    class="secondary-button"
+                    data-testid="close-reschedule"
+                    [disabled]="rescheduleSaving() || cancelSaving()"
+                    (click)="closeReschedule()"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              }
             </li>
           }
         </ul>

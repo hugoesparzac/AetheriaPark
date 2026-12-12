@@ -16,4 +16,8 @@ public sealed record SaleTicketResponse(
     string RideName,
     DateOnly UsageDate,
     TimeOnly UsageTime,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    short RescheduleCount,
+    DateTimeOffset? CheckedInAt,
+    bool CanReschedule,
+    bool CanCancel);

@@ -142,6 +142,11 @@ public sealed class SaleService(
             throw new SaleNotFoundException("La venta no existe o fue cancelada.");
         }
 
+        DateTimeOffset now = parkClock.Now;
+        HashSet<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
+            employeeId,
+            sale.Tickets.Select(ticket => ticket.RideId).Distinct().ToList(),
+            cancellationToken);
         return new SaleDetailResponse(
             sale.Id,
             $"{sale.Employee.FirstName} {sale.Employee.LastName}",
@@ -152,15 +157,177 @@ public sealed class SaleService(
                 .OrderBy(ticket => ticket.UsageDate)
                 .ThenBy(ticket => ticket.UsageTime)
                 .ThenBy(ticket => ticket.TicketCode)
-                .Select(ticket => new SaleTicketResponse(
-                    ticket.Id,
-                    ticket.TicketCode,
-                    ticket.RideId,
-                    ticket.Ride.Name,
-                    ticket.UsageDate,
-                    ticket.UsageTime,
-                    ticket.UnitPrice))
+                .Select(ticket => ToTicketResponse(
+                    ticket,
+                    ticket.Ride,
+                    now,
+                    assignedRideIds.Contains(ticket.RideId)))
                 .ToList());
+    }
+
+    public async Task<SaleTicketResponse> RescheduleTicketAsync(
+        Guid employeeId,
+        Guid saleId,
+        Guid ticketId,
+        SaleTicketRescheduleRequest request,
+        CancellationToken cancellationToken)
+    {
+        DateOnly targetDate = request.UsageDate;
+        TimeOnly targetTime = request.UsageTime.GetValueOrDefault();
+        Sale sale = await saleRepository.FindSaleForActionReadAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket ticket = FindActiveTicket(sale, ticketId);
+        Ride ride = await EnsureTicketActionAccessAsync(
+            employeeId,
+            ticket,
+            cancellationToken);
+        DateTimeOffset precheckNow = parkClock.Now;
+        ValidateRescheduleEligibility(ticket, ride, targetDate, targetTime, precheckNow);
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            [ride.Id],
+            cancellationToken);
+
+        Sale trackedSale = await saleRepository.FindSaleForActionAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket trackedTicket = FindActiveTicket(trackedSale, ticketId);
+        Ride trackedRide = await EnsureTicketActionAccessAsync(
+            employeeId,
+            trackedTicket,
+            cancellationToken);
+        DateTimeOffset now = parkClock.Now;
+        ValidateRescheduleEligibility(trackedTicket, trackedRide, targetDate, targetTime, now);
+        SaleSlotKey targetSlot = new(
+            trackedRide.Id,
+            targetDate,
+            targetTime);
+        List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
+            trackedRide.Id,
+            cancellationToken);
+        int capacity = GetSlotCapacity(
+            schedules,
+            targetDate,
+            targetTime);
+        Dictionary<SaleSlotKey, int> existingCounts =
+            await saleRepository.CountActiveTicketsAsync(
+                [targetSlot],
+                cancellationToken);
+        _ = existingCounts.TryGetValue(targetSlot, out int existingTickets);
+        if (existingTickets + 1 > capacity)
+        {
+            throw new SaleSlotUnavailableException(
+                "La franja seleccionada ya no tiene capacidad disponible.");
+        }
+
+        trackedTicket.UsageDate = targetDate;
+        trackedTicket.UsageTime = targetTime;
+        trackedTicket.RescheduleCount++;
+        await SaveActionChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
+
+        return ToTicketResponse(
+            trackedTicket,
+            trackedRide,
+            now,
+            isAssigned: true);
+    }
+
+    public async Task<SaleTicketCancellationResponse> CancelTicketAsync(
+        Guid employeeId,
+        Guid saleId,
+        Guid ticketId,
+        CancellationToken cancellationToken)
+    {
+        Sale sale = await saleRepository.FindSaleForActionReadAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket ticket = FindActiveTicket(sale, ticketId);
+        _ = await EnsureTicketActionAccessAsync(
+            employeeId,
+            ticket,
+            cancellationToken);
+        DateTimeOffset precheckNow = parkClock.Now;
+        ValidateCancellationEligibility(ticket, precheckNow);
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            [ticket.RideId],
+            cancellationToken);
+
+        Sale trackedSale = await saleRepository.FindSaleForActionAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        Ticket trackedTicket = FindActiveTicket(trackedSale, ticketId);
+        _ = await EnsureTicketActionAccessAsync(
+            employeeId,
+            trackedTicket,
+            cancellationToken);
+        ValidateCancellationEligibility(trackedTicket, parkClock.Now);
+
+        saleRepository.RemoveTicket(trackedTicket);
+        var remainingTickets = trackedSale.Tickets
+            .Where(candidate =>
+                candidate.Id != trackedTicket.Id && candidate.DeletedAt == null)
+            .ToList();
+        bool saleCanceled = remainingTickets.Count == 0;
+        trackedSale.TotalAmount = remainingTickets.Sum(candidate => candidate.UnitPrice);
+        if (saleCanceled)
+        {
+            saleRepository.RemoveSale(trackedSale);
+        }
+
+        await SaveActionChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
+
+        return new SaleTicketCancellationResponse(
+            trackedSale.TotalAmount,
+            saleCanceled);
+    }
+
+    public async Task CancelSaleAsync(
+        Guid employeeId,
+        Guid saleId,
+        CancellationToken cancellationToken)
+    {
+        Sale sale = await saleRepository.FindSaleForActionReadAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        List<Ticket> activeTickets = GetActiveTickets(sale);
+        await ValidateSaleCancellationAsync(
+            employeeId,
+            activeTickets,
+            parkClock.Now,
+            cancellationToken);
+
+        await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
+            activeTickets.Select(ticket => ticket.RideId).Distinct().ToArray(),
+            cancellationToken);
+
+        Sale trackedSale = await saleRepository.FindSaleForActionAsync(
+            saleId,
+            cancellationToken)
+            ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        List<Ticket> trackedTickets = GetActiveTickets(trackedSale);
+        await ValidateSaleCancellationAsync(
+            employeeId,
+            trackedTickets,
+            parkClock.Now,
+            cancellationToken);
+
+        foreach (Ticket ticket in trackedTickets)
+        {
+            saleRepository.RemoveTicket(ticket);
+        }
+
+        saleRepository.RemoveSale(trackedSale);
+        await SaveActionChangesAsync(cancellationToken);
+        await rideLock.CommitAsync(cancellationToken);
     }
 
     public async Task<SaleResponse> CreateSaleAsync(
@@ -310,6 +477,12 @@ public sealed class SaleService(
                     ticket.TicketCode = ticketCodeGenerator.Generate(parkDate);
                 }
             }
+            catch (SaleUpdateConflictException exception)
+            {
+                throw new SaleConcurrencyConflictException(
+                    "La venta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+                    exception);
+            }
         }
 
         await rideLock.CommitAsync(cancellationToken);
@@ -320,15 +493,143 @@ public sealed class SaleService(
             sale.SaleDate,
             sale.TotalAmount,
             tickets
-                .Select(ticket => new SaleTicketResponse(
-                    ticket.Id,
-                    ticket.TicketCode,
-                    ticket.RideId,
-                    rides[ticket.RideId].Name,
-                    ticket.UsageDate,
-                    ticket.UsageTime,
-                    ticket.UnitPrice))
+                .Select(ticket => ToTicketResponse(
+                    ticket,
+                    rides[ticket.RideId],
+                    now,
+                    isAssigned: true))
                 .ToList());
+    }
+
+    private async Task<Ride> EnsureTicketActionAccessAsync(
+        Guid employeeId,
+        Ticket ticket,
+        CancellationToken cancellationToken) =>
+        await saleRepository.FindAssignedRideAsync(
+            ticket.RideId,
+            employeeId,
+            cancellationToken)
+            ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+
+    private static Ticket FindActiveTicket(Sale sale, Guid ticketId) =>
+        sale.Tickets.FirstOrDefault(ticket =>
+            ticket.Id == ticketId && ticket.DeletedAt == null)
+        ?? throw new TicketNotFoundException("El ticket no existe en esta venta.");
+
+    private void ValidateRescheduleEligibility(
+        Ticket ticket,
+        Ride ride,
+        DateOnly targetDate,
+        TimeOnly targetTime,
+        DateTimeOffset now)
+    {
+        if (ticket.CheckedInAt is not null)
+        {
+            throw new TicketActionNotAllowedException(
+                "El ticket ya fue utilizado y no puede reprogramarse.");
+        }
+
+        if (ticket.RescheduleCount > 0)
+        {
+            throw new TicketActionNotAllowedException(
+                "El ticket ya fue reprogramado una vez.");
+        }
+
+        if (!HasMoreThan24Hours(now, ticket.UsageDate, ticket.UsageTime))
+        {
+            throw new TicketActionNotAllowedException(
+                "Solo puedes reprogramar tickets con más de 24 horas de anticipación.");
+        }
+
+        if (!ride.IsActive)
+        {
+            throw new SaleRideUnavailableException(
+                "La atracción no está disponible para la venta.");
+        }
+
+        if (ticket.UsageDate == targetDate
+            && ticket.UsageTime == targetTime)
+        {
+            throw new SaleSlotUnavailableException(
+                "Selecciona una franja diferente a la actual.");
+        }
+
+        var parkDate = DateOnly.FromDateTime(now.DateTime);
+        if (targetDate < parkDate || targetDate > parkDate.AddDays(7))
+        {
+            throw new SaleDateWindowException(
+                "La fecha de uso debe estar entre la fecha actual del parque "
+                + "y 7 días posteriores.");
+        }
+
+        var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
+        if (targetDate == parkDate && targetTime < currentParkTime)
+        {
+            throw new SaleSlotUnavailableException(
+                "La franja seleccionada ya pasó. Elige una franja futura.");
+        }
+    }
+
+    private async Task ValidateSaleCancellationAsync(
+        Guid employeeId,
+        List<Ticket> tickets,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (tickets.Count == 0)
+        {
+            throw new SaleNotFoundException("La venta no existe o fue cancelada.");
+        }
+
+        HashSet<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
+            employeeId,
+            tickets.Select(ticket => ticket.RideId).Distinct().ToList(),
+            cancellationToken);
+        if (tickets.Any(ticket => !assignedRideIds.Contains(ticket.RideId)))
+        {
+            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        }
+
+        foreach (Ticket ticket in tickets)
+        {
+            ValidateCancellationEligibility(ticket, now);
+        }
+    }
+
+    private static List<Ticket> GetActiveTickets(Sale sale) =>
+        sale.Tickets
+            .Where(ticket => ticket.DeletedAt == null)
+            .ToList();
+
+    private void ValidateCancellationEligibility(
+        Ticket ticket,
+        DateTimeOffset now)
+    {
+        if (ticket.CheckedInAt is not null)
+        {
+            throw new TicketActionNotAllowedException(
+                "El ticket ya fue utilizado y no puede cancelarse.");
+        }
+
+        if (!HasMoreThan24Hours(now, ticket.UsageDate, ticket.UsageTime))
+        {
+            throw new TicketActionNotAllowedException(
+                "Solo puedes cancelar tickets con más de 24 horas de anticipación.");
+        }
+    }
+
+    private async Task SaveActionChangesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await saleRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (SaleUpdateConflictException exception)
+        {
+            throw new SaleConcurrencyConflictException(
+                "La venta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+                exception);
+        }
     }
 
     private static int GetSlotCapacity(
@@ -380,6 +681,39 @@ public sealed class SaleService(
             }
         }
     }
+
+    private SaleTicketResponse ToTicketResponse(
+        Ticket ticket,
+        Ride ride,
+        DateTimeOffset now,
+        bool isAssigned)
+    {
+        bool canCancel = ticket.CheckedInAt is null
+            && isAssigned
+            && HasMoreThan24Hours(now, ticket.UsageDate, ticket.UsageTime);
+        bool canReschedule = canCancel
+            && ticket.RescheduleCount == 0
+            && ride.IsActive;
+
+        return new SaleTicketResponse(
+            ticket.Id,
+            ticket.TicketCode,
+            ticket.RideId,
+            ride.Name,
+            ticket.UsageDate,
+            ticket.UsageTime,
+            ticket.UnitPrice,
+            ticket.RescheduleCount,
+            ticket.CheckedInAt,
+            canReschedule,
+            canCancel);
+    }
+
+    private bool HasMoreThan24Hours(
+        DateTimeOffset now,
+        DateOnly usageDate,
+        TimeOnly usageTime) =>
+        parkClock.ToParkInstant(usageDate, usageTime) - now > TimeSpan.FromHours(24);
 
     private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
         new(
