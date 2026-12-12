@@ -196,6 +196,87 @@ public sealed class CancelSaleTests
         Assert.Equal(0, repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task CancelSale_RevalidatesEligibilityAfterLock()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket precheckTicket = new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-TTTTTTTT",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale precheckSale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        precheckSale.Tickets.Add(precheckTicket);
+        Ticket lockedTicket = new()
+        {
+            Id = precheckTicket.Id,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = precheckTicket.TicketCode,
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+            CheckedInAt = new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero),
+            CheckedInByEmployeeId = employeeId,
+        };
+        Sale lockedSale = new()
+        {
+            Id = saleId,
+            BuyerId = precheckSale.BuyerId,
+            EmployeeId = employeeId,
+            SaleDate = precheckSale.SaleDate,
+            TotalAmount = 25.25m,
+        };
+        lockedSale.Tickets.Add(lockedTicket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = precheckSale,
+            LockedSale = lockedSale,
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        Func<Task> act = () => service.CancelSaleAsync(
+            employeeId,
+            saleId,
+            CancellationToken.None);
+
+        // Assert
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(act);
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede cancelarse.",
+            exception.Message);
+        Assert.Empty(repository.RemovedTickets);
+        Assert.Empty(repository.RemovedSales);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(

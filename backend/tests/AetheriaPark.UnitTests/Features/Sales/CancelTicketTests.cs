@@ -291,6 +291,61 @@ public sealed class CancelTicketTests
         Assert.Equal(0, repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task CancelTicket_RejectsSoftDeletedTicket()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-SSSSSSSS",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+            DeletedAt = new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero),
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new() { Sale = sale };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        Func<Task> act = () => service.CancelTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            CancellationToken.None);
+
+        // Assert
+        TicketNotFoundException exception =
+            await Assert.ThrowsAsync<TicketNotFoundException>(act);
+        Assert.Equal("El ticket no existe en esta venta.", exception.Message);
+        Assert.Empty(repository.RemovedTickets);
+        Assert.Equal(0, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(

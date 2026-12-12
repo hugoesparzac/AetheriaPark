@@ -8,6 +8,10 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
 {
     public Sale? Sale { get; set; }
 
+    public Sale? LockedSale { get; set; }
+
+    public bool ThrowSaveConflict { get; set; }
+
     public Dictionary<Guid, Ride> AssignedRides { get; } = [];
 
     public List<RideSchedule> Schedules { get; set; } = [];
@@ -40,7 +44,7 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
     public Task<Sale?> FindSaleForActionAsync(
         Guid saleId,
         CancellationToken cancellationToken) =>
-        Task.FromResult(Sale);
+        Task.FromResult(LockedSale ?? Sale);
 
     public Task<HashSet<Guid>> GetAssignedRideIdsAsync(
         Guid employeeId,
@@ -133,6 +137,11 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         SaveCalls++;
+        if (ThrowSaveConflict)
+        {
+            throw new SaleUpdateConflictException("The sale was modified by another user.");
+        }
+
         return Task.CompletedTask;
     }
 

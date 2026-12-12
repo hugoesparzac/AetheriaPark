@@ -630,6 +630,273 @@ public sealed class RescheduleTicketTests
         Assert.Equal(1, repository.SaveCalls);
     }
 
+    [Fact]
+    public async Task RescheduleTicket_RevalidatesCheckedInTicketAfterLock()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket precheckTicket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-PPPPPPPP",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale precheckSale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        precheckSale.Tickets.Add(precheckTicket);
+        Ticket lockedTicket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-PPPPPPPP",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+            CheckedInAt = new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero),
+            CheckedInByEmployeeId = employeeId,
+        };
+        Sale lockedSale = new()
+        {
+            Id = saleId,
+            BuyerId = precheckSale.BuyerId,
+            EmployeeId = employeeId,
+            SaleDate = precheckSale.SaleDate,
+            TotalAmount = 25.25m,
+        };
+        lockedSale.Tickets.Add(lockedTicket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = precheckSale,
+            LockedSale = lockedSale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        Func<Task> act = () => service.RescheduleTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            new SaleTicketRescheduleRequest(
+                new DateOnly(2026, 12, 9),
+                new TimeOnly(8, 0)),
+            CancellationToken.None);
+
+        // Assert
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(act);
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede reprogramarse.",
+            exception.Message);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+        Assert.Equal(new TimeOnly(10, 0), lockedTicket.UsageTime);
+    }
+
+    [Fact]
+    public async Task RescheduleTicket_RevalidatesCutoffAfterLockCrossing()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-QQQQQQQQ",
+            UsageDate = new DateOnly(2026, 12, 8),
+            UsageTime = new TimeOnly(12, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 16, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        ParkClock parkClock = new(
+            new SequenceTimeProvider(
+                new DateTimeOffset(2026, 12, 7, 16, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 12, 7, 19, 0, 0, TimeSpan.Zero)),
+            Options.Create(new ParkOptions { TimeZoneId = "America/Mexico_City" }));
+        SaleService service = new(repository, parkClock, new TicketCodeGenerator());
+
+        // Act
+        Func<Task> act = () => service.RescheduleTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            new SaleTicketRescheduleRequest(
+                new DateOnly(2026, 12, 8),
+                new TimeOnly(10, 0)),
+            CancellationToken.None);
+
+        // Assert
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(act);
+        Assert.Equal(
+            "Solo puedes reprogramar tickets con más de 24 horas de anticipación.",
+            exception.Message);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+        Assert.Equal(new TimeOnly(12, 0), ticket.UsageTime);
+    }
+
+    [Fact]
+    public async Task RescheduleTicket_WrapsConcurrencyConflict()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-RRRRRRRR",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        sale.Tickets.Add(ticket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = sale,
+            ThrowSaveConflict = true,
+            Schedules =
+            [
+                new RideSchedule
+                {
+                    Id = Guid.CreateVersion7(),
+                    RideId = ride.Id,
+                    DayOfWeek = null,
+                    StartTime = new TimeOnly(8, 0),
+                    EndTime = new TimeOnly(20, 0),
+                    SlotDurationMinutes = 30,
+                    SlotCapacity = 10,
+                },
+            ],
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        Func<Task> act = () => service.RescheduleTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            new SaleTicketRescheduleRequest(
+                new DateOnly(2026, 12, 9),
+                new TimeOnly(8, 0)),
+            CancellationToken.None);
+
+        // Assert
+        SaleConcurrencyConflictException exception =
+            await Assert.ThrowsAsync<SaleConcurrencyConflictException>(act);
+        Assert.Equal(
+            "La venta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+            exception.Message);
+        _ = Assert.IsType<SaleUpdateConflictException>(exception.InnerException);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(1, repository.SaveCalls);
+    }
+
+    private sealed class SequenceTimeProvider(
+        DateTimeOffset firstNow,
+        DateTimeOffset subsequentNow) : TimeProvider
+    {
+        private int _calls;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            _calls++;
+            return _calls == 1 ? firstNow : subsequentNow;
+        }
+    }
+
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
         ParkClock parkClock = new(

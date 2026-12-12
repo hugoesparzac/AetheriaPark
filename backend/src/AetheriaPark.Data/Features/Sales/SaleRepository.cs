@@ -270,8 +270,6 @@ public sealed class SaleRepository(AetheriaParkDbContext dbContext) : ISaleRepos
         dbContext.Sales
             .IgnoreQueryFilters()
             .Where(sale => sale.DeletedAt == null)
-            .Include(sale => sale.Buyer)
-            .Include(sale => sale.Employee)
             .Include(sale => sale.Tickets.Where(ticket => ticket.DeletedAt == null))
             .ThenInclude(ticket => ticket.Ride)
             .AsSplitQuery();

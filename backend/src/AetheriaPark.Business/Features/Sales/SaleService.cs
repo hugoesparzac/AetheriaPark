@@ -181,8 +181,8 @@ public sealed class SaleService(
             employeeId,
             ticket,
             cancellationToken);
-        DateTimeOffset now = parkClock.Now;
-        ValidateRescheduleEligibility(ticket, ride, request, now);
+        DateTimeOffset precheckNow = parkClock.Now;
+        ValidateRescheduleEligibility(ticket, ride, request, precheckNow);
 
         await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
             [ride.Id],
@@ -197,6 +197,7 @@ public sealed class SaleService(
             employeeId,
             trackedTicket,
             cancellationToken);
+        DateTimeOffset now = parkClock.Now;
         ValidateRescheduleEligibility(trackedTicket, trackedRide, request, now);
         SaleSlotKey targetSlot = new(
             trackedRide.Id,
@@ -248,8 +249,8 @@ public sealed class SaleService(
             employeeId,
             ticket,
             cancellationToken);
-        DateTimeOffset now = parkClock.Now;
-        ValidateCancellationEligibility(ticket, now);
+        DateTimeOffset precheckNow = parkClock.Now;
+        ValidateCancellationEligibility(ticket, precheckNow);
 
         await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
             [ticket.RideId],
@@ -264,7 +265,7 @@ public sealed class SaleService(
             employeeId,
             trackedTicket,
             cancellationToken);
-        ValidateCancellationEligibility(trackedTicket, now);
+        ValidateCancellationEligibility(trackedTicket, parkClock.Now);
 
         saleRepository.RemoveTicket(trackedTicket);
         var remainingTickets = trackedSale.Tickets
@@ -296,11 +297,10 @@ public sealed class SaleService(
             cancellationToken)
             ?? throw new SaleNotFoundException("La venta no existe o fue cancelada.");
         List<Ticket> activeTickets = GetActiveTickets(sale);
-        DateTimeOffset now = parkClock.Now;
         await ValidateSaleCancellationAsync(
             employeeId,
             activeTickets,
-            now,
+            parkClock.Now,
             cancellationToken);
 
         await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
@@ -315,7 +315,7 @@ public sealed class SaleService(
         await ValidateSaleCancellationAsync(
             employeeId,
             trackedTickets,
-            now,
+            parkClock.Now,
             cancellationToken);
 
         foreach (Ticket ticket in trackedTickets)
@@ -475,6 +475,12 @@ public sealed class SaleService(
                     ticket.TicketCode = ticketCodeGenerator.Generate(parkDate);
                 }
             }
+            catch (SaleUpdateConflictException exception)
+            {
+                throw new SaleConcurrencyConflictException(
+                    "La venta fue modificada por otro usuario. Recarga e intenta nuevamente.",
+                    exception);
+            }
         }
 
         await rideLock.CommitAsync(cancellationToken);
@@ -508,7 +514,7 @@ public sealed class SaleService(
             ticket.Id == ticketId && ticket.DeletedAt == null)
         ?? throw new TicketNotFoundException("El ticket no existe en esta venta.");
 
-    private static void ValidateRescheduleEligibility(
+    private void ValidateRescheduleEligibility(
         Ticket ticket,
         Ride ride,
         SaleTicketRescheduleRequest request,
@@ -572,12 +578,17 @@ public sealed class SaleService(
             throw new SaleNotFoundException("La venta no existe o fue cancelada.");
         }
 
+        HashSet<Guid> assignedRideIds = await saleRepository.GetAssignedRideIdsAsync(
+            employeeId,
+            tickets.Select(ticket => ticket.RideId).Distinct().ToList(),
+            cancellationToken);
+        if (tickets.Any(ticket => !assignedRideIds.Contains(ticket.RideId)))
+        {
+            throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
+        }
+
         foreach (Ticket ticket in tickets)
         {
-            _ = await EnsureTicketActionAccessAsync(
-                employeeId,
-                ticket,
-                cancellationToken);
             ValidateCancellationEligibility(ticket, now);
         }
     }
@@ -587,7 +598,7 @@ public sealed class SaleService(
             .Where(ticket => ticket.DeletedAt == null)
             .ToList();
 
-    private static void ValidateCancellationEligibility(
+    private void ValidateCancellationEligibility(
         Ticket ticket,
         DateTimeOffset now)
     {
@@ -668,7 +679,7 @@ public sealed class SaleService(
         }
     }
 
-    private static SaleTicketResponse ToTicketResponse(
+    private SaleTicketResponse ToTicketResponse(
         Ticket ticket,
         Ride ride,
         DateTimeOffset now,
@@ -695,11 +706,11 @@ public sealed class SaleService(
             canCancel);
     }
 
-    private static bool HasMoreThan24Hours(
+    private bool HasMoreThan24Hours(
         DateTimeOffset now,
         DateOnly usageDate,
         TimeOnly usageTime) =>
-        usageDate.ToDateTime(usageTime) - now.DateTime > TimeSpan.FromHours(24);
+        parkClock.ToParkInstant(usageDate, usageTime) - now > TimeSpan.FromHours(24);
 
     private static BuyerResponse ToBuyerResponse(Buyer buyer) =>
         new(

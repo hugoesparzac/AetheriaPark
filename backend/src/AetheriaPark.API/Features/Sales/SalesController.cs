@@ -228,7 +228,7 @@ public sealed class SalesController(
 
     [HttpPost("{saleId:guid}/tickets/{ticketId:guid}/reschedule")]
     [ProducesResponseType<SaleTicketResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

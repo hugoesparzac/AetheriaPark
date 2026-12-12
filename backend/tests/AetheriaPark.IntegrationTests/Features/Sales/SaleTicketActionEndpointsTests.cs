@@ -1204,6 +1204,13 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             TicketPrice = 30m,
             IsActive = true,
         };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Tren {Guid.CreateVersion7():N}",
+            TicketPrice = 30m,
+            IsActive = false,
+        };
         RideSchedule assignedSchedule = new()
         {
             Id = Guid.CreateVersion7(),
@@ -1224,11 +1231,27 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             SlotDurationMinutes = 30,
             SlotCapacity = 10,
         };
+        RideSchedule deactivatedSchedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = deactivatedRide.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
         EmployeeRide assignment = new()
         {
             Id = Guid.CreateVersion7(),
             EmployeeId = employeeId,
             RideId = assignedRide.Id,
+        };
+        EmployeeRide deactivatedAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = deactivatedRide.Id,
         };
         DateTimeOffset parkNow = TimeZoneInfo.ConvertTime(
             DateTimeOffset.UtcNow,
@@ -1244,13 +1267,14 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         var within24HoursTicketId = Guid.CreateVersion7();
         var rescheduledTicketId = Guid.CreateVersion7();
         var unassignedTicketId = Guid.CreateVersion7();
+        var deactivatedTicketId = Guid.CreateVersion7();
         Sale sale = new()
         {
             Id = saleId,
             BuyerId = buyer.Id,
             EmployeeId = employeeId,
             SaleDate = DateTimeOffset.UtcNow,
-            TotalAmount = 150m,
+            TotalAmount = 180m,
         };
         Ticket eligibleTicket = CreateActionTicket(
             eligibleTicketId,
@@ -1285,19 +1309,27 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             unassignedRide.Id,
             parkDate.AddDays(2),
             new TimeOnly(13, 0));
+        Ticket deactivatedTicket = CreateActionTicket(
+            deactivatedTicketId,
+            saleId,
+            deactivatedRide.Id,
+            parkDate.AddDays(2),
+            new TimeOnly(14, 0));
         await using (AetheriaParkDbContext db = new(_options))
         {
             _ = db.Buyers.Add(buyer);
-            db.Rides.AddRange(assignedRide, unassignedRide);
-            db.RideSchedules.AddRange(assignedSchedule, unassignedSchedule);
+            db.Rides.AddRange(assignedRide, unassignedRide, deactivatedRide);
+            db.RideSchedules.AddRange(assignedSchedule, unassignedSchedule, deactivatedSchedule);
             _ = db.EmployeeRides.Add(assignment);
+            _ = db.EmployeeRides.Add(deactivatedAssignment);
             _ = db.Sales.Add(sale);
             db.Tickets.AddRange(
                 eligibleTicket,
                 checkedInTicket,
                 within24HoursTicket,
                 rescheduledTicket,
-                unassignedTicket);
+                unassignedTicket,
+                deactivatedTicket);
             _ = await db.SaveChangesAsync();
         }
 
@@ -1314,8 +1346,8 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         SaleDetailResponse? detail =
             await response.Content.ReadFromJsonAsync<SaleDetailResponse>();
         Assert.NotNull(detail);
-        Assert.Equal(150m, detail.TotalAmount);
-        Assert.Equal(5, detail.Tickets.Count);
+        Assert.Equal(180m, detail.TotalAmount);
+        Assert.Equal(6, detail.Tickets.Count);
         SaleTicketResponse eligible = Assert.Single(
             detail.Tickets,
             ticket => ticket.Id == eligibleTicketId);
@@ -1345,6 +1377,11 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             ticket => ticket.Id == unassignedTicketId);
         Assert.False(unassigned.CanReschedule);
         Assert.False(unassigned.CanCancel);
+        SaleTicketResponse deactivated = Assert.Single(
+            detail.Tickets,
+            ticket => ticket.Id == deactivatedTicketId);
+        Assert.False(deactivated.CanReschedule);
+        Assert.True(deactivated.CanCancel);
 
         // Act
         HttpResponseMessage createResponse = await client.PostAsJsonAsync(

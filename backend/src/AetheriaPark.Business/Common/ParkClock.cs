@@ -11,4 +11,10 @@ public sealed class ParkClock(TimeProvider timeProvider, IOptions<ParkOptions> o
         TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), _parkTimeZone);
 
     public string TimeZoneId => _parkTimeZone.Id;
+
+    public DateTimeOffset ToParkInstant(DateOnly date, TimeOnly time)
+    {
+        var local = date.ToDateTime(time, DateTimeKind.Unspecified);
+        return new DateTimeOffset(local, _parkTimeZone.GetUtcOffset(local));
+    }
 }
