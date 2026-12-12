@@ -4,12 +4,17 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using AetheriaPark.Business.Features.Tickets;
+using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -98,6 +103,151 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         Assert.Equal(["Carrusel", "Montaña Rusa"], rides.Select(ride => ride.Name));
     }
 
+    [Fact]
+    public async Task CheckInEndpoint_MarksTicketReturnsBuyerDetailsAfterSoftDeleteAndLocksRescheduleAndCancel()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 12, 18, 5, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-CHECKIN-001",
+            DeletedAt = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero),
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = $"Carrusel {Guid.CreateVersion7():N}"[..40],
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        string ticketCode =
+            $"AP-CHECKIN-{Guid.CreateVersion7():N}".ToUpperInvariant()[..20];
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 10, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 30m,
+        };
+        Ticket ticket = new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            TicketCode = ticketCode,
+            UsageDate = new DateOnly(2026, 12, 12),
+            UsageTime = new TimeOnly(12, 0),
+            UnitPrice = 30m,
+        };
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            _ = db.Buyers.Add(buyer);
+            _ = db.Rides.Add(ride);
+            _ = db.RideSchedules.Add(schedule);
+            _ = db.EmployeeRides.Add(CreateAssignment(employeeId, ride.Id));
+            _ = db.Sales.Add(sale);
+            _ = db.Tickets.Add(ticket);
+            _ = await db.SaveChangesAsync();
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = ride.Id,
+                TicketCode = $"  {ticketCode}  ",
+            });
+
+        // Assert
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        TicketCheckInResponse? checkedIn =
+            await response.Content.ReadFromJsonAsync<TicketCheckInResponse>();
+        Assert.NotNull(checkedIn);
+        Assert.Equal(ticketId, checkedIn.TicketId);
+        Assert.Equal(ticketCode, checkedIn.TicketCode);
+        Assert.Equal(ride.Id, checkedIn.RideId);
+        Assert.Equal(ride.Name, checkedIn.RideName);
+        Assert.Equal(new DateOnly(2026, 12, 12), checkedIn.UsageDate);
+        Assert.Equal(new TimeOnly(12, 0), checkedIn.UsageTime);
+        Assert.Equal("Ada", checkedIn.BuyerFirstName);
+        Assert.Equal("Lovelace", checkedIn.BuyerLastName);
+        Assert.Equal("BUY-CHECKIN-001", checkedIn.BuyerDocumentNumber);
+        Assert.Equal(utcNow, checkedIn.CheckedInAt);
+
+        await using (AetheriaParkDbContext readDb = new(_options))
+        {
+            Ticket storedTicket = await readDb.Tickets
+                .IgnoreQueryFilters()
+                .SingleAsync(stored => stored.Id == ticketId);
+            Assert.Equal(utcNow, storedTicket.CheckedInAt);
+            Assert.Equal(employeeId, storedTicket.CheckedInByEmployeeId);
+            Assert.NotNull(storedTicket.UpdatedAt);
+        }
+
+        using HttpResponseMessage rescheduleResponse = await client.PostAsJsonAsync(
+            new Uri(
+                $"/api/sales/{saleId}/tickets/{ticketId}/reschedule",
+                UriKind.Relative),
+            new
+            {
+                UsageDate = "2026-12-13",
+                UsageTime = "08:00:00",
+            });
+        Assert.Equal(HttpStatusCode.Conflict, rescheduleResponse.StatusCode);
+        ProblemDetails? rescheduleProblem =
+            await rescheduleResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(rescheduleProblem);
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede reprogramarse.",
+            rescheduleProblem.Detail);
+
+        using HttpResponseMessage cancelResponse = await client.DeleteAsync(
+            new Uri($"/api/sales/{saleId}/tickets/{ticketId}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Conflict, cancelResponse.StatusCode);
+        ProblemDetails? cancelProblem =
+            await cancelResponse.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(cancelProblem);
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede cancelarse.",
+            cancelProblem.Detail);
+    }
+
+    private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
+        new(
+            fixture,
+            services =>
+            {
+                _ = services.RemoveAll<TimeProvider>();
+                _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(utcNow));
+            });
+
     private static EmployeeRide CreateAssignment(Guid employeeId, Guid rideId) =>
         new()
         {
@@ -157,5 +307,10 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         };
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

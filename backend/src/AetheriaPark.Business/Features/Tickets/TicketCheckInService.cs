@@ -80,7 +80,8 @@ public sealed class TicketCheckInService(
             throw new SaleSlotUnavailableException("El turno del ticket ya terminó.");
         }
 
-        ticket.CheckedInAt = now;
+        DateTimeOffset checkedInAt = now.ToUniversalTime();
+        ticket.CheckedInAt = checkedInAt;
         ticket.CheckedInByEmployeeId = employeeId;
         await SaveChangesAsync(cancellationToken);
 
@@ -94,7 +95,8 @@ public sealed class TicketCheckInService(
             ticket.Sale.Buyer.FirstName,
             ticket.Sale.Buyer.LastName,
             ticket.Sale.Buyer.DocumentNumber,
-            now);
+            checkedInAt,
+            parkClock.TimeZoneId);
     }
 
     private static RideSchedule? FindSchedule(

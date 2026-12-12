@@ -39,10 +39,10 @@ public sealed class TicketCheckInRepository(AetheriaParkDbContext dbContext)
             .Where(schedule => schedule.RideId == rideId)
             .ToListAsync(cancellationToken);
 
-    public Task<Ticket?> FindActiveTicketByCodeAsync(
+    public async Task<Ticket?> FindActiveTicketByCodeAsync(
         string ticketCode,
         CancellationToken cancellationToken) =>
-        dbContext.Tickets
+        await dbContext.Tickets
             .IgnoreQueryFilters()
             .Include(ticket => ticket.Sale)
             .ThenInclude(sale => sale.Buyer)

@@ -10,4 +10,5 @@ public sealed record TicketCheckInResponse(
     string BuyerFirstName,
     string BuyerLastName,
     string BuyerDocumentNumber,
-    DateTimeOffset CheckedInAt);
+    DateTimeOffset CheckedInAt,
+    string ParkTimeZone);
