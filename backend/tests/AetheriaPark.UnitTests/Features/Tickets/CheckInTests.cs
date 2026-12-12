@@ -126,6 +126,37 @@ public sealed class CheckInTests
             fixture.Ticket.CheckedInAt);
     }
 
+    [Fact]
+    public async Task CheckIn_RejectsTicketForDifferentRideThanStation()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        Ride otherRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        fixture.Repository.AssignedRides[otherRide.Id] = otherRide;
+        fixture.Repository.Schedules = [CreateSchedule(otherRide.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(otherRide.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(
+                () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal("El ticket pertenece a otra atracción.", exception.Message);
+        Assert.Null(fixture.Ticket.CheckedInAt);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+    }
+
     private static TicketCheckInFixture CreateFixture()
     {
         Buyer buyer = new()
