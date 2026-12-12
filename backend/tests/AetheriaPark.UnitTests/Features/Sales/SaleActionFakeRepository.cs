@@ -123,7 +123,7 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
         CancellationToken cancellationToken)
     {
         LockCalls++;
-        LockedRideIds = rideIds.Order().ToList();
+        LockedRideIds = rideIds.ToList();
         return Task.FromResult<IRideWriteLock>(new FakeRideWriteLock(this));
     }
 

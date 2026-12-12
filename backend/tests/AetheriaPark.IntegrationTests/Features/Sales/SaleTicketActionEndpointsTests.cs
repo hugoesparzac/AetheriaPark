@@ -381,7 +381,7 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             BuyerId = buyer.Id,
             EmployeeId = employeeId,
             SaleDate = DateTimeOffset.UtcNow,
-            TotalAmount = 60m,
+            TotalAmount = 50m,
         };
         Ticket canceledTicket = new()
         {
@@ -401,7 +401,7 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             TicketCode = $"AP-CANCEL-B-{Guid.CreateVersion7():N}"[..32],
             UsageDate = usageDate,
             UsageTime = remainingTime,
-            UnitPrice = 30m,
+            UnitPrice = 20m,
         };
         await using (AetheriaParkDbContext db = new(_options))
         {
@@ -427,7 +427,7 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
         SaleTicketCancellationResponse? cancellation =
             await response.Content.ReadFromJsonAsync<SaleTicketCancellationResponse>();
         Assert.NotNull(cancellation);
-        Assert.Equal(30m, cancellation.TotalAmount);
+        Assert.Equal(20m, cancellation.TotalAmount);
         Assert.False(cancellation.SaleCanceled);
 
         await using AetheriaParkDbContext readDb = new(_options);
@@ -441,7 +441,7 @@ public sealed class SaleTicketActionEndpointsTests(PostgreSqlFixture fixture)
             .SingleAsync(stored => stored.Id == remainingTicketId);
         Assert.Null(storedRemaining.DeletedAt);
         Sale storedSale = await readDb.Sales.SingleAsync(stored => stored.Id == saleId);
-        Assert.Equal(30m, storedSale.TotalAmount);
+        Assert.Equal(20m, storedSale.TotalAmount);
         Assert.Equal(
             0,
             await readDb.Tickets.CountAsync(stored =>

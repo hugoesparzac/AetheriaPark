@@ -172,6 +172,14 @@ public sealed class SaleService(
         SaleTicketRescheduleRequest request,
         CancellationToken cancellationToken)
     {
+        if (request.UsageDate is null || request.UsageTime is null)
+        {
+            throw new SaleSlotUnavailableException(
+                "La fecha y hora de uso son obligatorias.");
+        }
+
+        DateOnly targetDate = request.UsageDate.Value;
+        TimeOnly targetTime = request.UsageTime.Value;
         Sale sale = await saleRepository.FindSaleForActionReadAsync(
             saleId,
             cancellationToken)
@@ -182,7 +190,7 @@ public sealed class SaleService(
             ticket,
             cancellationToken);
         DateTimeOffset precheckNow = parkClock.Now;
-        ValidateRescheduleEligibility(ticket, ride, request, precheckNow);
+        ValidateRescheduleEligibility(ticket, ride, targetDate, targetTime, precheckNow);
 
         await using IRideWriteLock rideLock = await saleRepository.LockRidesAsync(
             [ride.Id],
@@ -198,18 +206,18 @@ public sealed class SaleService(
             trackedTicket,
             cancellationToken);
         DateTimeOffset now = parkClock.Now;
-        ValidateRescheduleEligibility(trackedTicket, trackedRide, request, now);
+        ValidateRescheduleEligibility(trackedTicket, trackedRide, targetDate, targetTime, now);
         SaleSlotKey targetSlot = new(
             trackedRide.Id,
-            request.UsageDate,
-            request.UsageTime);
+            targetDate,
+            targetTime);
         List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
             trackedRide.Id,
             cancellationToken);
         int capacity = GetSlotCapacity(
             schedules,
-            request.UsageDate,
-            request.UsageTime);
+            targetDate,
+            targetTime);
         Dictionary<SaleSlotKey, int> existingCounts =
             await saleRepository.CountActiveTicketsAsync(
                 [targetSlot],
@@ -221,8 +229,8 @@ public sealed class SaleService(
                 "La franja seleccionada ya no tiene capacidad disponible.");
         }
 
-        trackedTicket.UsageDate = request.UsageDate;
-        trackedTicket.UsageTime = request.UsageTime;
+        trackedTicket.UsageDate = targetDate;
+        trackedTicket.UsageTime = targetTime;
         trackedTicket.RescheduleCount++;
         await SaveActionChangesAsync(cancellationToken);
         await rideLock.CommitAsync(cancellationToken);
@@ -517,7 +525,8 @@ public sealed class SaleService(
     private void ValidateRescheduleEligibility(
         Ticket ticket,
         Ride ride,
-        SaleTicketRescheduleRequest request,
+        DateOnly targetDate,
+        TimeOnly targetTime,
         DateTimeOffset now)
     {
         if (ticket.CheckedInAt is not null)
@@ -544,15 +553,15 @@ public sealed class SaleService(
                 "La atracción no está disponible para la venta.");
         }
 
-        if (ticket.UsageDate == request.UsageDate
-            && ticket.UsageTime == request.UsageTime)
+        if (ticket.UsageDate == targetDate
+            && ticket.UsageTime == targetTime)
         {
             throw new SaleSlotUnavailableException(
                 "Selecciona una franja diferente a la actual.");
         }
 
         var parkDate = DateOnly.FromDateTime(now.DateTime);
-        if (request.UsageDate < parkDate || request.UsageDate > parkDate.AddDays(7))
+        if (targetDate < parkDate || targetDate > parkDate.AddDays(7))
         {
             throw new SaleDateWindowException(
                 "La fecha de uso debe estar entre la fecha actual del parque "
@@ -560,7 +569,7 @@ public sealed class SaleService(
         }
 
         var currentParkTime = TimeOnly.FromDateTime(now.DateTime);
-        if (request.UsageDate == parkDate && request.UsageTime < currentParkTime)
+        if (targetDate == parkDate && targetTime < currentParkTime)
         {
             throw new SaleSlotUnavailableException(
                 "La franja seleccionada ya pasó. Elige una franja futura.");

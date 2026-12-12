@@ -33,7 +33,7 @@ public sealed class CancelTicketTests
             TicketCode = "AP-20261207-GGGGGGGG",
             UsageDate = new DateOnly(2026, 12, 9),
             UsageTime = new TimeOnly(10, 0),
-            UnitPrice = 25.25m,
+            UnitPrice = 30m,
         };
         Ticket remainingTicket = new()
         {
@@ -44,7 +44,7 @@ public sealed class CancelTicketTests
             TicketCode = "AP-20261207-HHHHHHHH",
             UsageDate = new DateOnly(2026, 12, 9),
             UsageTime = new TimeOnly(11, 0),
-            UnitPrice = 25.25m,
+            UnitPrice = 20m,
         };
         Sale sale = new()
         {
@@ -52,7 +52,7 @@ public sealed class CancelTicketTests
             BuyerId = Guid.CreateVersion7(),
             EmployeeId = employeeId,
             SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
-            TotalAmount = 50.50m,
+            TotalAmount = 50m,
         };
         sale.Tickets.Add(canceledTicket);
         sale.Tickets.Add(remainingTicket);
@@ -68,9 +68,9 @@ public sealed class CancelTicketTests
             CancellationToken.None);
 
         // Assert
-        Assert.Equal(25.25m, response.TotalAmount);
+        Assert.Equal(20m, response.TotalAmount);
         Assert.False(response.SaleCanceled);
-        Assert.Equal(25.25m, sale.TotalAmount);
+        Assert.Equal(20m, sale.TotalAmount);
         Ticket removedTicket = Assert.Single(repository.RemovedTickets);
         Assert.Equal(canceledTicketId, removedTicket.Id);
         Assert.Empty(repository.RemovedSales);
@@ -345,6 +345,81 @@ public sealed class CancelTicketTests
         Assert.Equal(0, repository.LockCalls);
         Assert.Equal(0, repository.SaveCalls);
     }
+
+    [Fact]
+    public async Task CancelTicket_RevalidatesCheckedInTicketAfterLock()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        var saleId = Guid.CreateVersion7();
+        var ticketId = Guid.CreateVersion7();
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ticket precheckTicket = CreateTicket(ticketId, saleId, ride);
+        Sale precheckSale = new()
+        {
+            Id = saleId,
+            BuyerId = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        precheckSale.Tickets.Add(precheckTicket);
+        Ticket lockedTicket = CreateTicket(ticketId, saleId, ride);
+        lockedTicket.CheckedInAt = new DateTimeOffset(2026, 12, 7, 17, 0, 0, TimeSpan.Zero);
+        lockedTicket.CheckedInByEmployeeId = employeeId;
+        Sale lockedSale = new()
+        {
+            Id = saleId,
+            BuyerId = precheckSale.BuyerId,
+            EmployeeId = employeeId,
+            SaleDate = precheckSale.SaleDate,
+            TotalAmount = 25.25m,
+        };
+        lockedSale.Tickets.Add(lockedTicket);
+        SaleActionFakeRepository repository = new()
+        {
+            Sale = precheckSale,
+            LockedSale = lockedSale,
+        };
+        repository.AssignedRides[ride.Id] = ride;
+        SaleService service = CreateService(repository);
+
+        // Act
+        Func<Task> act = () => service.CancelTicketAsync(
+            employeeId,
+            saleId,
+            ticketId,
+            CancellationToken.None);
+
+        // Assert
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(act);
+        Assert.Equal(
+            "El ticket ya fue utilizado y no puede cancelarse.",
+            exception.Message);
+        Assert.Empty(repository.RemovedTickets);
+        Assert.Equal(1, repository.LockCalls);
+        Assert.Equal(0, repository.SaveCalls);
+    }
+
+    private static Ticket CreateTicket(Guid ticketId, Guid saleId, Ride ride) =>
+        new()
+        {
+            Id = ticketId,
+            SaleId = saleId,
+            RideId = ride.Id,
+            Ride = ride,
+            TicketCode = "AP-20261207-UUUUUUUU",
+            UsageDate = new DateOnly(2026, 12, 9),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
 
     private static SaleService CreateService(SaleActionFakeRepository repository)
     {
