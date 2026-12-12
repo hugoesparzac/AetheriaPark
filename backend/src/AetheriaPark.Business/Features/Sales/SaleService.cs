@@ -172,14 +172,8 @@ public sealed class SaleService(
         SaleTicketRescheduleRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.UsageDate is null || request.UsageTime is null)
-        {
-            throw new SaleSlotUnavailableException(
-                "La fecha y hora de uso son obligatorias.");
-        }
-
-        DateOnly targetDate = request.UsageDate.Value;
-        TimeOnly targetTime = request.UsageTime.Value;
+        DateOnly targetDate = request.UsageDate;
+        TimeOnly targetTime = request.UsageTime.GetValueOrDefault();
         Sale sale = await saleRepository.FindSaleForActionReadAsync(
             saleId,
             cancellationToken)

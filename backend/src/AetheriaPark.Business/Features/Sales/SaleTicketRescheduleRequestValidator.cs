@@ -8,7 +8,7 @@ public sealed class SaleTicketRescheduleRequestValidator
     public SaleTicketRescheduleRequestValidator()
     {
         _ = RuleFor(request => request.UsageDate)
-            .NotNull()
+            .NotEmpty()
             .WithMessage("La fecha de uso es obligatoria.");
         _ = RuleFor(request => request.UsageTime)
             .NotNull()

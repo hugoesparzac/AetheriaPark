@@ -587,7 +587,7 @@ public sealed class RescheduleTicketTests
             new TimeOnly(8, 0));
         SaleSlotKey targetSlot = new(
             ride.Id,
-            request.UsageDate.GetValueOrDefault(),
+            request.UsageDate,
             request.UsageTime.GetValueOrDefault());
         repository.ExistingTicketCounts[targetSlot] = 1;
         SaleService service = CreateService(repository);

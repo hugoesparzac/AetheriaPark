@@ -26,7 +26,7 @@ public sealed class SaleTicketRescheduleRequestValidatorTests
     public void SaleTicketRescheduleRequestValidator_RejectsMissingDateAndTime()
     {
         // Arrange
-        SaleTicketRescheduleRequest request = new(null, null);
+        SaleTicketRescheduleRequest request = new(default, null);
 
         // Act
         ValidationResult result = _validator.Validate(request);

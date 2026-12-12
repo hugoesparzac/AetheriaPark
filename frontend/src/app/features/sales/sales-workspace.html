@@ -49,6 +49,7 @@
                 type="button"
                 data-testid="select-sales-buyer"
                 [attr.aria-label]="'Seleccionar ' + buyer.firstName + ' ' + buyer.lastName"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="selectBuyer(buyer)"
               >
                 Seleccionar
@@ -98,7 +99,7 @@
         <button
           type="button"
           id="load-slots"
-          [disabled]="slotsLoading() || parkDate() === null"
+          [disabled]="slotsLoading() || rescheduleSaving() || cancelSaving() || parkDate() === null"
           (click)="loadSlots()"
         >
           Consultar franjas
@@ -133,7 +134,13 @@
               }
               <button
                 type="button"
-                [disabled]="slot.isPast || availableRemaining(slot) === 0 || saleSaving()"
+                [disabled]="
+                  slot.isPast ||
+                  availableRemaining(slot) === 0 ||
+                  saleSaving() ||
+                  rescheduleSaving() ||
+                  cancelSaving()
+                "
                 [attr.aria-label]="
                   'Agregar franja ' + formatTime(slot.startTime) + ' a ' + formatTime(slot.endTime)
                 "
@@ -154,7 +161,7 @@
           <button
             type="button"
             class="secondary-button"
-            [disabled]="saleSaving()"
+            [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
             (click)="clearCart()"
           >
             Vaciar
@@ -171,7 +178,7 @@
               <button
                 type="button"
                 [attr.aria-label]="'Quitar ' + ticket.rideName + ' ' + formatTime(ticket.usageTime)"
-                [disabled]="saleSaving()"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="removeTicket($index)"
               >
                 Quitar
@@ -180,7 +187,12 @@
           }
         </ul>
         <p class="cart-total">Total: ${{ cartTotal() | number: '1.2-2' }}</p>
-        <button type="button" id="submit-sale" [disabled]="saleSaving()" (click)="submitSale()">
+        <button
+          type="button"
+          id="submit-sale"
+          [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
+          (click)="submitSale()"
+        >
           {{ saleSaving() ? 'Registrando…' : 'Confirmar venta' }}
         </button>
       </section>
@@ -466,6 +478,7 @@
                 class="secondary-button"
                 data-testid="open-sale-detail"
                 [attr.aria-label]="'Ver detalle de la venta de ' + sale.buyerFullName"
+                [disabled]="saleSaving() || rescheduleSaving() || cancelSaving()"
                 (click)="openSale(sale.id)"
               >
                 Ver detalle

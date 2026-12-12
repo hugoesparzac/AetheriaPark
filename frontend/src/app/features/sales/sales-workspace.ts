@@ -292,7 +292,12 @@ export class SalesWorkspace extends PagedDirectory {
   }
 
   protected openSale(saleId: string): void {
-    if (this.saleDetailLoading()) {
+    if (
+      this.saleDetailLoading() ||
+      this.saleSaving() ||
+      this.rescheduleSaving() ||
+      this.cancelSaving()
+    ) {
       return;
     }
 
