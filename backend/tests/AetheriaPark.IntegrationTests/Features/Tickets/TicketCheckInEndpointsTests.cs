@@ -548,6 +548,49 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         Assert.Equal(employeeId, storedTicket.CheckedInByEmployeeId);
     }
 
+    [Fact]
+    public async Task CheckInEndpoints_RequireRideOperatorRole()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+
+        // Act
+        HttpResponseMessage guestRidesResponse = await client.GetAsync(
+            new Uri("/api/tickets/check-in/rides", UriKind.Relative));
+        HttpResponseMessage guestCheckInResponse = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = Guid.CreateVersion7(),
+                TicketCode = "AP-GUEST-000000000000",
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, guestRidesResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, guestCheckInResponse.StatusCode);
+
+        (Guid userId, Guid employeeId) = await CreateUserAsync(EmployeeRole.Admin);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        HttpResponseMessage adminRidesResponse = await client.GetAsync(
+            new Uri("/api/tickets/check-in/rides", UriKind.Relative));
+        HttpResponseMessage adminCheckInResponse = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = Guid.CreateVersion7(),
+                TicketCode = "AP-ADMIN-000000000000",
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, adminRidesResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, adminCheckInResponse.StatusCode);
+    }
+
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
         new(
             fixture,
@@ -565,7 +608,10 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             RideId = rideId,
         };
 
-    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync()
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync() =>
+        await CreateUserAsync(EmployeeRole.RideOperator);
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateUserAsync(EmployeeRole role)
     {
         string suffix = Guid.CreateVersion7().ToString("N")[..20];
         await using AetheriaParkDbContext db = new(_options);
@@ -577,7 +623,7 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             DocumentNumber = $"OP-{suffix}",
             Email = $"{suffix}@example.com",
             Phone = null,
-            Role = EmployeeRole.RideOperator,
+            Role = role,
         };
         User user = new()
         {
