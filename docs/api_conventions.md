@@ -10,6 +10,7 @@ These conventions apply to every backend endpoint and its Angular consumer. Keep
 - `RideAccessDeniedException` returns `403` with a `problem+json` body; it no longer returns an empty body.
 - `SaleNotFoundException` and `TicketNotFoundException` return `404`, `SaleAccessDeniedException` and `RideAccessDeniedException` return `403`, and `TicketActionNotAllowedException` / `SaleConcurrencyConflictException` return `409`; all use Spanish `ProblemDetails` bodies.
 - `SaleDateWindowException` and `SaleRideUnavailableException` map to `400`; `SaleSlotUnavailableException` maps to `409`.
+- Ticket purchase guards map `SaleTicketCountException` to `400` and `SaleTicketCodeConflictException` to `409`.
 - Request validation uses `[ApiController]` model state plus FluentValidation through `ValidateRequestAsync`. Invalid requests return `ValidationProblemDetails` with Spanish UI messages.
 - `ValidatePagination` rejects invalid `page` / `pageSize` values with `400 ValidationProblemDetails`.
 - When adding a domain exception, register its mapping in `DomainExceptionHandler` and cover the HTTP status in the integration tests. Defensive mappings that HTTP validators cannot reach may be covered by a handler unit test instead.
