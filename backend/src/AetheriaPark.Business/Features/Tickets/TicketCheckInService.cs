@@ -9,13 +9,14 @@ namespace AetheriaPark.Business.Features.Tickets;
 
 public sealed class TicketCheckInService(
     ITicketCheckInRepository ticketCheckInRepository,
+    ISaleRepository saleRepository,
     ParkClock parkClock)
 {
     public async Task<IReadOnlyList<TicketCheckInRideResponse>> GetRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken)
     {
-        List<Ride> rides = await ticketCheckInRepository.GetActiveAssignedRidesAsync(
+        List<Ride> rides = await saleRepository.GetActiveAssignedRidesAsync(
             employeeId,
             cancellationToken);
         return rides
@@ -28,7 +29,7 @@ public sealed class TicketCheckInService(
         TicketCheckInRequest request,
         CancellationToken cancellationToken)
     {
-        Ride ride = await ticketCheckInRepository.FindAssignedRideAsync(
+        Ride ride = await saleRepository.FindAssignedRideAsync(
             request.RideId,
             employeeId,
             cancellationToken)
@@ -45,6 +46,11 @@ public sealed class TicketCheckInService(
             ?? throw new TicketNotFoundException("El ticket no existe o fue cancelado.");
         if (ticket.RideId != ride.Id)
         {
+            _ = await saleRepository.FindAssignedRideAsync(
+                    ticket.RideId,
+                    employeeId,
+                    cancellationToken)
+                ?? throw new RideAccessDeniedException("No tienes acceso a esta atracción.");
             throw new TicketActionNotAllowedException(
                 "El ticket pertenece a otra atracción.");
         }
@@ -63,7 +69,7 @@ public sealed class TicketCheckInService(
                 "El ticket no corresponde a la fecha actual del parque.");
         }
 
-        List<RideSchedule> schedules = await ticketCheckInRepository.GetSchedulesAsync(
+        List<RideSchedule> schedules = await saleRepository.GetSchedulesAsync(
             ride.Id,
             cancellationToken);
         RideSchedule schedule = FindSchedule(schedules, ticket.UsageDate, ticket.UsageTime)

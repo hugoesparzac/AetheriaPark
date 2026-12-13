@@ -1,4 +1,3 @@
-using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Tickets;
 
@@ -6,35 +5,13 @@ namespace AetheriaPark.UnitTests.Features.Tickets;
 
 internal sealed class TicketCheckInFakeRepository : ITicketCheckInRepository
 {
-    public Dictionary<Guid, Ride> AssignedRides { get; } = [];
-
-    public List<Ride> ActiveAssignedRides { get; set; } = [];
-
     public Ticket? Ticket { get; set; }
-
-    public List<RideSchedule> Schedules { get; set; } = [];
 
     public bool ThrowSaveConflict { get; set; }
 
     public int SaveCalls { get; private set; }
 
     public string? LastRequestedTicketCode { get; private set; }
-
-    public Task<List<Ride>> GetActiveAssignedRidesAsync(
-        Guid employeeId,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(ActiveAssignedRides);
-
-    public Task<Ride?> FindAssignedRideAsync(
-        Guid rideId,
-        Guid employeeId,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(AssignedRides.GetValueOrDefault(rideId));
-
-    public Task<List<RideSchedule>> GetSchedulesAsync(
-        Guid rideId,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(Schedules);
 
     public Task<Ticket?> FindActiveTicketByCodeAsync(
         string ticketCode,

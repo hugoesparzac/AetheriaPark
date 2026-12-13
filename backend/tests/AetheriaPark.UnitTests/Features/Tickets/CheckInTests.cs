@@ -5,6 +5,7 @@ using AetheriaPark.Business.Features.Tickets;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Sales;
+using AetheriaPark.UnitTests.Features.Sales;
 using Microsoft.Extensions.Options;
 
 namespace AetheriaPark.UnitTests.Features.Tickets;
@@ -17,10 +18,11 @@ public sealed class CheckInTests
         // Arrange
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -46,6 +48,78 @@ public sealed class CheckInTests
         Assert.Equal(response.CheckedInAt, fixture.Ticket.CheckedInAt);
         Assert.Equal(employeeId, fixture.Ticket.CheckedInByEmployeeId);
         Assert.Equal(1, fixture.Repository.SaveCalls);
+        Assert.Equal(fixture.Ride.Id, fixture.SaleRepository.LastRequestedScheduleRideId);
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(5, false)]
+    public async Task CheckIn_MatchesScheduleDayOfWeek(short dayOfWeek, bool shouldSucceed)
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Ticket.UsageDate = new DateOnly(2026, 12, 12);
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules =
+        [
+            CreateSchedule(fixture.Ride.Id, dayOfWeek),
+        ];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            fixture.SaleRepository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        if (shouldSucceed)
+        {
+            TicketCheckInResponse response = await service.CheckInAsync(
+                employeeId,
+                request,
+                CancellationToken.None);
+            Assert.NotNull(response);
+        }
+        else
+        {
+            SaleSlotUnavailableException exception =
+                await Assert.ThrowsAsync<SaleSlotUnavailableException>(
+                    () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+            Assert.Equal(
+                "El ticket no tiene una franja activa para su horario.",
+                exception.Message);
+        }
+
+        // Assert
+        Assert.Equal(shouldSucceed ? 1 : 0, fixture.Repository.SaveCalls);
+        Assert.Equal(shouldSucceed, fixture.Ticket.CheckedInAt is not null);
+    }
+
+    [Fact]
+    public async Task CheckIn_MapsConcurrencyConflictToTicketActionNotAllowed()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        fixture.Repository.ThrowSaveConflict = true;
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            fixture.SaleRepository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        TicketActionNotAllowedException exception =
+            await Assert.ThrowsAsync<TicketActionNotAllowedException>(
+                () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal(
+            "El ticket fue modificado por otro usuario. Intenta nuevamente.",
+            exception.Message);
+        Assert.Equal(1, fixture.Repository.SaveCalls);
     }
 
     [Fact]
@@ -54,10 +128,11 @@ public sealed class CheckInTests
         // Arrange
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(
             fixture.Ride.Id,
@@ -83,6 +158,7 @@ public sealed class CheckInTests
         TicketCheckInFixture fixture = CreateFixture();
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -106,10 +182,11 @@ public sealed class CheckInTests
         fixture.Ticket.CheckedInAt =
             new DateTimeOffset(2026, 12, 12, 11, 50, 0, TimeSpan.FromHours(-6));
         fixture.Ticket.CheckedInByEmployeeId = Guid.CreateVersion7();
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -139,10 +216,12 @@ public sealed class CheckInTests
             TicketPrice = 30m,
             IsActive = true,
         };
-        fixture.Repository.AssignedRides[otherRide.Id] = otherRide;
-        fixture.Repository.Schedules = [CreateSchedule(otherRide.Id)];
+        fixture.SaleRepository.AssignedRides[otherRide.Id] = otherRide;
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(otherRide.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(otherRide.Id, fixture.Ticket.TicketCode);
 
@@ -164,9 +243,10 @@ public sealed class CheckInTests
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
         fixture.Ride.IsActive = false;
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -188,10 +268,11 @@ public sealed class CheckInTests
         // Arrange
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 13, 18, 5, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -219,10 +300,11 @@ public sealed class CheckInTests
         // Arrange
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, utcHour, utcMinute, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -244,10 +326,11 @@ public sealed class CheckInTests
         var employeeId = Guid.CreateVersion7();
         TicketCheckInFixture fixture = CreateFixture();
         fixture.Ticket.UsageTime = new TimeOnly(12, 15);
-        fixture.Repository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
-        fixture.Repository.Schedules = [CreateSchedule(fixture.Ride.Id)];
+        fixture.SaleRepository.AssignedRides[fixture.Ride.Id] = fixture.Ride;
+        fixture.SaleRepository.Schedules = [CreateSchedule(fixture.Ride.Id)];
         TicketCheckInService service = CreateService(
             fixture.Repository,
+            fixture.SaleRepository,
             new DateTimeOffset(2026, 12, 12, 18, 20, 0, TimeSpan.Zero));
         TicketCheckInRequest request = new(fixture.Ride.Id, fixture.Ticket.TicketCode);
 
@@ -265,7 +348,7 @@ public sealed class CheckInTests
 
         // Arrange
         fixture.Ticket.UsageTime = new TimeOnly(12, 0);
-        fixture.Repository.Schedules = [];
+        fixture.SaleRepository.Schedules = [];
 
         // Act
         SaleSlotUnavailableException missingException =
@@ -276,6 +359,37 @@ public sealed class CheckInTests
         Assert.Equal(
             "El ticket no tiene una franja activa para su horario.",
             missingException.Message);
+        Assert.Null(fixture.Ticket.CheckedInAt);
+        Assert.Equal(0, fixture.Repository.SaveCalls);
+    }
+
+    [Fact]
+    public async Task CheckIn_RejectsTicketRideNotAssignedToOperator()
+    {
+        // Arrange
+        var employeeId = Guid.CreateVersion7();
+        TicketCheckInFixture fixture = CreateFixture();
+        Ride otherRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 30m,
+            IsActive = true,
+        };
+        fixture.SaleRepository.AssignedRides[otherRide.Id] = otherRide;
+        fixture.SaleRepository.Schedules = [CreateSchedule(otherRide.Id)];
+        TicketCheckInService service = CreateService(
+            fixture.Repository,
+            fixture.SaleRepository,
+            new DateTimeOffset(2026, 12, 12, 18, 5, 0, TimeSpan.Zero));
+        TicketCheckInRequest request = new(otherRide.Id, fixture.Ticket.TicketCode);
+
+        // Act
+        RideAccessDeniedException exception = await Assert.ThrowsAsync<RideAccessDeniedException>(
+            () => service.CheckInAsync(employeeId, request, CancellationToken.None));
+
+        // Assert
+        Assert.Equal("No tienes acceso a esta atracción.", exception.Message);
         Assert.Null(fixture.Ticket.CheckedInAt);
         Assert.Equal(0, fixture.Repository.SaveCalls);
     }
@@ -320,16 +434,17 @@ public sealed class CheckInTests
         };
         return new TicketCheckInFixture(
             new TicketCheckInFakeRepository { Ticket = ticket },
+            new SaleActionFakeRepository(),
             ride,
             ticket);
     }
 
-    private static RideSchedule CreateSchedule(Guid rideId) =>
+    private static RideSchedule CreateSchedule(Guid rideId, short? dayOfWeek = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
             RideId = rideId,
-            DayOfWeek = null,
+            DayOfWeek = dayOfWeek,
             StartTime = new TimeOnly(8, 0),
             EndTime = new TimeOnly(20, 0),
             SlotDurationMinutes = 30,
@@ -338,15 +453,18 @@ public sealed class CheckInTests
 
     private static TicketCheckInService CreateService(
         TicketCheckInFakeRepository repository,
+        SaleActionFakeRepository saleRepository,
         DateTimeOffset utcNow) =>
         new(
             repository,
+            saleRepository,
             new ParkClock(
                 new FixedTimeProvider(utcNow),
                 Options.Create(new ParkOptions { TimeZoneId = "America/Mexico_City" })));
 
     private sealed record TicketCheckInFixture(
         TicketCheckInFakeRepository Repository,
+        SaleActionFakeRepository SaleRepository,
         Ride Ride,
         Ticket Ticket);
 

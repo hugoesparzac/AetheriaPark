@@ -32,6 +32,8 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
 
     public IReadOnlyCollection<SaleSlotKey> LastRequestedSlots { get; private set; } = [];
 
+    public Guid? LastRequestedScheduleRideId { get; private set; }
+
     public int CommitCalls { get; private set; }
 
     public int SaveCallsAtCommit { get; private set; }
@@ -84,7 +86,12 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
     public Task<List<Ride>> GetActiveAssignedRidesAsync(
         Guid employeeId,
         CancellationToken cancellationToken) =>
-        Task.FromResult<List<Ride>>([]);
+        Task.FromResult(
+            AssignedRides.Values
+                .Where(ride => ride.IsActive)
+                .OrderBy(ride => ride.Name)
+                .ThenBy(ride => ride.Id)
+                .ToList());
 
     public Task<Ride?> FindAssignedRideAsync(
         Guid rideId,
@@ -94,8 +101,12 @@ internal sealed class SaleActionFakeRepository : ISaleRepository
 
     public Task<List<RideSchedule>> GetSchedulesAsync(
         Guid rideId,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(Schedules);
+        CancellationToken cancellationToken)
+    {
+        LastRequestedScheduleRideId = rideId;
+        return Task.FromResult(
+            Schedules.Where(schedule => schedule.RideId == rideId).ToList());
+    }
 
     public Task<Dictionary<TimeOnly, int>> GetSlotTicketCountsAsync(
         Guid rideId,
