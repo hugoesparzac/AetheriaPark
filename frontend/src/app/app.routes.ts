@@ -63,7 +63,10 @@ export const routes: Routes = [
       },
       {
         path: 'check-in',
-        component: PortalPlaceholder,
+        loadComponent: () =>
+          import('./features/check-in/check-in-workspace').then(
+            (module) => module.CheckInWorkspace
+          ),
         canActivate: [rideOperatorGuard],
         data: { title: 'Check-in' },
       },

@@ -1,0 +1,121 @@
+.check-in-workspace {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.workspace-header h2,
+.station-panel h3,
+.manual-panel h3,
+.camera-panel h3,
+.check-in-success h3 {
+  margin: 0;
+}
+
+.eyebrow {
+  margin: 0 0 0.3rem;
+  color: #b45309;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.station-panel,
+.manual-panel,
+.camera-panel,
+.check-in-success {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.8rem;
+  background: #ffffff;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+label {
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+button {
+  border-color: #b45309;
+  background: #b45309;
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.camera-video {
+  width: 100%;
+  max-height: 0;
+  border-radius: 0.6rem;
+  background: #111827;
+  object-fit: cover;
+  transition: max-height 180ms ease;
+}
+
+.camera-video.camera-active {
+  max-height: 18rem;
+}
+
+.hint {
+  margin: 0;
+  color: #4b5563;
+}
+
+.form-error {
+  margin: 0;
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.check-in-success dl {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.check-in-success dl div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) 1fr;
+  gap: 0.5rem;
+}
+
+.check-in-success dt {
+  color: #6b7280;
+  font-weight: 600;
+}
+
+.check-in-success dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .check-in-success dl div {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}
