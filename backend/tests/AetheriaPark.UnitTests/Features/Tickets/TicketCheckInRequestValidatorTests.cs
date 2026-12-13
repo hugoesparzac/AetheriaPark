@@ -8,6 +8,21 @@ public sealed class TicketCheckInRequestValidatorTests
     private readonly TicketCheckInRequestValidator _validator = new();
 
     [Fact]
+    public void TicketCheckInRequestValidator_AcceptsPaddedThirtyTwoCharacterCode()
+    {
+        // Arrange
+        TicketCheckInRequest request = new(
+            Guid.CreateVersion7(),
+            $"  {new string('A', 32)}  ");
+
+        // Act
+        ValidationResult result = _validator.Validate(request);
+
+        // Assert
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
     public void TicketCheckInRequestValidator_RejectsMissingRideBlankCodeAndOverlongCode()
     {
         // Arrange

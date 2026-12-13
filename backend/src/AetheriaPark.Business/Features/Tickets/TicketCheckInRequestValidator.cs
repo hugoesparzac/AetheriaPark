@@ -12,7 +12,7 @@ public sealed class TicketCheckInRequestValidator : AbstractValidator<TicketChec
         _ = RuleFor(request => request.TicketCode)
             .NotEmpty()
             .WithMessage("Ingresa el código del ticket.")
-            .MaximumLength(32)
+            .Must(code => code.Trim().Length <= 32)
             .WithMessage("El código del ticket no debe superar 32 caracteres.");
     }
 }
