@@ -31,7 +31,7 @@ npm --prefix frontend ci
 
 ## 2. Branching Strategy & Naming
 
-Create feature or fix branches from `develop` (or `main` if `develop` is not active yet).
+Create feature, fix, or docs branches from `develop`; `main` only receives promotion PRs from `develop`. Direct pushes to `develop` and `main` are rejected by the repository ruleset.
 
 **Required format:**
 `<type>/<kebab-case-description>`
