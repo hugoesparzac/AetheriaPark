@@ -33,8 +33,10 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         AfterSlotEnd,
         MissingSchedule,
         UnassignedStation,
+        TicketRideUnassigned,
         NonexistentCode,
         CanceledTicket,
+        CanceledSale,
     }
 
     private readonly DbContextOptions<AetheriaParkDbContext> _options =
@@ -86,17 +88,31 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             TicketPrice = 15m,
             IsActive = true,
         };
+        Ride removedAssignmentRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 18m,
+            IsActive = true,
+        };
+        EmployeeRide removedAssignment = CreateAssignment(
+            employeeId,
+            removedAssignmentRide.Id);
+        removedAssignment.DeletedAt =
+            new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
         await using (AetheriaParkDbContext db = new(_options))
         {
             db.Rides.AddRange(
                 carousel,
                 rollerCoaster,
                 inactiveAssigned,
-                activeUnassigned);
+                activeUnassigned,
+                removedAssignmentRide);
             db.EmployeeRides.AddRange(
                 CreateAssignment(employeeId, carousel.Id),
                 CreateAssignment(employeeId, rollerCoaster.Id),
-                CreateAssignment(employeeId, inactiveAssigned.Id));
+                CreateAssignment(employeeId, inactiveAssigned.Id),
+                removedAssignment);
             _ = await db.SaveChangesAsync();
         }
 
@@ -115,6 +131,29 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         Assert.NotNull(rides);
         Assert.Equal([carousel.Id, rollerCoaster.Id], rides.Select(ride => ride.Id));
         Assert.Equal(["Carrusel", "Montaña Rusa"], rides.Select(ride => ride.Name));
+    }
+
+    [Fact]
+    public async Task GetCheckInRides_ReturnsEmptyWithoutActiveAssignments()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/tickets/check-in/rides", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        TicketCheckInRideResponse[]? rides =
+            await response.Content.ReadFromJsonAsync<TicketCheckInRideResponse[]>();
+        Assert.NotNull(rides);
+        Assert.Empty(rides);
     }
 
     [Fact]
@@ -287,11 +326,19 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         HttpStatusCode.Forbidden,
         "No tienes acceso a esta atracción.")]
     [InlineData(
+        InvalidCheckIn.TicketRideUnassigned,
+        HttpStatusCode.Forbidden,
+        "No tienes acceso a esta atracción.")]
+    [InlineData(
         InvalidCheckIn.NonexistentCode,
         HttpStatusCode.NotFound,
         "El ticket no existe o fue cancelado.")]
     [InlineData(
         InvalidCheckIn.CanceledTicket,
+        HttpStatusCode.NotFound,
+        "El ticket no existe o fue cancelado.")]
+    [InlineData(
+        InvalidCheckIn.CanceledSale,
         HttpStatusCode.NotFound,
         "El ticket no existe o fue cancelado.")]
     public async Task CheckInEndpoint_RejectsInvalidTicketsWithSpanishProblemsAndLeavesStateUnchanged(
@@ -359,6 +406,9 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             EmployeeId = employeeId,
             SaleDate = new DateTimeOffset(2026, 12, 10, 18, 0, 0, TimeSpan.Zero),
             TotalAmount = 30m,
+            DeletedAt = action == InvalidCheckIn.CanceledSale
+                ? new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero)
+                : null,
         };
         Ticket ticket = new()
         {
@@ -384,11 +434,14 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
                 _ = db.RideSchedules.Add(schedule);
             }
 
-            if (action == InvalidCheckIn.WrongStation)
+            if (action is InvalidCheckIn.WrongStation
+                or InvalidCheckIn.TicketRideUnassigned)
             {
                 _ = db.EmployeeRides.Add(CreateAssignment(employeeId, otherRide.Id));
             }
-            else if (action != InvalidCheckIn.UnassignedStation)
+
+            if (action is not InvalidCheckIn.UnassignedStation
+                and not InvalidCheckIn.TicketRideUnassigned)
             {
                 _ = db.EmployeeRides.Add(CreateAssignment(employeeId, ride.Id));
             }
@@ -401,7 +454,8 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
             CreateTokenForRole("RideOperator", userId, employeeId));
-        Guid requestedRideId = action == InvalidCheckIn.WrongStation
+        Guid requestedRideId = action is InvalidCheckIn.WrongStation
+            or InvalidCheckIn.TicketRideUnassigned
             ? otherRide.Id
             : ride.Id;
         string requestedCode = action == InvalidCheckIn.NonexistentCode
@@ -433,6 +487,10 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             originalCheckedInAt is null ? null : employeeId,
             storedTicket.CheckedInByEmployeeId);
         Assert.Equal(ticket.DeletedAt, storedTicket.DeletedAt);
+        Sale storedSale = await readDb.Sales
+            .IgnoreQueryFilters()
+            .SingleAsync(stored => stored.Id == saleId);
+        Assert.Equal(sale.DeletedAt, storedSale.DeletedAt);
     }
 
     [Fact]
@@ -505,12 +563,15 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
             RideId = ride.Id,
             TicketCode = ticketCode,
         };
+        TaskCompletionSource startBarrier = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
 
         async Task<(HttpStatusCode Status, ProblemDetails? Problem)> CheckInAsync()
         {
             using HttpClient requestClient = factory.CreateClient();
             requestClient.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Bearer", token);
+            await startBarrier.Task;
             using HttpResponseMessage response = await requestClient.PostAsJsonAsync(
                 new Uri("/api/tickets/check-in", UriKind.Relative),
                 body);
@@ -521,9 +582,12 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         }
 
         // Act
+        Task<(HttpStatusCode Status, ProblemDetails? Problem)> firstCheckIn = CheckInAsync();
+        Task<(HttpStatusCode Status, ProblemDetails? Problem)> secondCheckIn = CheckInAsync();
+        startBarrier.SetResult();
         (HttpStatusCode Status, ProblemDetails? Problem)[] results = await Task.WhenAll(
-            CheckInAsync(),
-            CheckInAsync());
+            firstCheckIn,
+            secondCheckIn);
 
         // Assert
         Assert.Equal(1, results.Count(result => result.Status == HttpStatusCode.OK));
@@ -589,6 +653,55 @@ public sealed class TicketCheckInEndpointsTests(PostgreSqlFixture fixture) : IAs
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, adminRidesResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, adminCheckInResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task CheckInEndpoint_RejectsInvalidPayloads()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage missingRideResponse = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = Guid.Empty,
+                TicketCode = "AP-20261212-AAAAAAAA",
+            });
+        HttpResponseMessage blankCodeResponse = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = Guid.CreateVersion7(),
+                TicketCode = "   ",
+            });
+        HttpResponseMessage overlongCodeResponse = await client.PostAsJsonAsync(
+            new Uri("/api/tickets/check-in", UriKind.Relative),
+            new
+            {
+                RideId = Guid.CreateVersion7(),
+                TicketCode = new string('A', 33),
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, missingRideResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, blankCodeResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, overlongCodeResponse.StatusCode);
+        string missingRideBody = await missingRideResponse.Content.ReadAsStringAsync();
+        string blankCodeBody = await blankCodeResponse.Content.ReadAsStringAsync();
+        string overlongCodeBody = await overlongCodeResponse.Content.ReadAsStringAsync();
+        Assert.Contains("Selecciona una atracción.", missingRideBody, StringComparison.Ordinal);
+        Assert.Contains("Ingresa el código del ticket.", blankCodeBody, StringComparison.Ordinal);
+        Assert.Contains(
+            "El código del ticket no debe superar 32 caracteres.",
+            overlongCodeBody,
+            StringComparison.Ordinal);
     }
 
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
