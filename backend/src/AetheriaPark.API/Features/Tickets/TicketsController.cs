@@ -19,14 +19,11 @@ public sealed class TicketsController(
     public async Task<ActionResult<IReadOnlyList<TicketCheckInRideResponse>>> GetCheckInRides(
         CancellationToken cancellationToken)
     {
-        Guid? employeeId = ActorEmployeeId;
-        if (employeeId is null)
-        {
-            return CreateUnauthorizedProblem();
-        }
-
+        Guid employeeId = ActorEmployeeId
+            ?? throw new InvalidOperationException(
+                "Authenticated request is missing the employee claim.");
         IReadOnlyList<TicketCheckInRideResponse> rides = await ticketCheckInService.GetRidesAsync(
-            employeeId.Value,
+            employeeId,
             cancellationToken);
         return Ok(rides);
     }
@@ -51,24 +48,13 @@ public sealed class TicketsController(
             return validationProblem;
         }
 
-        Guid? employeeId = ActorEmployeeId;
-        if (employeeId is null)
-        {
-            return CreateUnauthorizedProblem();
-        }
-
+        Guid employeeId = ActorEmployeeId
+            ?? throw new InvalidOperationException(
+                "Authenticated request is missing the employee claim.");
         TicketCheckInResponse response = await ticketCheckInService.CheckInAsync(
-            employeeId.Value,
+            employeeId,
             request!,
             cancellationToken);
         return Ok(response);
     }
-
-    private UnauthorizedObjectResult CreateUnauthorizedProblem() =>
-        Unauthorized(new ProblemDetails
-        {
-            Title = "Sesión inválida",
-            Detail = "La sesión no identifica una cuenta de acceso.",
-            Status = StatusCodes.Status401Unauthorized,
-        });
 }
