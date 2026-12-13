@@ -7,6 +7,7 @@ import { adminGuard } from './core/auth/admin.guard';
 import { AuthService } from './core/auth/auth.service';
 import { rideOperatorGuard } from './core/auth/ride-operator.guard';
 import { BuyerDirectory } from './features/buyers/buyer-directory';
+import { CheckInWorkspace } from './features/check-in/check-in-workspace';
 import { UserDirectory } from './features/users/user-directory';
 
 describe('portal routes', () => {
@@ -138,6 +139,19 @@ describe('portal routes', () => {
     expect(guestPath).toBe('/login');
     expect(adminPath).toBe('/portal/overview');
     expect(operatorPath).toBe('/portal/sales');
+  });
+
+  it('appRoutes_CheckInRouteUsesCheckInWorkspaceBehindRideOperatorGuard', async () => {
+    // Arrange
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const checkInRoute = portalRoute?.children?.find((route) => route.path === 'check-in');
+
+    // Act
+    const loadedComponent = await checkInRoute?.loadComponent?.();
+
+    // Assert
+    expect(loadedComponent).toBe(CheckInWorkspace);
+    expect(checkInRoute?.canActivate).toContain(rideOperatorGuard);
   });
 
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {

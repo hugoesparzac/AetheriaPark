@@ -73,3 +73,17 @@ Directory endpoints return a paged envelope instead of a bare array:
   - `DELETE /api/sales/{saleId}` returns `204`; it validates every active ticket atomically and rejects the whole sale with `403`/`409` if any ticket is unassigned, checked in, or at or under 24 hours.
   - Sale and ticket action writes lock the affected ride rows in deterministic order inside one transaction and surface optimistic concurrency conflicts as `409`.
   - `SaleTicketResponse` exposes `rescheduleCount`, `checkedInAt`, and server-computed `canReschedule` / `canCancel` flags using the park clock. The Angular workspace disables ineligible actions with Spanish state labels and uses inline confirmations before ticket or full-sale cancellation.
+
+## 7. Ride Check-In
+
+- Check-in endpoints are `RideOperator` only and always require a current assignment to the selected station:
+  - `GET /api/tickets/check-in/rides` returns the operator's active assigned stations as `200 [{ id, name }]`, ordered by name; unavailable or removed rides and soft-deleted assignments are excluded.
+  - `POST /api/tickets/check-in` with `{ rideId, ticketCode }` returns `200 TicketCheckInResponse`: `{ ticketId, ticketCode, rideId, rideName, usageDate, usageTime, buyerFirstName, buyerLastName, buyerDocumentNumber, checkedInAt, parkTimeZone }`.
+- `ticketCode` is trimmed and matched case-insensitively (normalized to uppercase) and may contain up to 32 characters after trimming; blank or longer codes return `400 ValidationProblemDetails`.
+- Invalid check-ins return Spanish `ProblemDetails`:
+  - `400` for a deactivated ride.
+  - `403` for a station outside the operator's current assignments, including a ticket whose ride is not assigned to the operator.
+  - `404` for a missing, canceled, or soft-deleted-ticket/sale code.
+  - `409` for an already-used ticket, a ticket for a different ride than the selected station, another park date, no active matching schedule slot, a turn that has not started or has already ended, or an optimistic concurrency conflict.
+- Check-in succeeds only on the current park date, inside the ticket's scheduled fixed-duration slot (`usage_time <= park_time < usage_time + slot_duration_minutes`), and with an active schedule that matches the day of week, contains the turn, and fits the whole slot. Success sets `checked_in_at` (UTC) and `checked_in_by_employee_id`, permanently blocking reuse, rescheduling, and cancellation.
+- Check-in responses retain buyer details after the buyer is soft-deleted. A removed ride behaves as unassigned (`403`); only a currently active-but-deactivated station is reported as `400`. `checkedInAt` is stored and returned in UTC; clients format it with the returned `parkTimeZone`.

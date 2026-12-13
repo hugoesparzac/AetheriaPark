@@ -3,6 +3,7 @@ using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Sales;
+using AetheriaPark.Business.Features.Tickets;
 using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Common;
 using AetheriaPark.Data.Persistence;
@@ -44,6 +45,8 @@ public static class BusinessServiceCollectionExtensions
         _ = services.AddScoped<SaleRequestValidator>();
         _ = services.AddScoped<SaleService>();
         _ = services.AddScoped<SaleTicketRescheduleRequestValidator>();
+        _ = services.AddScoped<TicketCheckInRequestValidator>();
+        _ = services.AddScoped<TicketCheckInService>();
         _ = services.AddSingleton<ITicketCodeGenerator, TicketCodeGenerator>();
         _ = services.AddScoped<SessionValidator>();
         _ = services.AddScoped<SignInRequestValidator>();
