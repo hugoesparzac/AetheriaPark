@@ -1,4 +1,8 @@
 <section class="check-in-workspace">
+  <p class="sr-only" role="status" aria-live="polite" data-testid="check-in-live">
+    {{ liveMessage() }}
+  </p>
+
   <header class="workspace-header">
     <div>
       <p class="eyebrow">Acceso a atracciones</p>
@@ -7,7 +11,18 @@
   </header>
 
   <section class="station-panel" aria-labelledby="check-in-station-title">
-    <h3 id="check-in-station-title">Puesto de check-in</h3>
+    <div class="panel-heading">
+      <h3 id="check-in-station-title">Puesto de check-in</h3>
+      <button
+        type="button"
+        class="secondary-button"
+        id="check-in-refresh"
+        [disabled]="ridesLoading() || submitting()"
+        (click)="reloadRides()"
+      >
+        Actualizar
+      </button>
+    </div>
 
     @if (ridesLoading()) {
       <p class="hint" role="status">Cargando atracciones…</p>
@@ -18,12 +33,26 @@
     } @else {
       <div class="field">
         <label for="check-in-ride">Atracción</label>
-        <select id="check-in-ride" [formControl]="form.controls.rideId">
+        <select
+          id="check-in-ride"
+          [formControl]="form.controls.rideId"
+          [attr.aria-invalid]="
+            form.controls.rideId.touched && form.controls.rideId.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.rideId.touched && form.controls.rideId.invalid
+              ? 'check-in-ride-error'
+              : null
+          "
+        >
           <option value="">Selecciona una atracción</option>
           @for (ride of rides(); track ride.id) {
             <option [value]="ride.id">{{ ride.name }}</option>
           }
         </select>
+        @if (form.controls.rideId.touched && form.controls.rideId.invalid) {
+          <p class="field-error" id="check-in-ride-error" role="alert">Selecciona una atracción.</p>
+        }
       </div>
     }
   </section>
@@ -43,8 +72,22 @@
           autocapitalize="characters"
           spellcheck="false"
           placeholder="AP-20261212-XXXXXXXX"
-          [attr.aria-describedby]="error() ? 'check-in-error' : null"
+          [attr.aria-invalid]="
+            form.controls.ticketCode.touched && form.controls.ticketCode.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.ticketCode.touched && form.controls.ticketCode.invalid
+              ? 'check-in-code-error'
+              : error()
+                ? 'check-in-error'
+                : null
+          "
         />
+        @if (form.controls.ticketCode.touched && form.controls.ticketCode.invalid) {
+          <p class="field-error" id="check-in-code-error" role="alert">
+            Ingresa el código del ticket.
+          </p>
+        }
       </div>
       <button type="submit" id="check-in-submit" [disabled]="submitting() || rides().length === 0">
         {{ submitting() ? 'Validando…' : 'Validar ingreso' }}
@@ -81,12 +124,7 @@
   }
 
   @if (confirmation(); as ticket) {
-    <section
-      class="check-in-success"
-      data-testid="check-in-success"
-      role="status"
-      aria-live="polite"
-    >
+    <section class="check-in-success" data-testid="check-in-success">
       <h3>Ingreso validado</h3>
       <dl>
         <div>

@@ -8,6 +8,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CheckInRide, CheckInService, CheckInTicket } from './check-in.service';
 import { QrScanner, QrScannerStartResult } from './qr-scanner';
@@ -31,6 +32,7 @@ export class CheckInWorkspace {
   private readonly cameraVideo = viewChild<ElementRef<HTMLVideoElement>>('cameraVideo');
   private lastScanCode: string | null = null;
   private lastScanAt = 0;
+  private cameraRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     rideId: ['', Validators.required],
@@ -64,10 +66,29 @@ export class CheckInWorkspace {
   protected readonly cameraActive = computed(
     () => this.cameraState() === 'scanning' || this.cameraState() === 'starting'
   );
+  protected readonly liveMessage = computed(() => {
+    const ticket = this.confirmation();
+    return ticket ? `Ingreso validado para el ticket ${ticket.ticketCode}.` : '';
+  });
 
   constructor() {
     this.loadRides();
-    this.destroyRef.onDestroy(() => this.qrScanner.stop());
+    this.form.controls.rideId.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.error.set(null);
+        if (this.cameraActive()) {
+          this.stopCamera();
+        }
+      });
+    this.destroyRef.onDestroy(() => {
+      this.cameraRequest++;
+      this.qrScanner.stop();
+    });
+  }
+
+  protected reloadRides(): void {
+    this.loadRides();
   }
 
   protected submit(): void {
@@ -84,6 +105,7 @@ export class CheckInWorkspace {
 
     this.submitting.set(true);
     this.error.set(null);
+    this.confirmation.set(null);
     this.checkInService.checkIn(rideId, ticketCode).subscribe({
       next: (ticket) => {
         this.submitting.set(false);
@@ -94,6 +116,7 @@ export class CheckInWorkspace {
       error: (error: unknown) => {
         this.submitting.set(false);
         this.confirmation.set(null);
+        this.lastScanCode = null;
         this.error.set(checkInErrorMessage(error));
       },
     });
@@ -101,22 +124,29 @@ export class CheckInWorkspace {
 
   protected async toggleCamera(): Promise<void> {
     if (this.cameraActive()) {
-      this.qrScanner.stop();
-      this.cameraState.set('stopped');
+      this.stopCamera();
       return;
     }
 
     const video = this.cameraVideo()?.nativeElement;
     if (!video || !this.form.controls.rideId.value) {
+      this.form.controls.rideId.markAsTouched();
+      this.error.set('Selecciona una atracción antes de activar el escáner.');
       return;
     }
 
+    const request = ++this.cameraRequest;
+    this.error.set(null);
     this.cameraState.set('starting');
     try {
       const result = await this.qrScanner.start(video, (value) => this.handleScan(value));
-      this.cameraState.set(result);
+      if (request === this.cameraRequest) {
+        this.cameraState.set(result);
+      }
     } catch {
-      this.cameraState.set('error');
+      if (request === this.cameraRequest) {
+        this.cameraState.set('error');
+      }
     }
   }
 
@@ -136,6 +166,8 @@ export class CheckInWorkspace {
   }
 
   private loadRides(): void {
+    this.ridesLoading.set(true);
+    this.ridesError.set(null);
     this.checkInService.rides().subscribe({
       next: (rides) => {
         this.rides.set(rides);
@@ -154,6 +186,10 @@ export class CheckInWorkspace {
   }
 
   private handleScan(value: string): void {
+    if (!this.form.controls.rideId.value) {
+      return;
+    }
+
     const now = Date.now();
     if (this.lastScanCode === value && now - this.lastScanAt < DuplicateScanWindowMs) {
       return;
@@ -161,12 +197,18 @@ export class CheckInWorkspace {
 
     this.lastScanCode = value;
     this.lastScanAt = now;
-    if (this.submitting() || !this.form.controls.rideId.value) {
+    if (this.submitting()) {
       return;
     }
 
     this.form.controls.ticketCode.setValue(value);
     this.submit();
+  }
+
+  private stopCamera(): void {
+    this.cameraRequest++;
+    this.qrScanner.stop();
+    this.cameraState.set('stopped');
   }
 }
 

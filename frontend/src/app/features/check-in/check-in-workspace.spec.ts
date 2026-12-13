@@ -84,6 +84,9 @@ describe('CheckInWorkspace', () => {
     expect(success.textContent).toContain('Ada Lovelace');
     expect(success.textContent).toContain('BUY-001');
     expect(success.textContent).toContain('12:05');
+    expect(root.querySelector('[data-testid="check-in-live"]')?.textContent).toContain(
+      'Ingreso validado para el ticket AP-20261212-AAAAAAAA.'
+    );
     expect((root.querySelector('#check-in-ride') as HTMLSelectElement).value).toBe('ride-1');
     expect(input.value).toBe('');
     expect(document.activeElement).toBe(input);
@@ -171,6 +174,239 @@ describe('CheckInWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect((root.querySelector('#check-in-ride') as HTMLSelectElement).value).toBe('ride-1');
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_RequiresRideSelectionWithMultipleRides', async () => {
+    // Arrange
+    const scanner = { start: vi.fn(), stop: vi.fn() };
+    const { fixture, httpMock } = createFixture(scanner);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([
+      { id: 'ride-1', name: 'Carrusel' },
+      { id: 'ride-2', name: 'Montaña Rusa' },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = root.querySelector('form') as HTMLFormElement;
+    const rideSelect = root.querySelector('#check-in-ride') as HTMLSelectElement;
+    expect(rideSelect.value).toBe('');
+
+    // Act: submit without a station
+    setInputValue(root, '#check-in-code', 'AP-20261212-AAAAAAAA');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('#check-in-camera-toggle') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: both controls explain the missing station
+    expect(root.querySelector('#check-in-ride-error')?.textContent).toContain(
+      'Selecciona una atracción.'
+    );
+    expect(root.textContent).toContain('Selecciona una atracción antes de activar el escáner.');
+    expect(scanner.start).not.toHaveBeenCalled();
+    httpMock.expectNone('/api/tickets/check-in');
+
+    // Act: select a station and submit
+    rideSelect.value = 'ride-2';
+    rideSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const request = httpMock.expectOne('/api/tickets/check-in');
+    request.flush(ticketResponse({ rideId: 'ride-2', rideName: 'Montaña Rusa' }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect((request.request.body as { rideId: string }).rideId).toBe('ride-2');
+    expect(root.querySelector('#check-in-ride-error')).toBeNull();
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_ClearsPreviousConfirmationWhenNextCheckInStarts', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([{ id: 'ride-1', name: 'Carrusel' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const form = root.querySelector('form') as HTMLFormElement;
+    setInputValue(root, '#check-in-code', 'AP-20261212-AAAAAAAA');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    httpMock.expectOne('/api/tickets/check-in').flush(ticketResponse());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('[data-testid="check-in-live"]')?.textContent).toContain(
+      'AP-20261212-AAAAAAAA'
+    );
+
+    // Act: start another check-in
+    setInputValue(root, '#check-in-code', 'AP-20261212-BBBBBBBB');
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the previous visitor's approval is gone before the next response
+    expect(root.querySelector('[data-testid="check-in-success"]')).toBeNull();
+    expect(root.querySelector('[data-testid="check-in-live"]')?.textContent?.trim()).toBe('');
+    httpMock.expectOne('/api/tickets/check-in').flush(
+      {
+        title: 'Ticket no encontrado',
+        detail: 'El ticket no existe o fue cancelado.',
+        status: 404,
+      },
+      { status: 404, statusText: 'Not Found' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_StopsScannerWhenDestroyed', async () => {
+    // Arrange
+    const scanner = { start: vi.fn(), stop: vi.fn() };
+    const { fixture, httpMock } = createFixture(scanner);
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([{ id: 'ride-1', name: 'Carrusel' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act
+    fixture.destroy();
+
+    // Assert
+    expect(scanner.stop).toHaveBeenCalled();
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_ScansDuringFlightThenRetriesSameCodeAfterRejection', async () => {
+    // Arrange
+    let decode: ((value: string) => void) | undefined;
+    const scanner = {
+      start: vi.fn(async (_video: HTMLVideoElement, onDecode: (value: string) => void) => {
+        decode = onDecode;
+        return 'scanning' as const;
+      }),
+      stop: vi.fn(),
+    };
+    const { fixture, httpMock } = createFixture(scanner);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([{ id: 'ride-1', name: 'Carrusel' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (root.querySelector('#check-in-camera-toggle') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: first scan starts a request; duplicate scans while in flight are ignored
+    decode?.('AP-20261212-CCCCCCCC');
+    await fixture.whenStable();
+    const firstRequest = httpMock.expectOne('/api/tickets/check-in');
+    decode?.('AP-20261212-CCCCCCCC');
+    decode?.('AP-20261212-DDDDDDDD');
+    httpMock.expectNone('/api/tickets/check-in');
+    firstRequest.flush(
+      {
+        title: 'Ticket no encontrado',
+        detail: 'El ticket no existe o fue cancelado.',
+        status: 404,
+      },
+      { status: 404, statusText: 'Not Found' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: the same code can be retried after the rejection
+    decode?.('AP-20261212-CCCCCCCC');
+    await fixture.whenStable();
+    httpMock
+      .expectOne('/api/tickets/check-in')
+      .flush(ticketResponse({ ticketCode: 'AP-20261212-CCCCCCCC' }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.querySelector('[data-testid="check-in-success"]')?.textContent).toContain(
+      'AP-20261212-CCCCCCCC'
+    );
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_ShowsCameraStartingAndErrorStates', async () => {
+    // Arrange
+    let resolveStart: ((value: QrScannerStartResult) => void) | undefined;
+    const start = vi
+      .fn<() => Promise<QrScannerStartResult>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<QrScannerStartResult>((resolve) => {
+            resolveStart = resolve;
+          })
+      )
+      .mockResolvedValueOnce('error');
+    const scanner = { start, stop: vi.fn() };
+    const { fixture, httpMock } = createFixture(scanner);
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([{ id: 'ride-1', name: 'Carrusel' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const toggle = root.querySelector('#check-in-camera-toggle') as HTMLButtonElement;
+
+    // Act: acquisition is pending
+    toggle.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const startingMessage = root.querySelector(
+      '[data-testid="check-in-camera-status"]'
+    )?.textContent;
+    resolveStart?.('error');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(startingMessage).toContain('Solicitando permiso de cámara');
+    expect(root.querySelector('[data-testid="check-in-camera-status"]')?.textContent).toContain(
+      'No se pudo iniciar la cámara.'
+    );
+
+    // Act: a second attempt reports the error state
+    toggle.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(root.querySelector('[data-testid="check-in-camera-status"]')?.textContent).toContain(
+      'No se pudo iniciar la cámara.'
+    );
+    httpMock.verify();
+  });
+
+  it('checkInWorkspace_ClearsStaleSelectionWhenRidesRefresh', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([
+      { id: 'ride-1', name: 'Carrusel' },
+      { id: 'ride-2', name: 'Montaña Rusa' },
+    ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const rideSelect = root.querySelector('#check-in-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-2';
+    rideSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    // Act
+    (root.querySelector('#check-in-refresh') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/tickets/check-in/rides').flush([{ id: 'ride-3', name: 'Rueda' }]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect((root.querySelector('#check-in-ride') as HTMLSelectElement).value).toBe('ride-3');
     httpMock.verify();
   });
 
