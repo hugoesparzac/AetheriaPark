@@ -1,7 +1,9 @@
 import { Injectable } from '@angular/core';
 import jsQR from 'jsqr';
 
-export type QrScannerStartResult = 'scanning' | 'denied' | 'unavailable' | 'error';
+export type QrScannerStartResult = 'scanning' | 'denied' | 'unavailable' | 'error' | 'stopped';
+
+const DecodeMaxEdge = 640;
 
 export interface QrDetector {
   detect(source: ImageData): Promise<readonly { rawValue?: string }[]>;
@@ -45,19 +47,23 @@ export class QrScanner {
   private stream: MediaStream | null = null;
   private frameHandle: number | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private video: HTMLVideoElement | null = null;
   private stopped = true;
+  private startAttempt = 0;
 
   async start(
     video: HTMLVideoElement,
     onDecode: (value: string) => void
   ): Promise<QrScannerStartResult> {
-    this.stop();
+    const attempt = ++this.startAttempt;
+    this.stopInternal();
     if (!navigator.mediaDevices?.getUserMedia) {
       return 'unavailable';
     }
 
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false,
       });
@@ -65,42 +71,65 @@ export class QrScanner {
       return classifyCameraError(error);
     }
 
-    video.srcObject = this.stream;
+    if (attempt !== this.startAttempt) {
+      stream.getTracks().forEach((track) => track.stop());
+      return 'stopped';
+    }
+
+    this.stream = stream;
+    this.video = video;
+    video.srcObject = stream;
     video.setAttribute('playsinline', '');
     try {
       await video.play();
     } catch {
-      this.stop();
+      this.stopInternal();
       return 'error';
+    }
+
+    if (attempt !== this.startAttempt) {
+      this.stopInternal();
+      return 'stopped';
     }
 
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) {
-      this.stop();
+      this.stopInternal();
       return 'unavailable';
     }
 
     this.canvas = canvas;
     this.stopped = false;
-    const detector = getNativeQrDetector();
+    let detector: QrDetector | null = null;
+    try {
+      detector = getNativeQrDetector();
+    } catch {
+      detector = null;
+    }
+
     const scan = async (): Promise<void> => {
-      if (this.stopped) {
+      if (this.stopped || attempt !== this.startAttempt) {
         return;
       }
 
-      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-        const value = await decodeQrFrame(imageData, detector);
-        if (value) {
-          onDecode(value);
+      try {
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          const scale = Math.min(1, DecodeMaxEdge / Math.max(video.videoWidth, video.videoHeight));
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+          const value = await decodeQrFrame(imageData, detector);
+          if (value && !this.stopped && attempt === this.startAttempt) {
+            onDecode(value);
+          }
         }
+      } catch {
+        // Keep scanning after a transient frame/decoder failure.
       }
 
-      if (!this.stopped) {
+      if (!this.stopped && attempt === this.startAttempt) {
         this.frameHandle = requestAnimationFrame(() => void scan());
       }
     };
@@ -110,6 +139,11 @@ export class QrScanner {
   }
 
   stop(): void {
+    this.startAttempt++;
+    this.stopInternal();
+  }
+
+  private stopInternal(): void {
     this.stopped = true;
     if (this.frameHandle !== null) {
       cancelAnimationFrame(this.frameHandle);
@@ -118,6 +152,11 @@ export class QrScanner {
 
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
+    if (this.video) {
+      this.video.srcObject = null;
+      this.video = null;
+    }
+
     this.canvas = null;
   }
 }
