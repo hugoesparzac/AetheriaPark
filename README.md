@@ -103,7 +103,7 @@ AetheriaPark/
 │   └── src/app/
 │       ├── core/                    # Auth, Guards, Interceptors
 │       ├── shared/                  # Reusable UI components & pipes
-│       └── features/                # login, portal, rides, sales, buyers, employees, users, reports
+│       └── features/                # login, portal, rides, sales, buyers, employees, users, check-in
 ├── .editorconfig
 ├── .env.example                     # Environment template for PostgreSQL
 ├── .gitattributes
@@ -120,7 +120,7 @@ AetheriaPark/
 ## API & Cross-Cutting Conventions
 
 - **Errors:** domain exceptions are mapped centrally to `ProblemDetails` by `DomainExceptionHandler`; controllers do not catch them. Unknown failures return a generic `500` without stack traces.
-- **Pagination:** directory endpoints return `{ items, page, pageSize, totalCount, totalPages }` with `pageSize` limited to `10`, `30`, or `100`. Unpaged `options` endpoints feed selection controls.
+- **Pagination:** paged endpoints (`buyers`, `employees`, `rides`, `users`, and `sales` history) return `{ items, page, pageSize, totalCount, totalPages }` with `pageSize` limited to `10`, `30`, or `100`; directories and sales history accept a trimmed `search` query. Unpaged `options` endpoints feed selection controls.
 - **Logging:** Serilog writes to the console and daily rolling files under `backend/src/AetheriaPark.API/logs/`, enriched request events include the authenticated user, and tests log to the console only.
 - **Rate limiting:** only `/api/auth/login` is limited (5 requests per minute per client IP) with `429` + `Retry-After` responses.
 

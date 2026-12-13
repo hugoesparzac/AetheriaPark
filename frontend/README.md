@@ -18,5 +18,5 @@ The dev server proxies `/api` to `http://localhost:5299`; start the API and Post
 ## Structure
 
 - `src/app/core/` — authentication, guards, and interceptors.
-- `src/app/features/` — login, portal shell, and ride catalog.
-- `src/app/shared/` — reserved for reusable UI components and pipes.
+- `src/app/features/` — login, portal shell, ride catalog and schedules, sales workspace (tickets, vouchers, history, reschedule/cancel), buyers, employees, users, and ride check-in.
+- `src/app/shared/` — reusable form utilities and the shared pagination component.
