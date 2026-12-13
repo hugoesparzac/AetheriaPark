@@ -37,7 +37,7 @@ The system is strictly for internal park staff (no public self-registration; acc
 - **Staff & Assignment Integrity:** Admin-managed employees store trimmed fields, lowercase emails, and case-insensitive unique active document/email identifiers. Admin employees cannot hold ride assignments; self-demotion and self-removal are blocked; removing an employee revokes their login and clears assignments; removing a ride clears operator assignments and soft-deletes its schedules.
 - **Login Account & Session Integrity:** Admin-managed accounts enforce one active account per employee, trimmed case-insensitive unique usernames, fixed employee linkage, and an 8–128 character password policy with uppercase, lowercase, digit, and special-character requirements. Deactivation or removal blocks sign-in and invalidates existing sessions on the next authenticated request; employee role changes apply immediately to existing sessions; removal frees the username and employee without deleting the employee. Admins cannot deactivate or remove their own account.
 - **Schedules, Slots & Capacity Validation:** Every ride has non-overlapping operating schedules with fixed-duration time slots and per-slot capacity limits. Each window must fit whole slots, so its duration is an exact multiple of the slot duration. Ticket sales and reschedules are restricted to a maximum **7-day advance window** on active slots (`start_time <= usage_time < end_time`) with available capacity.
-- **Rescheduling, Cancellation & Check-In:** Unused tickets can be rescheduled **at most once** or canceled (individually or as a full sale) only when **more than 24 hours** remain before the scheduled slot. Checking in a ticket (via code or browser QR scan) marks it as used and locks it against reuse, rescheduling, or cancellation.
+- **Rescheduling, Cancellation & Check-In:** Unused tickets can be rescheduled **at most once** or canceled (individually or as a full sale) only when **more than 24 hours** remain before the scheduled slot. Actions require a current ride assignment for every affected ticket; rescheduling requires an active ride, cancellation remains allowed on deactivated rides, and full-sale cancellation is atomic. Checking in a ticket (via code or browser QR scan) marks it as used and locks it against reuse, rescheduling, or cancellation.
 - **Unique Tickets & QR Vouchers:** Each ticket has a globally unique identification code, belongs to a single buyer, records the date, time slot, ride, and price snapshot, and provides a printable/downloadable QR voucher.
 
 ### Modules
@@ -57,7 +57,7 @@ The system is strictly for internal park staff (no public self-registration; acc
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | .NET 10 (LTS), ASP.NET Core Web API (Controllers), Entity Framework Core, PostgreSQL, FluentValidation, OpenAPI & Scalar, xUnit |
+| **Backend** | .NET 10 (LTS), ASP.NET Core Web API (Controllers), Entity Framework Core, PostgreSQL, FluentValidation, OpenAPI & Scalar, Serilog, xUnit |
 | **Frontend** | Angular, TypeScript, Signals, Reactive Forms, Vitest, ESLint, Prettier |
 | **DevOps & Quality** | Docker Compose, Husky.Net, EditorConfig, GitHub Actions (path-filtered CI, PR checks, Gitleaks), Dependabot |
 
@@ -92,6 +92,7 @@ AetheriaPark/
 │       └── AetheriaPark.IntegrationTests/
 ├── docs/
 │   ├── assumptions.md               # Domain, security, auditing, and reporting assumptions
+│   ├── api_conventions.md           # Error, pagination, logging, rate-limit, and mapping conventions
 │   ├── data_dictionary.md           # PostgreSQL tables, columns, constraints, and indexes
 │   ├── relational_model.dbml        # DBML schema (compatible with dbdiagram.io)
 │   └── uml_class_diagram.md         # Mermaid UML domain class diagram
@@ -113,6 +114,17 @@ AetheriaPark/
 ├── LICENSE
 └── README.md
 ```
+
+---
+
+## API & Cross-Cutting Conventions
+
+- **Errors:** domain exceptions are mapped centrally to `ProblemDetails` by `DomainExceptionHandler`; controllers do not catch them. Unknown failures return a generic `500` without stack traces.
+- **Pagination:** directory endpoints return `{ items, page, pageSize, totalCount, totalPages }` with `pageSize` limited to `10`, `30`, or `100`. Unpaged `options` endpoints feed selection controls.
+- **Logging:** Serilog writes to the console and daily rolling files under `backend/src/AetheriaPark.API/logs/`, enriched request events include the authenticated user, and tests log to the console only.
+- **Rate limiting:** only `/api/auth/login` is limited (5 requests per minute per client IP) with `429` + `Retry-After` responses.
+
+See [API & Cross-Cutting Conventions](docs/api_conventions.md) for the full contracts.
 
 ---
 
@@ -165,6 +177,8 @@ dotnet user-secrets set "BootstrapAdmin:Password" "change_me_admin_password" --p
 Use the same PostgreSQL values as `.env`. Never commit real secrets. On startup the API applies EF Core migrations and idempotently seeds the bootstrap Admin account.
 If the API sits behind a reverse proxy, configure `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownIPNetworks` so rate limiting and audit see the real client IP.
 
+Structured logging uses Serilog: console output plus daily rolling files under `backend/src/AetheriaPark.API/logs/` (14 files retained). The `Testing` environment logs to the console only.
+
 ```bash
 dotnet restore backend/AetheriaPark.slnx
 dotnet build backend/AetheriaPark.slnx
@@ -191,11 +205,12 @@ npm test -- --watch=false
 
 ## Documentation
 
-### Design & Data Model (`docs/`)
+### Project Documentation (`docs/`)
 
 | Document | Description |
 | :--- | :--- |
 | [System Assumptions](docs/assumptions.md) | Domain scope, role rules, auditing, soft deletes, concurrency, and reporting semantics. |
+| [API & Cross-Cutting Conventions](docs/api_conventions.md) | Error mapping, paginated envelopes, Serilog logging, rate limiting, and DTO mapping rules. |
 | [UML Class Diagram](docs/uml_class_diagram.md) | Mermaid class diagram of domain entities, `AuditableEntity`, and cardinalities. |
 | [Relational Model (DBML)](docs/relational_model.dbml) | PostgreSQL schema definition ready to render on [dbdiagram.io](https://dbdiagram.io/). |
 | [Data Dictionary](docs/data_dictionary.md) | Detailed breakdown of tables, columns, check constraints, and indexes. |

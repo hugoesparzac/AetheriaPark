@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AetheriaPark.IntegrationTests.Fixtures;
 
-public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
+public sealed class AetheriaParkWebApplicationFactory(
+    PostgreSqlFixture fixture,
+    Action<IServiceCollection>? configureServices = null)
     : WebApplicationFactory<Program>
 {
     internal const string SigningKey = "integration-test-signing-key-32-bytes!";
@@ -14,7 +16,10 @@ public sealed class AetheriaParkWebApplicationFactory(PostgreSqlFixture fixture)
     {
         _ = builder.UseEnvironment("Testing");
         _ = builder.ConfigureServices(services =>
-            services.AddSingleton<IStartupFilter, RemoteIpStartupFilter>());
+        {
+            _ = services.AddSingleton<IStartupFilter, RemoteIpStartupFilter>();
+            configureServices?.Invoke(services);
+        });
         _ = builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {

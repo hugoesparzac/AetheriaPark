@@ -58,13 +58,22 @@ public sealed class UserRepository(AetheriaParkDbContext dbContext) : IUserRepos
                 user.Employee.Role))
             .SingleOrDefaultAsync(cancellationToken);
 
-    public Task<List<User>> GetAllAsync(CancellationToken cancellationToken) =>
+    public Task<List<User>> GetPageAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken) =>
         dbContext.Users
             .AsNoTracking()
             .Include(user => user.Employee)
             .OrderBy(user => user.Employee.LastName)
             .ThenBy(user => user.Employee.FirstName)
+            .ThenBy(user => user.Id)
+            .Skip(skip)
+            .Take(take)
             .ToListAsync(cancellationToken);
+
+    public Task<int> CountAsync(CancellationToken cancellationToken) =>
+        dbContext.Users.AsNoTracking().CountAsync(cancellationToken);
 
     public Task<bool> ExistsByUsernameAsync(
         string username,

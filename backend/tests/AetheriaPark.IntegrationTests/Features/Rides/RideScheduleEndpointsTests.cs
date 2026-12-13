@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
@@ -290,6 +291,61 @@ public sealed class RideScheduleEndpointsTests(PostgreSqlFixture fixture) : IAsy
         Assert.Equal(new TimeOnly(17, 0), persisted.EndTime);
         Assert.Equal(40, persisted.SlotCapacity);
         Assert.Equal(userId, persisted.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task PutSchedule_UnknownSchedule_Returns404SpanishProblem()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        Guid rideId;
+        await using (AetheriaParkDbContext db = new(_options))
+        {
+            Ride ride = new()
+            {
+                Id = Guid.CreateVersion7(),
+                Name = "Montaña Rusa",
+                TicketPrice = 150m,
+                IsActive = true,
+            };
+            _ = db.Rides.Add(ride);
+            _ = db.EmployeeRides.Add(new EmployeeRide
+            {
+                Id = Guid.CreateVersion7(),
+                EmployeeId = employeeId,
+                RideId = ride.Id,
+            });
+            _ = await db.SaveChangesAsync();
+            rideId = ride.Id;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/rides/{rideId}/schedules/{Guid.CreateVersion7()}",
+            new
+            {
+                DayOfWeek = (short)1,
+                StartTime = "10:00:00",
+                EndTime = "11:00:00",
+                SlotDurationMinutes = 30,
+                SlotCapacity = 20,
+            });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Franja no encontrada", problem.Title);
+        Assert.Equal("La franja no existe.", problem.Detail);
     }
 
     [Fact]

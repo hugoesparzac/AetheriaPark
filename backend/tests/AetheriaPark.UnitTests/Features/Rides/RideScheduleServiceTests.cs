@@ -319,10 +319,17 @@ public sealed class RideScheduleServiceTests
         public Task<List<Ride>> GetAllAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Rides.ToList());
 
-        public Task<List<Ride>> GetAssignedAsync(
-            Guid employeeId,
+        public Task<List<Ride>> GetPageAsync(
+            Guid? assignedEmployeeId,
+            int skip,
+            int take,
             CancellationToken cancellationToken) =>
-            Task.FromResult<List<Ride>>([]);
+            Task.FromResult(Rides.Skip(skip).Take(take).ToList());
+
+        public Task<int> CountAsync(
+            Guid? assignedEmployeeId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Rides.Count);
 
         public Task<bool> ExistsByNameAsync(
             string name,

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Business.Features.Users;
 using AetheriaPark.Data.Features.Users;
@@ -70,11 +71,11 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Null(created.LastLoginAt);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        UserResponse[]? users =
-            await listResponse.Content.ReadFromJsonAsync<UserResponse[]>();
+        PagedResult<UserResponse>? users =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<UserResponse>>();
         Assert.NotNull(users);
         UserResponse listed = Assert.Single(
-            users,
+            users.Items,
             user => user.Id == created.Id);
         Assert.Equal(employee.Id, listed.EmployeeId);
         Assert.Equal("Grace Hopper", listed.EmployeeName);
@@ -92,11 +93,11 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Grace Hopper", login.EmployeeName);
         Assert.Equal("RideOperator", login.Role);
 
-        UserResponse[]? usersAfterLogin =
-            await listAfterLoginResponse.Content.ReadFromJsonAsync<UserResponse[]>();
+        PagedResult<UserResponse>? usersAfterLogin =
+            await listAfterLoginResponse.Content.ReadFromJsonAsync<PagedResult<UserResponse>>();
         Assert.NotNull(usersAfterLogin);
         UserResponse relisted = Assert.Single(
-            usersAfterLogin,
+            usersAfterLogin.Items,
             user => user.Id == created.Id);
         Assert.NotNull(relisted.LastLoginAt);
     }
@@ -130,7 +131,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                 IsActive = true,
             });
         Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
-        UserResponse[] usersBefore = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersBefore = await GetUsersAsync(client);
         var invalidRequests = new (string Field, string Value, string Message)[]
         {
             (nameof(UserCreateRequest.Username), "   ", "El nombre de usuario es obligatorio."),
@@ -203,7 +204,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                 Password = "Segura1!",
                 IsActive = true,
             });
-        UserResponse[] usersAfter = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfter = await GetUsersAsync(client);
 
         // Assert
         foreach ((HttpResponseMessage response, string field, string message) in invalidResponses)
@@ -249,7 +250,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             unknownEmployeeProblem.Detail);
 
         Assert.Equal(
-            usersBefore
+            usersBefore.Items
                 .OrderBy(user => user.Username, StringComparer.Ordinal)
                 .Select(user => new
                 {
@@ -259,7 +260,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                     user.IsActive,
                     user.LastLoginAt,
                 }),
-            usersAfter
+            usersAfter.Items
                 .OrderBy(user => user.Username, StringComparer.Ordinal)
                 .Select(user => new
                 {
@@ -344,7 +345,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             new { IsActive = false });
         UserResponse? deactivated =
             await deactivateResponse.Content.ReadFromJsonAsync<UserResponse>();
-        UserResponse[] usersAfterDeactivate = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfterDeactivate = await GetUsersAsync(client);
         HttpResponseMessage deactivatedLoginResponse = await LoginAsync(
             client,
             "grace.updated",
@@ -355,7 +356,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             new { IsActive = true });
         UserResponse? reactivated =
             await reactivateResponse.Content.ReadFromJsonAsync<UserResponse>();
-        UserResponse[] usersAfterReactivate = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfterReactivate = await GetUsersAsync(client);
         HttpResponseMessage reactivatedLoginResponse = await LoginAsync(
             client,
             "grace.updated",
@@ -383,7 +384,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(deactivated);
         Assert.False(deactivated.IsActive);
         UserResponse listedAfterDeactivate = Assert.Single(
-            usersAfterDeactivate,
+            usersAfterDeactivate.Items,
             user => user.Id == created.Id);
         Assert.False(listedAfterDeactivate.IsActive);
         Assert.Equal(HttpStatusCode.Unauthorized, deactivatedLoginResponse.StatusCode);
@@ -392,7 +393,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(reactivated);
         Assert.True(reactivated.IsActive);
         UserResponse listedAfterReactivate = Assert.Single(
-            usersAfterReactivate,
+            usersAfterReactivate.Items,
             user => user.Id == created.Id);
         Assert.True(listedAfterReactivate.IsActive);
         Assert.Equal(HttpStatusCode.OK, reactivatedLoginResponse.StatusCode);
@@ -405,9 +406,9 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
         using HttpClient client = factory.CreateClient();
         await AuthenticateAsAdminAsync(client);
-        UserResponse[] usersBefore = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersBefore = await GetUsersAsync(client);
         UserResponse adminAccount = Assert.Single(
-            usersBefore,
+            usersBefore.Items,
             user => user.Username == "admin");
 
         // Act
@@ -424,7 +425,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             new { IsActive = false });
         HttpResponseMessage deleteResponse = await client.DeleteAsync(
             new Uri($"/api/users/{adminAccount.Id}", UriKind.Relative));
-        UserResponse[] usersAfter = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfter = await GetUsersAsync(client);
         HttpResponseMessage loginResponse = await LoginAsync(
             client,
             "admin",
@@ -460,7 +461,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             deleteProblem.Detail);
 
         UserResponse persistedAdmin = Assert.Single(
-            usersAfter,
+            usersAfter.Items,
             user => user.Id == adminAccount.Id);
         Assert.True(persistedAdmin.IsActive);
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
@@ -536,7 +537,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             "session.user",
             "Segura1!",
             "10.30.0.4");
-        UserResponse[] usersAfter = await GetUsersAsync(adminClient);
+        PagedResult<UserResponse> usersAfter = await GetUsersAsync(adminClient);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
@@ -549,7 +550,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, meAfterRemoval.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, loginAfterRemoval.StatusCode);
-        Assert.DoesNotContain(usersAfter, user => user.Id == created.Id);
+        Assert.DoesNotContain(usersAfter.Items, user => user.Id == created.Id);
     }
 
     [Fact]
@@ -612,10 +613,10 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.Forbidden, beforeRoleChange.StatusCode);
         Assert.Equal(HttpStatusCode.OK, updateEmployeeResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, afterRoleChange.StatusCode);
-        UserResponse[]? users =
-            await afterRoleChange.Content.ReadFromJsonAsync<UserResponse[]>();
+        PagedResult<UserResponse>? users =
+            await afterRoleChange.Content.ReadFromJsonAsync<PagedResult<UserResponse>>();
         Assert.NotNull(users);
-        UserResponse listed = Assert.Single(users, user => user.Id == created.Id);
+        UserResponse listed = Assert.Single(users.Items, user => user.Id == created.Id);
         Assert.Equal("Admin", listed.Role);
         Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
         CurrentUserPayload? profile =
@@ -654,7 +655,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         // Act
         HttpResponseMessage deleteResponse = await client.DeleteAsync(
             new Uri($"/api/users/{firstUser.Id}", UriKind.Relative));
-        UserResponse[] usersAfterRemoval = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfterRemoval = await GetUsersAsync(client);
         HttpResponseMessage employeesResponse = await client.GetAsync(
             new Uri("/api/employees", UriKind.Relative));
         HttpResponseMessage secondCreateResponse = await client.PostAsJsonAsync(
@@ -669,13 +670,13 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
-        Assert.DoesNotContain(usersAfterRemoval, user => user.Id == firstUser.Id);
+        Assert.DoesNotContain(usersAfterRemoval.Items, user => user.Id == firstUser.Id);
         Assert.Equal(HttpStatusCode.OK, employeesResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await employeesResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await employeesResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse persistedEmployee = Assert.Single(
-            employees,
+            employees.Items,
             candidate => candidate.Id == employee.Id);
         Assert.Equal("EMP-USER-501", persistedEmployee.DocumentNumber);
 
@@ -781,7 +782,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                 Password = (string?)null,
                 IsActive = true,
             });
-        UserResponse[] usersAfter = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfter = await GetUsersAsync(client);
 
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, updateResponse.StatusCode);
@@ -790,7 +791,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(problem);
         Assert.Equal("Usuario duplicado", problem.Title);
         Assert.Equal("Ya existe una cuenta con ese nombre de usuario.", problem.Detail);
-        UserResponse persisted = Assert.Single(usersAfter, user => user.Id == secondUser.Id);
+        UserResponse persisted = Assert.Single(usersAfter.Items, user => user.Id == secondUser.Id);
         Assert.Equal("alan.admin", persisted.Username);
     }
 
@@ -841,7 +842,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
                 Password = "Segura1!",
                 IsActive = true,
             });
-        UserResponse[] usersAfter = await GetUsersAsync(client);
+        PagedResult<UserResponse> usersAfter = await GetUsersAsync(client);
 
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
@@ -850,7 +851,7 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(problem);
         Assert.Equal("Usuario duplicado", problem.Title);
         Assert.Equal("Ya existe una cuenta con ese nombre de usuario.", problem.Detail);
-        Assert.DoesNotContain(usersAfter, user => user.EmployeeId == secondEmployee.Id);
+        Assert.DoesNotContain(usersAfter.Items, user => user.EmployeeId == secondEmployee.Id);
     }
 
     [Fact]
@@ -1123,6 +1124,49 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Null(persisted.DeletedAt);
     }
 
+    [Fact]
+    public async Task GetAvailableEmployees_ExcludesEmployeesWithAccounts()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        EmployeeResponse withAccount = await CreateRideOperatorAsync(
+            client,
+            documentNumber: "EMP-AVAIL-001",
+            email: "with.account@example.com");
+        EmployeeResponse withoutAccount = await CreateRideOperatorAsync(
+            client,
+            "Ada",
+            "Byron",
+            "EMP-AVAIL-002",
+            "ada.byron@example.com");
+        HttpResponseMessage createResponse = await client.PostAsJsonAsync(
+            "/api/users",
+            new
+            {
+                EmployeeId = withAccount.Id,
+                Username = "with.account",
+                Password = "Segura1!",
+                IsActive = true,
+            });
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/users/available-employees", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        List<EmployeeOptionResponse>? employees =
+            await response.Content.ReadFromJsonAsync<List<EmployeeOptionResponse>>();
+        Assert.NotNull(employees);
+        EmployeeOptionResponse option = Assert.Single(employees);
+        Assert.Equal(withoutAccount.Id, option.Id);
+        Assert.Equal("Ada Byron", option.Name);
+        Assert.Equal("RideOperator", option.Role);
+    }
+
     private static async Task<HttpResponseMessage> LoginAsync(
                             HttpClient client,
                             string username,
@@ -1139,12 +1183,12 @@ public sealed class UserEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         return await client.SendAsync(request);
     }
 
-    private static async Task<UserResponse[]> GetUsersAsync(HttpClient client)
+    private static async Task<PagedResult<UserResponse>> GetUsersAsync(HttpClient client)
     {
         HttpResponseMessage response = await client.GetAsync(
             new Uri("/api/users", UriKind.Relative));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        UserResponse[]? users = await response.Content.ReadFromJsonAsync<UserResponse[]>();
+        PagedResult<UserResponse>? users = await response.Content.ReadFromJsonAsync<PagedResult<UserResponse>>();
         Assert.NotNull(users);
         return users;
     }

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using AetheriaPark.Business.Common;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
@@ -79,11 +80,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             ride => ride.RideId == mountain.Id && ride.RideName == "Montaña Rusa");
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse listed = Assert.Single(
-            employees,
+            employees.Items,
             employee => employee.Id == created.Id);
         Assert.Equal("Grace", listed.FirstName);
         Assert.Equal("Hopper", listed.LastName);
@@ -178,12 +179,12 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             emailProblem.Detail);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
-        Assert.Contains(employees, employee => employee.Id == first.Id);
-        Assert.DoesNotContain(employees, employee => employee.DocumentNumber == "EMP-101");
-        Assert.DoesNotContain(employees, employee => employee.Email == "new@example.com");
+        Assert.Contains(employees.Items, employee => employee.Id == first.Id);
+        Assert.DoesNotContain(employees.Items, employee => employee.DocumentNumber == "EMP-101");
+        Assert.DoesNotContain(employees.Items, employee => employee.Email == "new@example.com");
     }
 
     [Fact]
@@ -253,11 +254,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             removedProblem.Detail);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         Assert.DoesNotContain(
-            employees,
+            employees.Items,
             employee => employee.DocumentNumber is "EMP-200" or "EMP-201" or "EMP-202");
     }
 
@@ -313,11 +314,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             ride => ride.RideId == carousel.Id);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse listed = Assert.Single(
-            employees,
+            employees.Items,
             employee => employee.Id == created.Id);
         Assert.Equal("Grace B.", listed.FirstName);
         Assert.Equal("Hopper", listed.LastName);
@@ -374,11 +375,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Empty(updated.AssignedRides);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse listed = Assert.Single(
-            employees,
+            employees.Items,
             employee => employee.Id == created.Id);
         Assert.Equal("Admin", listed.Role);
         Assert.Empty(listed.AssignedRides);
@@ -481,11 +482,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse listed = Assert.Single(
-            employees,
+            employees.Items,
             employee => employee.Id == created.Id);
         Assert.Empty(listed.AssignedRides);
 
@@ -549,10 +550,10 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
-        Assert.DoesNotContain(employees, employee => employee.Id == created.Id);
+        Assert.DoesNotContain(employees.Items, employee => employee.Id == created.Id);
         Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
 
         await using AetheriaParkDbContext assertDb = new(_options);
@@ -789,11 +790,11 @@ public sealed class EmployeeEndpointsTests(PostgreSqlFixture fixture) : IAsyncLi
             removalProblem.Detail);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        EmployeeResponse[]? employees =
-            await listResponse.Content.ReadFromJsonAsync<EmployeeResponse[]>();
+        PagedResult<EmployeeResponse>? employees =
+            await listResponse.Content.ReadFromJsonAsync<PagedResult<EmployeeResponse>>();
         Assert.NotNull(employees);
         EmployeeResponse admin = Assert.Single(
-            employees,
+            employees.Items,
             employee => employee.Id == adminEmployeeId);
         Assert.Equal("Admin", admin.Role);
 

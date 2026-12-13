@@ -1,6 +1,5 @@
 using AetheriaPark.API.Common;
 using AetheriaPark.Business.Features.Auth;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -12,7 +11,8 @@ namespace AetheriaPark.API.Features.Auth;
 public sealed class AuthController(
     AuthenticationService authenticationService,
     JwtTokenIssuer tokenIssuer,
-    SignInRequestValidator signInRequestValidator) : ControllerBase
+    SignInRequestValidator signInRequestValidator,
+    ILogger<AuthController> logger) : AetheriaParkControllerBase
 {
     [HttpPost("login")]
     [AllowAnonymous]
@@ -24,32 +24,21 @@ public sealed class AuthController(
         [FromBody] SignInRequest? request,
         CancellationToken cancellationToken)
     {
-        if (request is null)
+        ActionResult? validationProblem =
+            await ValidateRequestAsync(signInRequestValidator, request, cancellationToken);
+        if (validationProblem is not null)
         {
-            ModelState.AddModelError("request", "El cuerpo de la solicitud es obligatorio.");
-            return BadRequest(CreateValidationProblem());
-        }
-
-        ValidationResult validation = await signInRequestValidator.ValidateAsync(
-            request,
-            cancellationToken);
-        if (!validation.IsValid)
-        {
-            foreach (ValidationFailure failure in validation.Errors)
-            {
-                ModelState.AddModelError(failure.PropertyName, failure.ErrorMessage);
-            }
-
-            return BadRequest(CreateValidationProblem());
+            return validationProblem;
         }
 
         AuthenticatedUser? user = await authenticationService.AuthenticateAsync(
-            request.Username,
+            request!.Username,
             request.Password,
             cancellationToken);
 
         if (user is null)
         {
+            logger.LogWarning("Login rejected for username {Username}.", request!.Username);
             return Unauthorized(new ProblemDetails
             {
                 Title = "Credenciales inválidas",
@@ -68,15 +57,7 @@ public sealed class AuthController(
     public ActionResult<CurrentUserResponse> Me()
     {
         string employeeName = User.Identity?.Name ?? string.Empty;
-        string role = User.FindFirst("role")?.Value ?? string.Empty;
+        string role = ActorRole;
         return Ok(new CurrentUserResponse(employeeName, role));
     }
-
-    private ValidationProblemDetails CreateValidationProblem() =>
-        new(ModelState)
-        {
-            Title = "Datos inválidos",
-            Detail = "Revisa los campos del formulario.",
-            Status = StatusCodes.Status400BadRequest,
-        };
 }

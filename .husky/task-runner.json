@@ -26,14 +26,20 @@
         "--write",
         "${staged}"
       ],
-      "include": ["frontend/**/*.{ts,html,scss,css,json}"]
+      "include": [
+        "frontend/**/*.ts",
+        "frontend/**/*.html",
+        "frontend/**/*.scss",
+        "frontend/**/*.css",
+        "frontend/**/*.json"
+      ]
     },
     {
       "name": "angular-eslint-staged",
       "group": "pre-commit",
       "command": "./frontend/node_modules/.bin/eslint",
       "args": ["--config", "frontend/eslint.config.js", "--fix", "${staged}"],
-      "include": ["frontend/**/*.{ts,html}"]
+      "include": ["frontend/**/*.ts", "frontend/**/*.html"]
     },
     {
       "name": "dotnet-format-analyzers",

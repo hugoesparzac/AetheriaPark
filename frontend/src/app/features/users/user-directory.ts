@@ -1,29 +1,30 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import {
   AbstractControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
   ValidationErrors,
 } from '@angular/forms';
-import { Employee, EmployeeService } from '../employees/employee.service';
-import { User, UserService } from './user.service';
+import { trimmedMaxLength, trimmedRequired } from '../../shared/forms/trimmed-validators';
+import { PagedDirectory } from '../../shared/pagination/paged-directory';
+import { Pagination } from '../../shared/pagination/pagination';
+import { EmployeeOption, User, UserService } from './user.service';
 
 @Component({
   selector: 'app-user-directory',
-  imports: [ReactiveFormsModule],
+  imports: [Pagination, ReactiveFormsModule],
   templateUrl: './user-directory.html',
   styleUrl: './user-directory.css',
 })
-export class UserDirectory {
+export class UserDirectory extends PagedDirectory {
   private readonly userService = inject(UserService);
-  private readonly employeeService = inject(EmployeeService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
   private readonly formTitle = viewChild<ElementRef<HTMLElement>>('formTitle');
 
   protected readonly users = signal<User[]>([]);
-  protected readonly employees = signal<Employee[]>([]);
+  protected readonly employees = signal<EmployeeOption[]>([]);
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
   protected readonly employeesLoading = signal(true);
@@ -35,10 +36,6 @@ export class UserDirectory {
   protected readonly statusMessage = signal<string | null>(null);
   protected readonly usersError = signal<string | null>(null);
   protected readonly employeesError = signal<string | null>(null);
-  protected readonly eligibleEmployees = computed(() => {
-    const accountEmployeeIds = new Set(this.users().map((user) => user.employeeId));
-    return this.employees().filter((employee) => !accountEmployeeIds.has(employee.id));
-  });
   protected readonly form = this.formBuilder.group({
     employeeId: ['', [trimmedRequired]],
     username: ['', [trimmedRequired, trimmedMaxLength(50)]],
@@ -47,6 +44,7 @@ export class UserDirectory {
   });
 
   constructor() {
+    super();
     this.loadUsers();
     this.loadEmployees();
   }
@@ -192,6 +190,7 @@ export class UserDirectory {
         this.busy.set(false);
         this.saving.set(false);
         if (editingId === null) {
+          this.page.set(1);
           this.statusMessage.set('Cuenta de acceso creada.');
           this.resetForm();
           this.loadEmployees();
@@ -244,7 +243,16 @@ export class UserDirectory {
     });
   }
 
+  protected changePage(page: number): void {
+    this.goToPage(page, () => this.loadUsers(false));
+  }
+
+  protected changePageSize(pageSize: number): void {
+    this.setPageSize(pageSize, () => this.loadUsers(false));
+  }
+
   private loadUsers(initial = true): void {
+    const sequence = this.beginLoad();
     if (initial) {
       this.loading.set(true);
     } else {
@@ -252,13 +260,26 @@ export class UserDirectory {
     }
 
     this.usersError.set(null);
-    this.userService.list().subscribe({
-      next: (users) => {
-        this.users.set(users);
+    this.userService.list(this.page(), this.pageSize()).subscribe({
+      next: (result) => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
+        if (this.reconcilePage(result.totalCount)) {
+          this.loadUsers(false);
+          return;
+        }
+
+        this.users.set(result.items);
         this.loading.set(false);
         this.refreshing.set(false);
       },
       error: () => {
+        if (!this.isCurrentLoad(sequence)) {
+          return;
+        }
+
         this.loading.set(false);
         this.refreshing.set(false);
         this.usersError.set('No se pudieron cargar las cuentas de acceso. Intenta nuevamente.');
@@ -269,7 +290,7 @@ export class UserDirectory {
   private loadEmployees(): void {
     this.employeesLoading.set(true);
     this.employeesError.set(null);
-    this.employeeService.list().subscribe({
+    this.userService.availableEmployees().subscribe({
       next: (employees) => {
         this.employees.set(employees);
         this.employeesLoading.set(false);
@@ -294,18 +315,6 @@ function formatLastLogin(value: string): string | null {
   const hours = String(date.getHours()).padStart(2, '0');
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${day}/${month}/${year} ${hours}:${minutes}`;
-}
-
-function trimmedRequired(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value as string | null) ?? '';
-  return value.trim().length > 0 ? null : { required: true };
-}
-
-function trimmedMaxLength(maxLength: number) {
-  return (control: AbstractControl): ValidationErrors | null => {
-    const value = (control.value as string | null) ?? '';
-    return value.trim().length <= maxLength ? null : { maxlength: true };
-  };
 }
 
 function strongPassword(control: AbstractControl): ValidationErrors | null {

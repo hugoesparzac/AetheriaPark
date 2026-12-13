@@ -10,6 +10,18 @@
     <p class="form-error" role="alert">{{ errorMessage() }}</p>
   }
 
+  @if (successMessage()) {
+    <p class="form-success" role="status">{{ successMessage() }}</p>
+  }
+
+  @if (listError()) {
+    <p class="form-error" role="alert">{{ listError() }}</p>
+  }
+
+  @if (ridesError()) {
+    <p class="form-error" role="alert">{{ ridesError() }}</p>
+  }
+
   <form class="employee-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <h3 class="form-title">
       {{ editingId() ? 'Editar empleado: ' + editingName() : 'Registrar empleado' }}
@@ -245,4 +257,13 @@
       </tbody>
     </table>
   </div>
+
+  <app-pagination
+    [page]="page()"
+    [pageSize]="pageSize()"
+    [totalCount]="totalCount()"
+    [disabled]="employeesLoading()"
+    (pageChange)="changePage($event)"
+    (pageSizeChange)="changePageSize($event)"
+  />
 </section>

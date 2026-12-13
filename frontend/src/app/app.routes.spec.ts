@@ -5,6 +5,9 @@ import { afterEach, vi } from 'vitest';
 import { routes } from './app.routes';
 import { adminGuard } from './core/auth/admin.guard';
 import { AuthService } from './core/auth/auth.service';
+import { rideOperatorGuard } from './core/auth/ride-operator.guard';
+import { BuyerDirectory } from './features/buyers/buyer-directory';
+import { CheckInWorkspace } from './features/check-in/check-in-workspace';
 import { UserDirectory } from './features/users/user-directory';
 
 describe('portal routes', () => {
@@ -77,6 +80,78 @@ describe('portal routes', () => {
     expect(guestPath).toBe('/login');
     expect(deniedPath).toBe('/portal/overview');
     expect(allowedPath).toBe('/portal/users');
+  });
+
+  it('appRoutes_GuardsBuyersRouteWithAdminGuard', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideRouter(routes)],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const buyersRoute = portalRoute?.children?.find((route) => route.path === 'buyers');
+
+    // Act
+    await router.navigateByUrl('/portal/buyers');
+    const guestPath = router.url;
+    authService.signIn({ token, employeeName: 'Grace Hopper', role: 'RideOperator' });
+    await router.navigateByUrl('/portal/buyers');
+    const deniedPath = router.url;
+    authService.signIn({ token, employeeName: 'Ada Lovelace', role: 'Admin' });
+    await router.navigateByUrl('/portal/buyers');
+    const allowedPath = router.url;
+
+    // Assert
+    expect(buyersRoute?.component).toBe(BuyerDirectory);
+    expect(buyersRoute?.canActivate).toContain(adminGuard);
+    expect(guestPath).toBe('/login');
+    expect(deniedPath).toBe('/portal/overview');
+    expect(allowedPath).toBe('/portal/buyers');
+  });
+
+  it('portalSalesRoute_deniesGuestsAndAdmins_andAllowsRideOperator', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideRouter(routes)],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const salesRoute = portalRoute?.children?.find((route) => route.path === 'sales');
+
+    // Act
+    await router.navigateByUrl('/portal/sales');
+    const guestPath = router.url;
+    authService.signIn({ token, employeeName: 'Ada Lovelace', role: 'Admin' });
+    await router.navigateByUrl('/portal/sales');
+    const adminPath = router.url;
+    authService.signIn({ token, employeeName: 'Grace Hopper', role: 'RideOperator' });
+    await router.navigateByUrl('/portal/sales');
+    const operatorPath = router.url;
+
+    // Assert
+    expect(salesRoute?.canActivate).toContain(rideOperatorGuard);
+    expect(guestPath).toBe('/login');
+    expect(adminPath).toBe('/portal/overview');
+    expect(operatorPath).toBe('/portal/sales');
+  });
+
+  it('appRoutes_CheckInRouteUsesCheckInWorkspaceBehindRideOperatorGuard', async () => {
+    // Arrange
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const checkInRoute = portalRoute?.children?.find((route) => route.path === 'check-in');
+
+    // Act
+    const loadedComponent = await checkInRoute?.loadComponent?.();
+
+    // Assert
+    expect(loadedComponent).toBe(CheckInWorkspace);
+    expect(checkInRoute?.canActivate).toContain(rideOperatorGuard);
   });
 
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {

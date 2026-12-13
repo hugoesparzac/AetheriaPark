@@ -1,3 +1,5 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Employees;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Users;
 
@@ -45,11 +47,32 @@ public sealed class UserService(
         return ToResponse(user, employee);
     }
 
-    public async Task<List<UserResponse>> GetAllAsync(CancellationToken cancellationToken)
+    public async Task<PagedResult<UserResponse>> GetPageAsync(
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
     {
-        List<User> users = await userRepository.GetAllAsync(cancellationToken);
-        return users
+        int totalCount = await userRepository.CountAsync(cancellationToken);
+        List<User> users = await userRepository.GetPageAsync(
+            PageRequest.GetSkip(page, pageSize),
+            pageSize,
+            cancellationToken);
+        var items = users
             .Select(user => ToResponse(user, user.Employee))
+            .ToList();
+        return new PagedResult<UserResponse>(items, page, pageSize, totalCount);
+    }
+
+    public async Task<List<EmployeeOptionResponse>> GetAvailableEmployeesAsync(
+        CancellationToken cancellationToken)
+    {
+        List<Employee> employees =
+            await employeeRepository.GetAvailableForAccountAsync(cancellationToken);
+        return employees
+            .Select(employee => new EmployeeOptionResponse(
+                employee.Id,
+                $"{employee.FirstName} {employee.LastName}",
+                employee.Role.ToString()))
             .ToList();
     }
 

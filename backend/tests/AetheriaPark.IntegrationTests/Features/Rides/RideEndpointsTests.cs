@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
 using AetheriaPark.Data.Features.Users;
@@ -65,9 +67,9 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.True(created.IsActive);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
-        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await listResponse.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        RideResponse listed = Assert.Single(rides);
+        RideResponse listed = Assert.Single(rides.Items);
         Assert.Equal(created.Id, listed.Id);
         Assert.Equal("Montaña Rusa", listed.Name);
     }
@@ -155,9 +157,9 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal("Nombre duplicado", problem.Title);
         Assert.Equal("Ya existe una atracción con ese nombre.", problem.Detail);
 
-        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await listResponse.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        RideResponse listed = Assert.Single(rides);
+        RideResponse listed = Assert.Single(rides.Items);
         Assert.Equal("Montaña Rusa", listed.Name);
     }
 
@@ -203,9 +205,9 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.Equal(199.99m, updated.TicketPrice);
         Assert.False(updated.IsActive);
 
-        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await listResponse.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        RideResponse listed = Assert.Single(rides);
+        RideResponse listed = Assert.Single(rides.Items);
         Assert.Equal(updated.Id, listed.Id);
         Assert.Equal("Montaña Rusa Extrema", listed.Name);
         Assert.False(listed.IsActive);
@@ -275,9 +277,9 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
-        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await listResponse.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        Assert.Empty(rides);
+        Assert.Empty(rides.Items);
         Assert.Equal(HttpStatusCode.Created, recreateResponse.StatusCode);
 
         await using AetheriaParkDbContext db = new(_options);
@@ -496,9 +498,9 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        RideResponse[]? rides = await response.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await response.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        RideResponse ride = Assert.Single(rides);
+        RideResponse ride = Assert.Single(rides.Items);
         Assert.Equal(assignedId, ride.Id);
         Assert.Equal("Montaña Rusa", ride.Name);
     }
@@ -550,7 +552,7 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
-    public async Task GetRide_RideOperatorUnassigned_Returns403WithoutPayload()
+    public async Task GetRide_RideOperatorUnassigned_Returns403Problem()
     {
         // Arrange
         await using AetheriaParkWebApplicationFactory factory = new(fixture);
@@ -581,7 +583,13 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Acceso denegado", problem.Title);
+        Assert.Equal((int)HttpStatusCode.Forbidden, problem.Status);
     }
 
     [Fact]
@@ -1042,9 +1050,57 @@ public sealed class RideEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
             error.Key.Equals(expectedField, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(expectedMessage, fieldErrors.Value);
 
-        RideResponse[]? rides = await listResponse.Content.ReadFromJsonAsync<RideResponse[]>();
+        PagedResult<RideResponse>? rides = await listResponse.Content.ReadFromJsonAsync<PagedResult<RideResponse>>();
         Assert.NotNull(rides);
-        Assert.Empty(rides);
+        Assert.Empty(rides.Items);
+    }
+
+    [Fact]
+    public async Task GetRideOptions_ReturnsFullCatalogForAdmin()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        await AuthenticateAsAdminAsync(client);
+        HttpResponseMessage firstCreate = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Carrusel",
+                Description = (string?)null,
+                TicketPrice = 80m,
+                IsActive = true,
+            });
+        HttpResponseMessage secondCreate = await client.PostAsJsonAsync(
+            "/api/rides",
+            new
+            {
+                Name = "Montaña Rusa",
+                Description = (string?)null,
+                TicketPrice = 150m,
+                IsActive = false,
+            });
+        Assert.Equal(HttpStatusCode.Created, firstCreate.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, secondCreate.StatusCode);
+        RideResponse? first = await firstCreate.Content.ReadFromJsonAsync<RideResponse>();
+        RideResponse? second = await secondCreate.Content.ReadFromJsonAsync<RideResponse>();
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/rides/options", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        List<RideOptionResponse>? options =
+            await response.Content.ReadFromJsonAsync<List<RideOptionResponse>>();
+        Assert.NotNull(options);
+        Assert.Equal(
+            ["Carrusel", "Montaña Rusa"],
+            options.Select(option => option.Name));
+        Assert.Contains(options, option => option.Id == first.Id);
+        Assert.Contains(options, option => option.Id == second.Id);
     }
 
     private static async Task AuthenticateAsAdminAsync(HttpClient client)

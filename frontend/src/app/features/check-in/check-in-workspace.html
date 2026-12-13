@@ -1,0 +1,157 @@
+<section class="check-in-workspace">
+  <p class="sr-only" role="status" aria-live="polite" data-testid="check-in-live">
+    {{ liveMessage() }}
+  </p>
+
+  <header class="workspace-header">
+    <div>
+      <p class="eyebrow">Acceso a atracciones</p>
+      <h2 id="check-in-title">Check-in</h2>
+    </div>
+  </header>
+
+  <section class="station-panel" aria-labelledby="check-in-station-title">
+    <div class="panel-heading">
+      <h3 id="check-in-station-title">Puesto de check-in</h3>
+      <button
+        type="button"
+        class="secondary-button"
+        id="check-in-refresh"
+        [disabled]="ridesLoading() || submitting()"
+        (click)="reloadRides()"
+      >
+        Actualizar
+      </button>
+    </div>
+
+    @if (ridesLoading()) {
+      <p class="hint" role="status">Cargando atracciones…</p>
+    } @else if (ridesError()) {
+      <p class="form-error" role="alert">{{ ridesError() }}</p>
+    } @else if (rides().length === 0) {
+      <p class="hint" data-testid="check-in-no-rides">No tienes atracciones activas asignadas.</p>
+    } @else {
+      <div class="field">
+        <label for="check-in-ride">Atracción</label>
+        <select
+          id="check-in-ride"
+          [formControl]="form.controls.rideId"
+          [attr.aria-invalid]="
+            form.controls.rideId.touched && form.controls.rideId.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.rideId.touched && form.controls.rideId.invalid
+              ? 'check-in-ride-error'
+              : null
+          "
+        >
+          <option value="">Selecciona una atracción</option>
+          @for (ride of rides(); track ride.id) {
+            <option [value]="ride.id">{{ ride.name }}</option>
+          }
+        </select>
+        @if (form.controls.rideId.touched && form.controls.rideId.invalid) {
+          <p class="field-error" id="check-in-ride-error" role="alert">Selecciona una atracción.</p>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="manual-panel" aria-labelledby="check-in-manual-title">
+    <h3 id="check-in-manual-title">Código manual</h3>
+    <form [formGroup]="form" (submit)="submit()">
+      <div class="field">
+        <label for="check-in-code">Código del ticket</label>
+        <input
+          id="check-in-code"
+          #ticketCode
+          formControlName="ticketCode"
+          type="text"
+          maxlength="32"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="AP-20261212-XXXXXXXX"
+          [attr.aria-invalid]="
+            form.controls.ticketCode.touched && form.controls.ticketCode.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.ticketCode.touched && form.controls.ticketCode.invalid
+              ? 'check-in-code-error'
+              : error()
+                ? 'check-in-error'
+                : null
+          "
+        />
+        @if (form.controls.ticketCode.touched && form.controls.ticketCode.invalid) {
+          <p class="field-error" id="check-in-code-error" role="alert">
+            Ingresa el código del ticket.
+          </p>
+        }
+      </div>
+      <button type="submit" id="check-in-submit" [disabled]="submitting() || rides().length === 0">
+        {{ submitting() ? 'Validando…' : 'Validar ingreso' }}
+      </button>
+    </form>
+  </section>
+
+  <section class="camera-panel" aria-labelledby="check-in-camera-title">
+    <h3 id="check-in-camera-title">Escáner QR</h3>
+    <video
+      #cameraVideo
+      class="camera-video"
+      [class.camera-active]="cameraActive()"
+      muted
+      playsinline
+    ></video>
+    <button
+      type="button"
+      id="check-in-camera-toggle"
+      [disabled]="submitting() || rides().length === 0"
+      (click)="toggleCamera()"
+    >
+      {{ cameraActive() ? 'Detener escáner' : 'Activar escáner' }}
+    </button>
+    <p class="hint" data-testid="check-in-camera-status" role="status">
+      {{ cameraMessage() }}
+    </p>
+  </section>
+
+  @if (error()) {
+    <p class="form-error" id="check-in-error" data-testid="check-in-error" role="alert">
+      {{ error() }}
+    </p>
+  }
+
+  @if (confirmation(); as ticket) {
+    <section class="check-in-success" data-testid="check-in-success">
+      <h3>Ingreso validado</h3>
+      <dl>
+        <div>
+          <dt>Ticket</dt>
+          <dd>{{ ticket.ticketCode }}</dd>
+        </div>
+        <div>
+          <dt>Atracción</dt>
+          <dd>{{ ticket.rideName }}</dd>
+        </div>
+        <div>
+          <dt>Turno</dt>
+          <dd>{{ formatTurn(ticket.usageDate, ticket.usageTime) }}</dd>
+        </div>
+        <div>
+          <dt>Comprador</dt>
+          <dd>{{ ticket.buyerFirstName }} {{ ticket.buyerLastName }}</dd>
+        </div>
+        <div>
+          <dt>Documento</dt>
+          <dd>{{ ticket.buyerDocumentNumber }}</dd>
+        </div>
+        <div>
+          <dt>Check-in</dt>
+          <dd>{{ formatCheckIn(ticket.checkedInAt, ticket.parkTimeZone) }}</dd>
+        </div>
+      </dl>
+    </section>
+  }
+</section>
