@@ -57,6 +57,34 @@ public sealed class GetDailyTicketsTests
         Assert.Equal(0, repository.CountCalls);
     }
 
+    [Fact]
+    public async Task GetDailyTicketsAsync_AllowsRemovedRide()
+    {
+        // Arrange
+        (ReportService reportService, FakeReportRepository repository) = CreateFixture(
+            new DateTimeOffset(2026, 12, 8, 3, 30, 0, TimeSpan.Zero));
+        var rideId = Guid.CreateVersion7();
+        repository.Ride = new ReportRideOptionRow(
+            rideId,
+            "Carrusel",
+            IsActive: false,
+            DeletedAt: new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        repository.DailyTicketCount = 2;
+
+        // Act
+        DailyTicketsReportResponse report = await reportService.GetDailyTicketsAsync(
+            new DateOnly(2026, 12, 7),
+            rideId,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(rideId, report.RideId);
+        Assert.Equal("Carrusel", report.RideName);
+        Assert.Equal(2, report.Count);
+        Assert.Equal(1, repository.CountCalls);
+        Assert.Equal(rideId, repository.LastRideId);
+    }
+
     private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
         DateTimeOffset utcNow)
     {
