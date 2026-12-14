@@ -22,6 +22,21 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
                 .ToList());
     }
 
+    public async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
+        DateOnly date,
+        Guid? rideId,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset start = parkClock.ToParkInstant(date, TimeOnly.MinValue);
+        DateTimeOffset endExclusive = parkClock.ToParkInstant(date.AddDays(1), TimeOnly.MinValue);
+        int count = await reportRepository.CountDailyTicketsAsync(
+            start,
+            endExclusive,
+            rideId,
+            cancellationToken);
+        return new DailyTicketsReportResponse(date, rideId, null, count);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
         (ride.DeletedAt is not null, ride.IsActive) switch
         {

@@ -1,0 +1,79 @@
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Reports;
+using AetheriaPark.Data.Features.Reports;
+using Microsoft.Extensions.Options;
+
+namespace AetheriaPark.UnitTests.Features.Reports;
+
+public sealed class GetDailyTicketsTests
+{
+    [Fact]
+    public async Task GetDailyTicketsAsync_UsesParkLocalDayBoundaries()
+    {
+        // Arrange
+        (ReportService reportService, FakeReportRepository repository) = CreateFixture(
+            new DateTimeOffset(2026, 12, 8, 3, 30, 0, TimeSpan.Zero));
+        repository.DailyTicketCount = 3;
+
+        // Act
+        DailyTicketsReportResponse report = await reportService.GetDailyTicketsAsync(
+            new DateOnly(2026, 12, 7),
+            rideId: null,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 7), report.Date);
+        Assert.Null(report.RideId);
+        Assert.Null(report.RideName);
+        Assert.Equal(3, report.Count);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+            repository.LastStart);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+            repository.LastEnd);
+        Assert.Null(repository.LastRideId);
+    }
+
+    private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
+        DateTimeOffset utcNow)
+    {
+        ParkClock parkClock = new(
+            new FixedTimeProvider(utcNow),
+            Options.Create(new ParkOptions { TimeZoneId = "America/Mexico_City" }));
+        FakeReportRepository repository = new();
+        return (new ReportService(repository, parkClock), repository);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class FakeReportRepository : IReportRepository
+    {
+        public int DailyTicketCount { get; set; }
+
+        public DateTimeOffset? LastStart { get; private set; }
+
+        public DateTimeOffset? LastEnd { get; private set; }
+
+        public Guid? LastRideId { get; private set; }
+
+        public Task<List<ReportRideOptionRow>> GetRideOptionsAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<ReportRideOptionRow>>([]);
+
+        public Task<int> CountDailyTicketsAsync(
+            DateTimeOffset start,
+            DateTimeOffset endExclusive,
+            Guid? rideId,
+            CancellationToken cancellationToken)
+        {
+            LastStart = start;
+            LastEnd = endExclusive;
+            LastRideId = rideId;
+            return Task.FromResult(DailyTicketCount);
+        }
+    }
+}
