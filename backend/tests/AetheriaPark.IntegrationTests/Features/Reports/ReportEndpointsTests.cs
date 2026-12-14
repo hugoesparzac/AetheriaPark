@@ -179,6 +179,11 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "date",
         "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
     [InlineData(
+        "?date=9999-12-31",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
         "?date=2026-12-07&rideId=abc",
         HttpStatusCode.BadRequest,
         "rideId",
@@ -258,9 +263,17 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
             IsActive = true,
             DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
         };
+        Ride removedInactiveRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tobogán",
+            TicketPrice = 25.25m,
+            IsActive = false,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 30, 0, TimeSpan.Zero),
+        };
         await using (AetheriaParkDbContext seed = new(_options))
         {
-            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide);
+            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide, removedInactiveRide);
             _ = await seed.SaveChangesAsync();
         }
 
@@ -279,13 +292,13 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal(new DateOnly(2026, 12, 13), context.ParkDate);
         Assert.Equal("America/Mexico_City", context.ParkTimeZone);
         Assert.Equal(
-            [activeRide.Id, deactivatedRide.Id, removedRide.Id],
+            [activeRide.Id, deactivatedRide.Id, removedRide.Id, removedInactiveRide.Id],
             context.Rides.Select(ride => ride.Id));
         Assert.Equal(
-            ["Carrusel", "Rueda", "Splash"],
+            ["Carrusel", "Rueda", "Splash", "Tobogán"],
             context.Rides.Select(ride => ride.Name));
         Assert.Equal(
-            ["Active", "Inactive", "Removed"],
+            ["Active", "Inactive", "Removed", "Removed"],
             context.Rides.Select(ride => ride.Status));
     }
 

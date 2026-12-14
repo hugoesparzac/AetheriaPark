@@ -19,6 +19,7 @@ export class ReportsWorkspace {
   private readonly reportService = inject(ReportService);
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private reportRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     date: ['', Validators.required],
@@ -36,6 +37,10 @@ export class ReportsWorkspace {
   }
 
   protected submit(): void {
+    if (this.reportLoading()) {
+      return;
+    }
+
     if (this.form.controls.date.invalid) {
       this.form.controls.date.markAsTouched();
       return;
@@ -44,12 +49,17 @@ export class ReportsWorkspace {
     this.loadReport();
   }
 
+  protected reloadContext(): void {
+    this.loadContext();
+  }
+
   protected rideOptionLabel(ride: ReportRideOption): string {
     switch (ride.status) {
       case 'Inactive':
         return `${ride.name} (Desactivada)`;
       case 'Removed':
         return `${ride.name} (Eliminada)`;
+      case 'Active':
       default:
         return ride.name;
     }
@@ -57,6 +67,10 @@ export class ReportsWorkspace {
 
   protected formatDate(value: string): string {
     const [year, month, day] = value.split('-');
+    if (!year || !month || !day) {
+      return value;
+    }
+
     return `${day}/${month}/${year}`;
   }
 
@@ -82,6 +96,7 @@ export class ReportsWorkspace {
 
   private loadReport(): void {
     const { date, rideId } = this.form.getRawValue();
+    const requestId = ++this.reportRequest;
     this.reportLoading.set(true);
     this.reportError.set(null);
     this.reportService
@@ -89,10 +104,18 @@ export class ReportsWorkspace {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (report) => {
+          if (requestId !== this.reportRequest) {
+            return;
+          }
+
           this.report.set(report);
           this.reportLoading.set(false);
         },
         error: (error: unknown) => {
+          if (requestId !== this.reportRequest) {
+            return;
+          }
+
           this.reportLoading.set(false);
           this.reportError.set(reportErrorMessage(error));
         },

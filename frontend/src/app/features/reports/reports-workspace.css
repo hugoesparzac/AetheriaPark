@@ -80,6 +80,13 @@ button:disabled {
   opacity: 0.6;
 }
 
+.secondary-button {
+  width: auto;
+  border-color: #d1d5db;
+  background: #ffffff;
+  color: #1f2937;
+}
+
 .field-error {
   margin: 0;
   color: #b91c1c;

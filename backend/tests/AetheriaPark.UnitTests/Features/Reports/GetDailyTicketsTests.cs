@@ -32,6 +32,8 @@ public sealed class GetDailyTicketsTests
         Assert.Equal(
             new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
             repository.LastEnd);
+        Assert.Equal(TimeSpan.Zero, repository.LastStart!.Value.Offset);
+        Assert.Equal(TimeSpan.Zero, repository.LastEnd!.Value.Offset);
         Assert.Null(repository.LastRideId);
     }
 

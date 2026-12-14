@@ -15,6 +15,9 @@
       <p class="hint" role="status">Cargando filtros del reporte…</p>
     } @else if (contextError()) {
       <p class="form-error" role="alert">{{ contextError() }}</p>
+      <button type="button" class="secondary-button" id="reports-retry" (click)="reloadContext()">
+        Reintentar
+      </button>
     } @else {
       <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <div class="field">
@@ -54,7 +57,7 @@
     } @else if (reportError()) {
       <p class="form-error" role="alert">{{ reportError() }}</p>
     } @else if (report(); as daily) {
-      <article class="metric" data-testid="daily-tickets-result">
+      <article class="metric" data-testid="daily-tickets-result" role="status">
         <p class="metric-label">
           @if (daily.rideName) {
             Boletos vendidos para {{ daily.rideName }}

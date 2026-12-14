@@ -38,7 +38,8 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
                 "yyyy-MM-dd",
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
-                out DateOnly parsedDate))
+                out DateOnly parsedDate)
+            || parsedDate == DateOnly.MaxValue)
         {
             ModelState.AddModelError(
                 nameof(date),

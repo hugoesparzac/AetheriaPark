@@ -1,4 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, vi } from 'vitest';
@@ -159,10 +160,11 @@ describe('portal routes', () => {
     // Arrange
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideRouter(routes)],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)],
     });
     const authService = TestBed.inject(AuthService);
     const router = TestBed.inject(Router);
+    const httpMock = TestBed.inject(HttpTestingController);
     const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
     const portalRoute = routes.find((route) => route.path === 'portal');
     const reportsRoute = portalRoute?.children?.find((route) => route.path === 'reports');
@@ -184,6 +186,7 @@ describe('portal routes', () => {
     expect(guestPath).toBe('/login');
     expect(deniedPath).toBe('/portal/overview');
     expect(allowedPath).toBe('/portal/reports');
+    httpMock.verify();
   });
 
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {

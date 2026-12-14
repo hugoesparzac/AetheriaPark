@@ -38,10 +38,12 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
         Guid? rideId,
         CancellationToken cancellationToken)
     {
+        DateTimeOffset startUtc = start.ToUniversalTime();
+        DateTimeOffset endUtc = endExclusive.ToUniversalTime();
         IQueryable<Ticket> query = dbContext.Tickets
             .AsNoTracking()
             .Where(ticket =>
-                ticket.Sale.SaleDate >= start && ticket.Sale.SaleDate < endExclusive);
+                ticket.Sale.SaleDate >= startUtc && ticket.Sale.SaleDate < endUtc);
         if (rideId is not null)
         {
             query = query.Where(ticket => ticket.RideId == rideId.Value);

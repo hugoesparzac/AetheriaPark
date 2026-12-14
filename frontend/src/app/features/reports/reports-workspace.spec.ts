@@ -49,6 +49,23 @@ describe('ReportsWorkspace', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    // Act: switch back to all rides
+    rideSelect.value = '';
+    rideSelect.dispatchEvent(new Event('change'));
+    (root.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    const allRidesRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/daily-tickets'
+    );
+    allRidesRequest.flush({
+      date: '2026-12-14',
+      rideId: null,
+      rideName: null,
+      count: 4,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     // Assert
     const optionLabels = Array.from(rideSelect.options).map((option) => option.textContent?.trim());
     expect(optionLabels).toEqual([
@@ -59,9 +76,12 @@ describe('ReportsWorkspace', () => {
     ]);
     expect(params.get('date')).toBe('2026-12-14');
     expect(params.get('rideId')).toBe('ride-3');
+    expect(allRidesRequest.request.params.has('rideId')).toBe(false);
     const result = root.querySelector('[data-testid="daily-tickets-result"]') as HTMLElement;
-    expect(result.textContent).toContain('Boletos vendidos para Splash');
-    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent).toContain('2');
+    expect(result.textContent).toContain('Boletos vendidos en todas las atracciones');
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '4'
+    );
     expect(root.textContent).toContain('14/12/2026');
     httpMock.verify();
   });
@@ -73,7 +93,7 @@ describe('ReportsWorkspace', () => {
     httpMock.expectOne('/api/reports/context').flush({
       parkDate: '2026-12-14',
       parkTimeZone: 'America/Mexico_City',
-      rides: [],
+      rides: [{ id: 'ride-9', name: 'Splash', status: 'Removed' }],
     });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -99,7 +119,10 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelector('.field-error')?.textContent).toContain('La fecha es obligatoria.');
     httpMock.expectNone((request) => request.url === '/api/reports/daily-tickets');
 
-    // Act: unknown ride rejected by the API
+    // Act: a ride removed after the context load is rejected by the API
+    const rideSelect = root.querySelector('#reports-ride') as HTMLSelectElement;
+    rideSelect.value = 'ride-9';
+    rideSelect.dispatchEvent(new Event('change'));
     setInputValue(root, '#reports-date', '2026-12-10');
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
@@ -110,6 +133,8 @@ describe('ReportsWorkspace', () => {
     const notFoundRequest = httpMock.expectOne(
       (request) => request.url === '/api/reports/daily-tickets'
     );
+    expect(notFoundRequest.request.params.get('date')).toBe('2026-12-10');
+    expect(notFoundRequest.request.params.get('rideId')).toBe('ride-9');
     notFoundRequest.flush(
       {
         title: 'Atracción no encontrada',
@@ -183,8 +208,59 @@ describe('ReportsWorkspace', () => {
     const params = reportRequest.request.params;
     expect(params.get('date')).toBe('2026-12-14');
     expect(params.has('rideId')).toBe(false);
-    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent).toContain('0');
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '0'
+    );
     expect(root.textContent).toContain('14/12/2026');
+    httpMock.verify();
+  });
+
+  it('reportsWorkspace_retriesContextLoadAfterFailure', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush(
+      {
+        title: 'Error interno',
+        detail: 'No fue posible cargar los filtros.',
+        status: 500,
+      },
+      { status: 500, statusText: 'Internal Server Error' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: error shown, form absent
+    expect(root.querySelector('.form-error')?.textContent).toContain(
+      'No fue posible cargar los filtros.'
+    );
+    expect(root.querySelector('#reports-date')).toBeNull();
+
+    // Act: retry
+    (root.querySelector('#reports-retry') as HTMLButtonElement).click();
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-14',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({
+        date: '2026-12-14',
+        rideId: null,
+        rideName: null,
+        count: 0,
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect((root.querySelector('#reports-date') as HTMLInputElement).value).toBe('2026-12-14');
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '0'
+    );
     httpMock.verify();
   });
 });
