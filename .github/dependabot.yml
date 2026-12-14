@@ -26,6 +26,11 @@ updates:
         patterns:
           - "*"
     ignore:
+      # jsdom >= 31.1.0 keeps a stale fake-timer handle in its RenderingScheduler
+      # after vi.useRealTimers(), hanging Angular's whenStable() in tests.
+      - dependency-name: "jsdom"
+        versions:
+          - ">= 31.1.0"
       - dependency-name: "typescript"
         update-types:
           - "version-update:semver-major"
