@@ -11,6 +11,7 @@ using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -161,6 +162,65 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal(
             allRides.Count,
             activeRideReport.Count + deactivatedRideReport.Count + removedRideReport.Count);
+    }
+
+    [Theory]
+    [InlineData("", HttpStatusCode.BadRequest, "date", "La fecha es obligatoria.")]
+    [InlineData(
+        "?date=2026-13-45",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "?date=2027-02-29",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "?date=2026-12-07&rideId=abc",
+        HttpStatusCode.BadRequest,
+        "rideId",
+        "La atracción no es válida.")]
+    [InlineData(
+        "?date=2026-12-07&rideId=01900000-0000-7000-8000-000000000001",
+        HttpStatusCode.NotFound,
+        null,
+        "La atracción no existe.")]
+    public async Task GetDailyTickets_RejectsMissingInvalidDateAndUnknownRideWithSpanishProblems(
+        string query,
+        HttpStatusCode expectedStatus,
+        string? expectedField,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/daily-tickets{query}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        if (expectedStatus == HttpStatusCode.NotFound)
+        {
+            ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+            Assert.NotNull(problem);
+            Assert.Equal("Atracción no encontrada", problem.Title);
+            Assert.Equal(expectedMessage, problem.Detail);
+            return;
+        }
+
+        ValidationProblemDetails? validationProblem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(validationProblem);
+        Assert.Equal("Datos inválidos", validationProblem.Title);
+        Assert.NotNull(expectedField);
+        Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
     }
 
     private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
