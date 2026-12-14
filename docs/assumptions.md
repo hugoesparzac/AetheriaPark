@@ -68,6 +68,7 @@ This document records the functional, security, data modeling, and reporting ass
 - **Role Restriction & Direct Database Projections:** All 7 reporting queries are accessible exclusively to `Admin` users, execute aggregations directly in PostgreSQL, and project into dedicated read-only DTOs (`AsNoTracking()`).
 - **Date Filtering & Aggregation Semantics:**
     - _Tickets sold on a given date_ (all rides or a specific ride) counts non-deleted `tickets` belonging to non-deleted `sales` filtered by **purchase date** (`sales.sale_date` converted to the park's local calendar date).
+    - _Park day boundaries_ convert the park-local calendar date into a UTC `[start, endExclusive)` window using the configured park time zone; the configured zone must not observe a DST transition at local midnight (e.g., `America/Mexico_City`).
     - _Sales revenue by day / month & year_ sums net revenue of non-deleted `sales` (`sales.total_amount`, equal to the sum of non-deleted child `tickets.unit_price`) filtered by `sales.sale_date` in the park's local timezone.
     - _Ride operators with assigned rides_ lists active (non-deleted) employees where `role = 'RideOperator'` alongside all their active (non-deleted) assigned rides via `employee_rides` (`LEFT JOIN` so operators temporarily without assigned rides remain visible).
     - _Top buyer in a given month & year_ counts non-deleted `tickets` belonging to non-deleted `sales` in that purchase month/year (ties broken by highest net amount spent, then alphabetically).

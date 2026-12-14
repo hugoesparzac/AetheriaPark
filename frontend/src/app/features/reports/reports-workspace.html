@@ -1,0 +1,73 @@
+<section class="reports-workspace">
+  <header class="workspace-header">
+    <div>
+      <p class="eyebrow">Operación del parque</p>
+      <h2 id="reports-title">Reportes</h2>
+    </div>
+  </header>
+
+  <section class="report-panel" aria-labelledby="daily-tickets-title">
+    <div class="panel-heading">
+      <h3 id="daily-tickets-title">Boletos vendidos por día</h3>
+    </div>
+
+    @if (contextLoading()) {
+      <p class="hint" role="status">Cargando filtros del reporte…</p>
+    } @else if (contextError()) {
+      <p class="form-error" role="alert">{{ contextError() }}</p>
+      <button type="button" class="secondary-button" id="reports-retry" (click)="reloadContext()">
+        Reintentar
+      </button>
+    } @else {
+      <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <div class="field">
+          <label for="reports-date">Fecha de compra</label>
+          <input
+            id="reports-date"
+            type="date"
+            formControlName="date"
+            [attr.aria-invalid]="
+              form.controls.date.touched && form.controls.date.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls.date.touched && form.controls.date.invalid ? 'reports-date-error' : null
+            "
+          />
+          @if (form.controls.date.touched && form.controls.date.invalid) {
+            <p class="field-error" id="reports-date-error" role="alert">La fecha es obligatoria.</p>
+          }
+        </div>
+        <div class="field">
+          <label for="reports-ride">Atracción</label>
+          <select id="reports-ride" formControlName="rideId">
+            <option value="">Todas las atracciones</option>
+            @for (ride of context()?.rides ?? []; track ride.id) {
+              <option [value]="ride.id">{{ rideOptionLabel(ride) }}</option>
+            }
+          </select>
+        </div>
+        <button type="submit" id="reports-submit" [disabled]="reportLoading()">Consultar</button>
+      </form>
+    }
+
+    @if (reportLoading()) {
+      <p class="hint" role="status" data-testid="daily-tickets-loading">
+        Consultando boletos vendidos…
+      </p>
+    } @else if (reportError()) {
+      <p class="form-error" role="alert">{{ reportError() }}</p>
+    } @else if (report(); as daily) {
+      <article class="metric" data-testid="daily-tickets-result" role="status">
+        <p class="metric-label">
+          @if (daily.rideName) {
+            Boletos vendidos para {{ daily.rideName }}
+          } @else {
+            Boletos vendidos en todas las atracciones
+          }
+        </p>
+        <p class="metric-value" data-testid="daily-tickets-count">{{ daily.count }}</p>
+        <p class="metric-caption">Fecha de compra consultada: {{ formatDate(daily.date) }}</p>
+      </article>
+    }
+  </section>
+</section>

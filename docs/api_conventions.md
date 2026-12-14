@@ -88,3 +88,10 @@ Directory endpoints return a paged envelope instead of a bare array:
   - `409` for an already-used ticket, a ticket for a different ride than the selected station, another park date, no active matching schedule slot, a turn that has not started or has already ended, or an optimistic concurrency conflict.
 - Check-in succeeds only on the current park date, inside the ticket's scheduled fixed-duration slot (`usage_time <= park_time < usage_time + slot_duration_minutes`), and with an active schedule that matches the day of week, contains the turn, and fits the whole slot. Success sets `checked_in_at` (UTC) and `checked_in_by_employee_id`, permanently blocking reuse, rescheduling, and cancellation.
 - Check-in responses retain buyer details after the buyer is soft-deleted. A removed ride behaves as unassigned (`403`); only a currently active-but-deactivated station is reported as `400`. `checkedInAt` is stored and returned in UTC; clients format it with the returned `parkTimeZone`.
+
+## 8. Reports
+
+- Both endpoints are `Admin` only:
+  - `GET /api/reports/context` returns `{ parkDate, parkTimeZone, rides: [{ id, name, status }] }`, where `status` is `Active`, `Inactive`, or `Removed`; removed rides are included so historical per-ride counts reconcile with the all-rides total and are ordered by name.
+  - `GET /api/reports/daily-tickets?date=YYYY-MM-DD&rideId={guid?}` returns `{ date, rideId, rideName, count }` counting non-canceled tickets of non-canceled sales whose purchase timestamp falls inside the requested park-local calendar day. Any past, present, or future date is accepted; `rideId` is optional (all rides) and removed rides remain valid filter values.
+- The API derives an exclusive UTC window from the park time zone; `date` must use `yyyy-MM-dd` and `rideId` must be a valid GUID, otherwise the request returns `400 ValidationProblemDetails` with Spanish messages. A valid but unknown ride id returns `404 ProblemDetails` titled `Atracción no encontrada`.

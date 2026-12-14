@@ -1,0 +1,405 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using AetheriaPark.Business.Features.Reports;
+using AetheriaPark.Data.Features.Buyers;
+using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
+using AetheriaPark.Data.Features.Users;
+using AetheriaPark.Data.Persistence;
+using AetheriaPark.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace AetheriaPark.IntegrationTests.Features.Reports;
+
+[Collection(PostgreSqlCollection.Name)]
+public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifetime
+{
+    private readonly DbContextOptions<AetheriaParkDbContext> _options =
+        new DbContextOptionsBuilder<AetheriaParkDbContext>()
+            .UseNpgsql(fixture.ConnectionString)
+            .Options;
+
+    public async ValueTask InitializeAsync()
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        _ = await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    [Theory]
+    [InlineData("/api/reports/context")]
+    [InlineData("/api/reports/daily-tickets?date=2026-12-07")]
+    public async Task ReportEndpoints_DenyUnauthenticatedAndRideOperatorAccess(string path)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient anonymousClient = factory.CreateClient();
+        using HttpClient operatorClient = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateRideOperatorUserAsync();
+        operatorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", userId, employeeId));
+
+        // Act
+        using HttpResponseMessage anonymousResponse = await anonymousClient.GetAsync(
+            new Uri(path, UriKind.Relative));
+        using HttpResponseMessage operatorResponse = await operatorClient.GetAsync(
+            new Uri(path, UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, operatorResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetDailyTickets_ByRideScopesCountAndReconcilesWithAllRidesTotal()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-001",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-001",
+            Email = "grace.scope@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = false,
+        };
+        Ride removedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+            DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero),
+        };
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 101m,
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(
+                CreateTicket(saleId, activeRide.Id, "AP-REPORT-HTTP-0001"),
+                CreateTicket(saleId, activeRide.Id, "AP-REPORT-HTTP-0002"),
+                CreateTicket(saleId, deactivatedRide.Id, "AP-REPORT-HTTP-0003"),
+                CreateTicket(saleId, removedRide.Id, "AP-REPORT-HTTP-0004"));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        DailyTicketsReportResponse allRides = await GetDailyTicketsAsync(
+            client,
+            "date=2026-12-07");
+        DailyTicketsReportResponse activeRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={activeRide.Id}");
+        DailyTicketsReportResponse deactivatedRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={deactivatedRide.Id}");
+        DailyTicketsReportResponse removedRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={removedRide.Id}");
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 7), allRides.Date);
+        Assert.Null(allRides.RideId);
+        Assert.Null(allRides.RideName);
+        Assert.Equal(4, allRides.Count);
+        Assert.Equal(activeRide.Id, activeRideReport.RideId);
+        Assert.Equal("Carrusel", activeRideReport.RideName);
+        Assert.Equal(2, activeRideReport.Count);
+        Assert.Equal(deactivatedRide.Id, deactivatedRideReport.RideId);
+        Assert.Equal("Rueda", deactivatedRideReport.RideName);
+        Assert.Equal(1, deactivatedRideReport.Count);
+        Assert.Equal(removedRide.Id, removedRideReport.RideId);
+        Assert.Equal("Splash", removedRideReport.RideName);
+        Assert.Equal(1, removedRideReport.Count);
+        Assert.Equal(
+            allRides.Count,
+            activeRideReport.Count + deactivatedRideReport.Count + removedRideReport.Count);
+    }
+
+    [Theory]
+    [InlineData("", HttpStatusCode.BadRequest, "date", "La fecha es obligatoria.")]
+    [InlineData(
+        "?date=2026-13-45",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "?date=2027-02-29",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "?date=9999-12-31",
+        HttpStatusCode.BadRequest,
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "?date=2026-12-07&rideId=abc",
+        HttpStatusCode.BadRequest,
+        "rideId",
+        "La atracción no es válida.")]
+    [InlineData(
+        "?date=2026-12-07&rideId=01900000-0000-7000-8000-000000000001",
+        HttpStatusCode.NotFound,
+        null,
+        "La atracción no existe.")]
+    public async Task GetDailyTickets_RejectsMissingInvalidDateAndUnknownRideWithSpanishProblems(
+        string query,
+        HttpStatusCode expectedStatus,
+        string? expectedField,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/daily-tickets{query}", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(expectedStatus, response.StatusCode);
+        if (expectedStatus == HttpStatusCode.NotFound)
+        {
+            ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+            Assert.NotNull(problem);
+            Assert.Equal("Atracción no encontrada", problem.Title);
+            Assert.Equal(expectedMessage, problem.Detail);
+            return;
+        }
+
+        ValidationProblemDetails? validationProblem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(validationProblem);
+        Assert.Equal("Datos inválidos", validationProblem.Title);
+        Assert.NotNull(expectedField);
+        Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
+    }
+
+    [Fact]
+    public async Task GetReportContext_ListsActiveDeactivatedAndRemovedRidesWithStatus()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 14, 3, 30, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = false,
+        };
+        Ride removedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        Ride removedInactiveRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tobogán",
+            TicketPrice = 25.25m,
+            IsActive = false,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 30, 0, TimeSpan.Zero),
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide, removedInactiveRide);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/context", UriKind.Relative));
+
+        // Assert
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        ReportContextResponse? context =
+            await response.Content.ReadFromJsonAsync<ReportContextResponse>();
+        Assert.NotNull(context);
+        Assert.Equal(new DateOnly(2026, 12, 13), context.ParkDate);
+        Assert.Equal("America/Mexico_City", context.ParkTimeZone);
+        Assert.Equal(
+            [activeRide.Id, deactivatedRide.Id, removedRide.Id, removedInactiveRide.Id],
+            context.Rides.Select(ride => ride.Id));
+        Assert.Equal(
+            ["Carrusel", "Rueda", "Splash", "Tobogán"],
+            context.Rides.Select(ride => ride.Name));
+        Assert.Equal(
+            ["Active", "Inactive", "Removed", "Removed"],
+            context.Rides.Select(ride => ride.Status));
+    }
+
+    private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
+        new(
+            fixture,
+            services =>
+            {
+                _ = services.RemoveAll<TimeProvider>();
+                _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(utcNow));
+            });
+
+    private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/daily-tickets?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        DailyTicketsReportResponse? report =
+            await response.Content.ReadFromJsonAsync<DailyTicketsReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static Ticket CreateTicket(Guid saleId, Guid rideId, string ticketCode) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            RideId = rideId,
+            TicketCode = ticketCode,
+            UsageDate = new DateOnly(2026, 12, 10),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateAdminUserAsync() =>
+        await CreateUserAsync(EmployeeRole.Admin);
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync() =>
+        await CreateUserAsync(EmployeeRole.RideOperator);
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateUserAsync(EmployeeRole role)
+    {
+        string suffix = Guid.CreateVersion7().ToString("N")[..20];
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = $"OP-{suffix}",
+            Email = $"{suffix}@example.com",
+            Phone = null,
+            Role = role,
+        };
+        User user = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employee.Id,
+            Employee = employee,
+            Username = $"operator-{suffix}",
+            PasswordHash = "hash",
+            IsActive = true,
+        };
+        _ = db.Employees.Add(employee);
+        _ = db.Users.Add(user);
+        _ = await db.SaveChangesAsync();
+        return (user.Id, employee.Id);
+    }
+
+    private static string CreateTokenForRole(string role, Guid userId, Guid employeeId)
+    {
+        SymmetricSecurityKey signingKey = new(
+            Encoding.UTF8.GetBytes(AetheriaParkWebApplicationFactory.SigningKey));
+        SecurityTokenDescriptor descriptor = new()
+        {
+            Issuer = "AetheriaPark",
+            Audience = "AetheriaParkPortal",
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", employeeId.ToString()),
+                new Claim("name", "Grace Hopper"),
+                new Claim("role", role),
+                new Claim("userId", userId.ToString()),
+            ]),
+            SigningCredentials = new SigningCredentials(
+                signingKey,
+                SecurityAlgorithms.HmacSha256),
+        };
+
+        return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}
