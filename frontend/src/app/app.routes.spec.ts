@@ -8,6 +8,7 @@ import { AuthService } from './core/auth/auth.service';
 import { rideOperatorGuard } from './core/auth/ride-operator.guard';
 import { BuyerDirectory } from './features/buyers/buyer-directory';
 import { CheckInWorkspace } from './features/check-in/check-in-workspace';
+import { ReportsWorkspace } from './features/reports/reports-workspace';
 import { UserDirectory } from './features/users/user-directory';
 
 describe('portal routes', () => {
@@ -152,6 +153,37 @@ describe('portal routes', () => {
     // Assert
     expect(loadedComponent).toBe(CheckInWorkspace);
     expect(checkInRoute?.canActivate).toContain(rideOperatorGuard);
+  });
+
+  it('reportsRoute_deniesGuestsAndRideOperators_allowsAdmin_andLazyLoadsWorkspace', async () => {
+    // Arrange
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideRouter(routes)],
+    });
+    const authService = TestBed.inject(AuthService);
+    const router = TestBed.inject(Router);
+    const token = createTokenWithExpiry(Math.floor(Date.now() / 1000) + 60);
+    const portalRoute = routes.find((route) => route.path === 'portal');
+    const reportsRoute = portalRoute?.children?.find((route) => route.path === 'reports');
+
+    // Act
+    await router.navigateByUrl('/portal/reports');
+    const guestPath = router.url;
+    authService.signIn({ token, employeeName: 'Grace Hopper', role: 'RideOperator' });
+    await router.navigateByUrl('/portal/reports');
+    const deniedPath = router.url;
+    authService.signIn({ token, employeeName: 'Ada Lovelace', role: 'Admin' });
+    await router.navigateByUrl('/portal/reports');
+    const allowedPath = router.url;
+    const loadedComponent = await reportsRoute?.loadComponent?.();
+
+    // Assert
+    expect(reportsRoute?.canActivate).toContain(adminGuard);
+    expect(loadedComponent).toBe(ReportsWorkspace);
+    expect(guestPath).toBe('/login');
+    expect(deniedPath).toBe('/portal/overview');
+    expect(allowedPath).toBe('/portal/reports');
   });
 
   it('portalRoutes_redirectToLogin_whenSessionExpiresBetweenChildRoutes', async () => {
