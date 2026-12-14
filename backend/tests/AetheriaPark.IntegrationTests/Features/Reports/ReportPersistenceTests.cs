@@ -105,6 +105,94 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(2, count);
     }
 
+    [Fact]
+    public async Task CountDailyTicketsAsync_CountsTicketsRegardlessOfUsageStateAndReturnsZero()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-002",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-002",
+            Email = "grace.usage@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Montaña Rusa",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var saleId = Guid.CreateVersion7();
+        DateTimeOffset saleDate = new(2026, 12, 7, 18, 0, 0, TimeSpan.Zero);
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = saleDate,
+            TotalAmount = 75.75m,
+        };
+        Ticket futureUsage = CreateTicket(
+            saleId,
+            ride.Id,
+            "AP-REPORT-0000000005",
+            new DateOnly(2026, 12, 14),
+            new TimeOnly(10, 0));
+        Ticket pastUsageCheckedIn = CreateTicket(
+            saleId,
+            ride.Id,
+            "AP-REPORT-0000000006",
+            new DateOnly(2026, 12, 1),
+            new TimeOnly(12, 0),
+            checkedInAt: new DateTimeOffset(2026, 12, 1, 17, 0, 0, TimeSpan.Zero),
+            checkedInByEmployeeId: operatorEmployee.Id);
+        Ticket rescheduled = CreateTicket(
+            saleId,
+            ride.Id,
+            "AP-REPORT-0000000007",
+            new DateOnly(2026, 12, 9),
+            new TimeOnly(11, 0),
+            rescheduleCount: 1);
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(futureUsage, pastUsageCheckedIn, rescheduled);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        int soldCount = await repository.CountDailyTicketsAsync(
+            new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+            rideId: null,
+            CancellationToken.None);
+        int emptyDayCount = await repository.CountDailyTicketsAsync(
+            new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 9, 6, 0, 0, TimeSpan.Zero),
+            rideId: null,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(3, soldCount);
+        Assert.Equal(0, emptyDayCount);
+    }
+
     private static (Sale Sale, Ticket Ticket) CreateSale(
         Guid buyerId,
         Guid employeeId,
@@ -121,16 +209,35 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
             SaleDate = saleDate,
             TotalAmount = 25.25m,
         };
-        Ticket ticket = new()
+        Ticket ticket = CreateTicket(
+            saleId,
+            rideId,
+            ticketCode,
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 0));
+        return (sale, ticket);
+    }
+
+    private static Ticket CreateTicket(
+        Guid saleId,
+        Guid rideId,
+        string ticketCode,
+        DateOnly usageDate,
+        TimeOnly usageTime,
+        short rescheduleCount = 0,
+        DateTimeOffset? checkedInAt = null,
+        Guid? checkedInByEmployeeId = null) =>
+        new()
         {
             Id = Guid.CreateVersion7(),
             SaleId = saleId,
             RideId = rideId,
             TicketCode = ticketCode,
-            UsageDate = new DateOnly(2026, 12, 10),
-            UsageTime = new TimeOnly(10, 0),
+            UsageDate = usageDate,
+            UsageTime = usageTime,
             UnitPrice = 25.25m,
+            RescheduleCount = rescheduleCount,
+            CheckedInAt = checkedInAt,
+            CheckedInByEmployeeId = checkedInByEmployeeId,
         };
-        return (sale, ticket);
-    }
 }
