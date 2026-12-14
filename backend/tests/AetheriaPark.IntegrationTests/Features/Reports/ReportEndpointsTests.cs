@@ -1,8 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using AetheriaPark.Business.Features.Reports;
+using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
+using AetheriaPark.Data.Features.Rides;
+using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Features.Users;
 using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
@@ -53,6 +58,141 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, operatorResponse.StatusCode);
     }
+
+    [Fact]
+    public async Task GetDailyTickets_ByRideScopesCountAndReconcilesWithAllRidesTotal()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-001",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-001",
+            Email = "grace.scope@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = false,
+        };
+        Ride removedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+            DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero),
+        };
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 101m,
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(
+                CreateTicket(saleId, activeRide.Id, "AP-REPORT-HTTP-0001"),
+                CreateTicket(saleId, activeRide.Id, "AP-REPORT-HTTP-0002"),
+                CreateTicket(saleId, deactivatedRide.Id, "AP-REPORT-HTTP-0003"),
+                CreateTicket(saleId, removedRide.Id, "AP-REPORT-HTTP-0004"));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        DailyTicketsReportResponse allRides = await GetDailyTicketsAsync(
+            client,
+            "date=2026-12-07");
+        DailyTicketsReportResponse activeRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={activeRide.Id}");
+        DailyTicketsReportResponse deactivatedRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={deactivatedRide.Id}");
+        DailyTicketsReportResponse removedRideReport = await GetDailyTicketsAsync(
+            client,
+            $"date=2026-12-07&rideId={removedRide.Id}");
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 7), allRides.Date);
+        Assert.Null(allRides.RideId);
+        Assert.Null(allRides.RideName);
+        Assert.Equal(4, allRides.Count);
+        Assert.Equal(activeRide.Id, activeRideReport.RideId);
+        Assert.Equal("Carrusel", activeRideReport.RideName);
+        Assert.Equal(2, activeRideReport.Count);
+        Assert.Equal(deactivatedRide.Id, deactivatedRideReport.RideId);
+        Assert.Equal("Rueda", deactivatedRideReport.RideName);
+        Assert.Equal(1, deactivatedRideReport.Count);
+        Assert.Equal(removedRide.Id, removedRideReport.RideId);
+        Assert.Equal("Splash", removedRideReport.RideName);
+        Assert.Equal(1, removedRideReport.Count);
+        Assert.Equal(
+            allRides.Count,
+            activeRideReport.Count + deactivatedRideReport.Count + removedRideReport.Count);
+    }
+
+    private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/daily-tickets?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        DailyTicketsReportResponse? report =
+            await response.Content.ReadFromJsonAsync<DailyTicketsReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static Ticket CreateTicket(Guid saleId, Guid rideId, string ticketCode) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            SaleId = saleId,
+            RideId = rideId,
+            TicketCode = ticketCode,
+            UsageDate = new DateOnly(2026, 12, 10),
+            UsageTime = new TimeOnly(10, 0),
+            UnitPrice = 25.25m,
+        };
+
+    private async Task<(Guid UserId, Guid EmployeeId)> CreateAdminUserAsync() =>
+        await CreateUserAsync(EmployeeRole.Admin);
 
     private async Task<(Guid UserId, Guid EmployeeId)> CreateRideOperatorUserAsync() =>
         await CreateUserAsync(EmployeeRole.RideOperator);

@@ -37,8 +37,12 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
             rideName = ride.Name;
         }
 
-        DateTimeOffset start = parkClock.ToParkInstant(date, TimeOnly.MinValue);
-        DateTimeOffset endExclusive = parkClock.ToParkInstant(date.AddDays(1), TimeOnly.MinValue);
+        DateTimeOffset start = parkClock
+            .ToParkInstant(date, TimeOnly.MinValue)
+            .ToUniversalTime();
+        DateTimeOffset endExclusive = parkClock
+            .ToParkInstant(date.AddDays(1), TimeOnly.MinValue)
+            .ToUniversalTime();
         int count = await reportRepository.CountDailyTicketsAsync(
             start,
             endExclusive,
