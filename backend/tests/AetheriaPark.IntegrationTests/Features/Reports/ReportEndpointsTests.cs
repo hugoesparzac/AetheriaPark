@@ -13,6 +13,8 @@ using AetheriaPark.Data.Persistence;
 using AetheriaPark.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -223,6 +225,79 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
     }
 
+    [Fact]
+    public async Task GetReportContext_ListsActiveDeactivatedAndRemovedRidesWithStatus()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 14, 3, 30, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = false,
+        };
+        Ride removedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            seed.Rides.AddRange(activeRide, deactivatedRide, removedRide);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/context", UriKind.Relative));
+
+        // Assert
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        ReportContextResponse? context =
+            await response.Content.ReadFromJsonAsync<ReportContextResponse>();
+        Assert.NotNull(context);
+        Assert.Equal(new DateOnly(2026, 12, 13), context.ParkDate);
+        Assert.Equal("America/Mexico_City", context.ParkTimeZone);
+        Assert.Equal(
+            [activeRide.Id, deactivatedRide.Id, removedRide.Id],
+            context.Rides.Select(ride => ride.Id));
+        Assert.Equal(
+            ["Carrusel", "Rueda", "Splash"],
+            context.Rides.Select(ride => ride.Name));
+        Assert.Equal(
+            ["Active", "Inactive", "Removed"],
+            context.Rides.Select(ride => ride.Status));
+    }
+
+    private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
+        new(
+            fixture,
+            services =>
+            {
+                _ = services.RemoveAll<TimeProvider>();
+                _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(utcNow));
+            });
+
     private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
         HttpClient client,
         string query)
@@ -308,5 +383,10 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         };
 
         return new JsonWebTokenHandler().CreateToken(descriptor);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }
