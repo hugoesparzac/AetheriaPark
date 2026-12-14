@@ -27,6 +27,16 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         Guid? rideId,
         CancellationToken cancellationToken)
     {
+        string? rideName = null;
+        if (rideId is not null)
+        {
+            ReportRideOptionRow ride = await reportRepository.FindRideAsync(
+                rideId.Value,
+                cancellationToken)
+                ?? throw new ReportRideNotFoundException("La atracción no existe.");
+            rideName = ride.Name;
+        }
+
         DateTimeOffset start = parkClock.ToParkInstant(date, TimeOnly.MinValue);
         DateTimeOffset endExclusive = parkClock.ToParkInstant(date.AddDays(1), TimeOnly.MinValue);
         int count = await reportRepository.CountDailyTicketsAsync(
@@ -34,7 +44,7 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
             endExclusive,
             rideId,
             cancellationToken);
-        return new DailyTicketsReportResponse(date, rideId, null, count);
+        return new DailyTicketsReportResponse(date, rideId, rideName, count);
     }
 
     private static string ToStatus(ReportRideOptionRow ride) =>

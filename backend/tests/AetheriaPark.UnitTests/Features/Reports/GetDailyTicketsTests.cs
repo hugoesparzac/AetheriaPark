@@ -35,6 +35,28 @@ public sealed class GetDailyTicketsTests
         Assert.Null(repository.LastRideId);
     }
 
+    [Fact]
+    public async Task GetDailyTicketsAsync_RejectsUnknownRide()
+    {
+        // Arrange
+        (ReportService reportService, FakeReportRepository repository) = CreateFixture(
+            new DateTimeOffset(2026, 12, 8, 3, 30, 0, TimeSpan.Zero));
+        var unknownRideId = Guid.CreateVersion7();
+        repository.Ride = null;
+
+        // Act
+        ReportRideNotFoundException exception =
+            await Assert.ThrowsAsync<ReportRideNotFoundException>(
+                () => reportService.GetDailyTicketsAsync(
+                    new DateOnly(2026, 12, 7),
+                    unknownRideId,
+                    CancellationToken.None));
+
+        // Assert
+        Assert.Equal("La atracción no existe.", exception.Message);
+        Assert.Equal(0, repository.CountCalls);
+    }
+
     private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
         DateTimeOffset utcNow)
     {
@@ -52,7 +74,11 @@ public sealed class GetDailyTicketsTests
 
     private sealed class FakeReportRepository : IReportRepository
     {
+        public ReportRideOptionRow? Ride { get; set; }
+
         public int DailyTicketCount { get; set; }
+
+        public int CountCalls { get; private set; }
 
         public DateTimeOffset? LastStart { get; private set; }
 
@@ -64,12 +90,18 @@ public sealed class GetDailyTicketsTests
             CancellationToken cancellationToken) =>
             Task.FromResult<List<ReportRideOptionRow>>([]);
 
+        public Task<ReportRideOptionRow?> FindRideAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Ride?.Id == rideId ? Ride : null);
+
         public Task<int> CountDailyTicketsAsync(
             DateTimeOffset start,
             DateTimeOffset endExclusive,
             Guid? rideId,
             CancellationToken cancellationToken)
         {
+            CountCalls++;
             LastStart = start;
             LastEnd = endExclusive;
             LastRideId = rideId;

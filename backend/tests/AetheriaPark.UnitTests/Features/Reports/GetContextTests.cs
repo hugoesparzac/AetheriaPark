@@ -47,6 +47,11 @@ public sealed class GetContextTests
             CancellationToken cancellationToken) =>
             Task.FromResult(RideOptions);
 
+        public Task<ReportRideOptionRow?> FindRideAsync(
+            Guid rideId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<ReportRideOptionRow?>(null);
+
         public Task<int> CountDailyTicketsAsync(
             DateTimeOffset start,
             DateTimeOffset endExclusive,
