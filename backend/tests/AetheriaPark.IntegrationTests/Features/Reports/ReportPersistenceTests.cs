@@ -193,6 +193,96 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(0, emptyDayCount);
     }
 
+    [Fact]
+    public async Task CountDailyTicketsAsync_ExcludesCanceledTicketsAndCanceledSales()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-003",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-003",
+            Email = "grace.canceled@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tobogán",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        DateTimeOffset saleDate = new(2026, 12, 7, 20, 0, 0, TimeSpan.Zero);
+        var activeSaleId = Guid.CreateVersion7();
+        Sale activeSale = new()
+        {
+            Id = activeSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = saleDate,
+            TotalAmount = 50.50m,
+        };
+        Ticket kept = CreateTicket(
+            activeSaleId,
+            ride.Id,
+            "AP-REPORT-0000000008",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 0));
+        Ticket canceledTicket = CreateTicket(
+            activeSaleId,
+            ride.Id,
+            "AP-REPORT-0000000009",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 30));
+        canceledTicket.DeletedAt = new DateTimeOffset(2026, 12, 7, 21, 0, 0, TimeSpan.Zero);
+        var canceledSaleId = Guid.CreateVersion7();
+        Sale canceledSale = new()
+        {
+            Id = canceledSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = saleDate,
+            TotalAmount = 25.25m,
+            DeletedAt = new DateTimeOffset(2026, 12, 7, 22, 0, 0, TimeSpan.Zero),
+        };
+        Ticket ticketInCanceledSale = CreateTicket(
+            canceledSaleId,
+            ride.Id,
+            "AP-REPORT-0000000010",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(11, 0));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            seed.Sales.AddRange(activeSale, canceledSale);
+            seed.Tickets.AddRange(kept, canceledTicket, ticketInCanceledSale);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        int count = await repository.CountDailyTicketsAsync(
+            new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+            rideId: null,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(1, count);
+    }
+
     private static (Sale Sale, Ticket Ticket) CreateSale(
         Guid buyerId,
         Guid employeeId,
