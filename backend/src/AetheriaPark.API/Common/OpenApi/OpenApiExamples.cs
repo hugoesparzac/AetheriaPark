@@ -15,7 +15,7 @@ internal static class OpenApiExamples
     public static JsonObject LoginResponse() => Parse(
         """
         {
-          "token": "eyJhbGciOiJIUzI1NiJ9.placeholder",
+          "token": "<jwt>",
           "employeeName": "Ada Lovelace",
           "role": "Admin"
         }
