@@ -1304,6 +1304,119 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(75.75m, topRide.NetAmount);
     }
 
+    [Fact]
+    public async Task GetTopSellingRideAsync_PreservesDeactivatedAndRemovedRideHistoryWithPriceSnapshots()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-109",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-106",
+            Email = "grace.ride.snapshot@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride splash = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 20.00m,
+            IsActive = true,
+        };
+        Ride rueda = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var splashSaleId = Guid.CreateVersion7();
+        Sale splashSale = new()
+        {
+            Id = splashSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 40.00m,
+        };
+        Ticket splashTicket1 = CreateTicket(
+            splashSaleId,
+            splash.Id,
+            "AP-REPORT-0000000135",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 0));
+        splashTicket1.UnitPrice = 20.00m;
+        Ticket splashTicket2 = CreateTicket(
+            splashSaleId,
+            splash.Id,
+            "AP-REPORT-0000000136",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 30),
+            rescheduleCount: 1);
+        splashTicket2.UnitPrice = 20.00m;
+        var ruedaSaleId = Guid.CreateVersion7();
+        Sale ruedaSale = new()
+        {
+            Id = ruedaSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 8, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ruedaTicket = CreateTicket(
+            ruedaSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000137",
+            new DateOnly(2026, 12, 11),
+            new TimeOnly(10, 0));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(splash);
+            _ = seed.Rides.Add(rueda);
+            seed.Sales.AddRange(splashSale, ruedaSale);
+            seed.Tickets.AddRange(splashTicket1, splashTicket2, ruedaTicket);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using (AetheriaParkDbContext mutate = new(_options))
+        {
+            Ride storedRide = await mutate.Rides.SingleAsync(stored => stored.Id == splash.Id);
+            storedRide.TicketPrice = 99.00m;
+            storedRide.IsActive = false;
+            storedRide.DeletedAt = new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.Zero);
+            _ = await mutate.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        ReportTopRideRow? topRide = await repository.GetTopSellingRideAsync(
+            new DateTimeOffset(2026, 12, 16, 3, 30, 0, TimeSpan.Zero),
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(topRide);
+        Assert.Equal(splash.Id, topRide.RideId);
+        Assert.Equal("Splash", topRide.Name);
+        Assert.Equal(2, topRide.TicketCount);
+        Assert.Equal(40.00m, topRide.NetAmount);
+        Assert.False(topRide.IsActive);
+        Assert.Equal(
+            new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.Zero),
+            topRide.DeletedAt);
+    }
+
     private static Sale CreateSale(
         Guid buyerId,
         Guid employeeId,
