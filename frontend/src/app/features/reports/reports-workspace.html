@@ -374,7 +374,17 @@
               Monto neto gastado:
               <span data-testid="top-buyer-amount">${{ buyer.netAmount | number: '1.2-2' }}</span>
             </p>
+            @if (buyer.status === 'Removed') {
+              <span class="ride-status ride-status-inactive" data-testid="top-buyer-removed">
+                Eliminado
+              </span>
+            }
           </article>
+        } @else {
+          <p class="hint" data-testid="top-buyer-empty">
+            No hubo boletos activos vendidos en {{ monthLabel(monthlyBuyer.month) }} de
+            {{ monthlyBuyer.year }}.
+          </p>
         }
       }
     </section>

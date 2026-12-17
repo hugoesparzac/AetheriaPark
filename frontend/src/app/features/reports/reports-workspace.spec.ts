@@ -970,6 +970,75 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+  it('reportsWorkspace_showsRemovedBuyerStatusAndTopBuyerEmptyStateInSpanish', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+
+    // Act: empty month auto-load
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/top-monthly-buyer')
+      .flush({ month: 12, year: 2026, buyer: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: Spanish empty state
+    const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
+    expect(panel.querySelector('[data-testid="top-buyer-empty"]')?.textContent).toContain(
+      'No hubo boletos activos vendidos en Diciembre de 2026.'
+    );
+    expect(panel.querySelector('[data-testid="top-buyer-result"]')).toBeNull();
+
+    // Act: query a month where the buyer was later removed
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const removedRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-monthly-buyer'
+    );
+    removedRequest.flush({
+      month: 12,
+      year: 2026,
+      buyer: {
+        buyerId: 'buyer-2',
+        fullName: 'Grace Hopper',
+        documentNumber: 'BUY-002',
+        ticketCount: 5,
+        netAmount: 126.25,
+        status: 'Removed',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: removed status label in Spanish
+    expect(panel.querySelector('[data-testid="top-buyer-empty"]')).toBeNull();
+    expect(panel.querySelector('[data-testid="top-buyer-removed"]')?.textContent?.trim()).toBe(
+      'Eliminado'
+    );
+    expect(panel.querySelector('[data-testid="top-buyer-name"]')?.textContent?.trim()).toBe(
+      'Grace Hopper'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
