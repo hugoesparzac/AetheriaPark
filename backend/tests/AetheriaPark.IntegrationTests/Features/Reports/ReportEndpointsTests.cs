@@ -45,6 +45,8 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
     [InlineData("/api/reports/daily-revenue?date=2026-12-07")]
     [InlineData("/api/reports/monthly-revenue?month=12&year=2026")]
     [InlineData("/api/reports/operator-assignments")]
+    [InlineData("/api/reports/top-monthly-buyer?month=12&year=2026")]
+    [InlineData("/api/reports/top-selling-ride")]
     public async Task ReportEndpoints_DenyUnauthenticatedAndRideOperatorAccess(string path)
     {
         // Arrange
