@@ -153,11 +153,21 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         ReportTopRideRow? ride = await reportRepository.GetTopSellingRideAsync(
             cutoff,
             cancellationToken);
-        _ = ride;
-        return new TopSellingRideReportResponse(null);
+        TopSellingRideResponse? rideResponse = ride is null
+            ? null
+            : new TopSellingRideResponse(
+                ride.RideId,
+                ride.Name,
+                ride.TicketCount,
+                ride.NetAmount,
+                ToRideStatus(ride));
+        return new TopSellingRideReportResponse(rideResponse);
     }
 
     private static string ToStatus(ReportRideOptionRow ride) =>
+        ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
+
+    private static string ToRideStatus(ReportTopRideRow ride) =>
         ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
 
     private static string ToRideStatus(bool isActive) => isActive ? "Active" : "Inactive";
