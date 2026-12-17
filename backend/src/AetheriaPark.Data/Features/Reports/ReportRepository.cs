@@ -51,4 +51,22 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
 
         return query.CountAsync(cancellationToken);
     }
+
+    public async Task<ReportRevenueRow> GetRevenueAsync(
+        DateTimeOffset start,
+        DateTimeOffset endExclusive,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset startUtc = start.ToUniversalTime();
+        DateTimeOffset endUtc = endExclusive.ToUniversalTime();
+        ReportRevenueRow? revenue = await dbContext.Sales
+            .AsNoTracking()
+            .Where(sale => sale.SaleDate >= startUtc && sale.SaleDate < endUtc)
+            .GroupBy(_ => 1)
+            .Select(group => new ReportRevenueRow(
+                group.Sum(sale => sale.TotalAmount),
+                group.Count()))
+            .SingleOrDefaultAsync(cancellationToken);
+        return revenue ?? new ReportRevenueRow(0m, 0);
+    }
 }

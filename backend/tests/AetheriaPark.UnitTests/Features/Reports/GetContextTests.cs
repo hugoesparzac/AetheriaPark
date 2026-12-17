@@ -58,5 +58,11 @@ public sealed class GetContextTests
             Guid? rideId,
             CancellationToken cancellationToken) =>
             Task.FromResult(0);
+
+        public Task<ReportRevenueRow> GetRevenueAsync(
+            DateTimeOffset start,
+            DateTimeOffset endExclusive,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new ReportRevenueRow(0m, 0));
     }
 }

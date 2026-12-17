@@ -33,19 +33,8 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         [FromQuery] string? rideId,
         CancellationToken cancellationToken)
     {
-        if (!DateOnly.TryParseExact(
-                date,
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out DateOnly parsedDate)
-            || parsedDate == DateOnly.MaxValue)
+        if (!TryParseReportDate(date, out DateOnly parsedDate))
         {
-            ModelState.AddModelError(
-                nameof(date),
-                string.IsNullOrWhiteSpace(date)
-                    ? "La fecha es obligatoria."
-                    : "La fecha no es válida. Usa el formato AAAA-MM-DD.");
             return BadRequest(CreateValidationProblem());
         }
 
@@ -66,5 +55,102 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
             parsedRideId,
             cancellationToken);
         return Ok(report);
+    }
+
+    [HttpGet("daily-revenue")]
+    [ProducesResponseType<DailyRevenueReportResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<DailyRevenueReportResponse>> GetDailyRevenue(
+        [FromQuery] string? date,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParseReportDate(date, out DateOnly parsedDate))
+        {
+            return BadRequest(CreateValidationProblem());
+        }
+
+        DailyRevenueReportResponse report = await reportService.GetDailyRevenueAsync(
+            parsedDate,
+            cancellationToken);
+        return Ok(report);
+    }
+
+    [HttpGet("monthly-revenue")]
+    [ProducesResponseType<MonthlyRevenueReportResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<MonthlyRevenueReportResponse>> GetMonthlyRevenue(
+        [FromQuery] string? month,
+        [FromQuery] string? year,
+        CancellationToken cancellationToken)
+    {
+        bool isMonthValid = TryParseMonth(month, out int parsedMonth);
+        bool isYearValid = TryParseYear(year, out int parsedYear);
+        if (!isMonthValid || !isYearValid)
+        {
+            return BadRequest(CreateValidationProblem());
+        }
+
+        MonthlyRevenueReportResponse report = await reportService.GetMonthlyRevenueAsync(
+            parsedMonth,
+            parsedYear,
+            cancellationToken);
+        return Ok(report);
+    }
+
+    private bool TryParseReportDate(string? date, out DateOnly parsedDate)
+    {
+        if (!DateOnly.TryParseExact(
+                date,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out parsedDate)
+            || parsedDate == DateOnly.MaxValue)
+        {
+            ModelState.AddModelError(
+                nameof(date),
+                string.IsNullOrWhiteSpace(date)
+                    ? "La fecha es obligatoria."
+                    : "La fecha no es válida. Usa el formato AAAA-MM-DD.");
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryParseMonth(string? month, out int parsedMonth)
+    {
+        if (!int.TryParse(month, NumberStyles.None, CultureInfo.InvariantCulture, out parsedMonth)
+            || parsedMonth is < 1 or > 12)
+        {
+            ModelState.AddModelError(
+                nameof(month),
+                string.IsNullOrWhiteSpace(month)
+                    ? "El mes es obligatorio."
+                    : "El mes no es válido. Debe estar entre 1 y 12.");
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryParseYear(string? year, out int parsedYear)
+    {
+        if (!int.TryParse(year, NumberStyles.None, CultureInfo.InvariantCulture, out parsedYear)
+            || parsedYear is < 2000 or > 2100)
+        {
+            ModelState.AddModelError(
+                nameof(year),
+                string.IsNullOrWhiteSpace(year)
+                    ? "El año es obligatorio."
+                    : "El año no es válido. Debe estar entre 2000 y 2100.");
+            return false;
+        }
+
+        return true;
     }
 }
