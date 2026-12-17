@@ -75,6 +75,7 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
         CancellationToken cancellationToken) =>
         dbContext.Employees
             .AsNoTracking()
+            .AsSplitQuery()
             .Where(employee => employee.Role == EmployeeRole.RideOperator)
             .OrderBy(employee => employee.LastName)
             .ThenBy(employee => employee.FirstName)

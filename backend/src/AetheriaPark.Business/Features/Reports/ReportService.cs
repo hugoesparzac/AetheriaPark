@@ -84,7 +84,7 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
                     .Select(ride => new OperatorAssignedRideResponse(
                         ride.RideId,
                         ride.Name,
-                        ride.IsActive ? "Active" : "Inactive"))
+                        ToRideStatus(ride.IsActive)))
                     .ToList()))
             .ToList();
         int unassignedOperators =
@@ -119,10 +119,7 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
     }
 
     private static string ToStatus(ReportRideOptionRow ride) =>
-        (ride.DeletedAt is not null, ride.IsActive) switch
-        {
-            (true, _) => "Removed",
-            (false, true) => "Active",
-            (false, false) => "Inactive",
-        };
+        ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
+
+    private static string ToRideStatus(bool isActive) => isActive ? "Active" : "Inactive";
 }
