@@ -80,6 +80,25 @@ public sealed class GetTopMonthlyBuyerTests
         Assert.Equal(expectedStatus, report.Buyer.Status);
     }
 
+    [Fact]
+    public async Task GetTopMonthlyBuyerAsync_WhenNoTickets_ReturnsEmptyReport()
+    {
+        // Arrange
+        (ReportService reportService, _) = CreateFixture(
+            new DateTimeOffset(2026, 12, 16, 18, 0, 0, TimeSpan.Zero));
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await reportService.GetTopMonthlyBuyerAsync(
+            11,
+            2026,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(11, report.Month);
+        Assert.Equal(2026, report.Year);
+        Assert.Null(report.Buyer);
+    }
+
     private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
         DateTimeOffset utcNow)
     {
