@@ -1215,6 +1215,67 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+  it('reportsWorkspace_showsTopSellingRideEmptyStateAndErrorIsolation', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: only the top selling ride request fails
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 5 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 50, saleCount: 2 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 500, saleCount: 6 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+    flushTopBuyer(httpMock);
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/top-selling-ride')
+      .flush(
+        { title: 'Error interno', detail: 'No fue posible calcular el reporte.', status: 500 },
+        { status: 500, statusText: 'Internal Server Error' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the panel shows the error and other panels keep results
+    const panel = root.querySelector('[aria-labelledby="top-ride-title"]') as HTMLElement;
+    expect(panel.querySelector('[data-testid="top-ride-error"]')?.textContent).toContain(
+      'No fue posible calcular el reporte.'
+    );
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '5'
+    );
+
+    // Act: refresh recovers the panel with an empty state
+    (panel.querySelector('#top-ride-refresh') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const retryRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-selling-ride'
+    );
+    retryRequest.flush({ ride: null });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('[data-testid="top-ride-error"]')).toBeNull();
+    expect(panel.querySelector('[data-testid="top-ride-empty"]')?.textContent).toContain(
+      'Aún no se han vendido boletos activos.'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
