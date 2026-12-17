@@ -828,6 +828,70 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelectorAll('[data-testid="operator-row"]').length).toBe(0);
     httpMock.verify();
   });
+  it('reportsWorkspace_showsOperatorAssignmentsErrorAndKeepsOtherPanels', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: only the operator assignments request fails
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 3 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 50, saleCount: 2 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 500, saleCount: 6 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush(
+        { title: 'Error interno', detail: 'No fue posible calcular el reporte.', status: 500 },
+        { status: 500, statusText: 'Internal Server Error' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the operator panel shows the error and other panels keep results
+    const panel = root.querySelector(
+      '[aria-labelledby="operator-assignments-title"]'
+    ) as HTMLElement;
+    expect(
+      panel.querySelector('[data-testid="operator-assignments-error"]')?.textContent
+    ).toContain('No fue posible calcular el reporte.');
+    expect(panel.querySelectorAll('[data-testid="operator-row"]').length).toBe(0);
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '3'
+    );
+    expect(root.querySelector('[data-testid="daily-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$50.00'
+    );
+    expect(root.querySelector('[data-testid="monthly-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$500.00'
+    );
+
+    // Act: retry recovers the panel
+    (root.querySelector('#operator-assignments-refresh') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const retryRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/operator-assignments'
+    );
+    retryRequest.flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('[data-testid="operator-assignments-error"]')).toBeNull();
+    expect(panel.querySelector('[data-testid="operator-assignments-empty"]')).not.toBeNull();
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
