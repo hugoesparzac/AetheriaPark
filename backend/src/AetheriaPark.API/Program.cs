@@ -262,7 +262,12 @@ try
 
     if (app.Environment.IsDevelopment())
     {
-        _ = app.MapScalarApiReference();
+        _ = app.MapScalarApiReference(options => options
+            .WithTitle("AetheriaPark API")
+            .AddPreferredSecuritySchemes(["Bearer"])
+            .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient)
+            .WithDefaultOpenFirstTag(true)
+            .EnablePersistentAuthentication());
     }
 
     // Request logging must wrap the exception handler so handled domain errors keep their real status.
