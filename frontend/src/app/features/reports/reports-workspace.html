@@ -175,6 +175,8 @@
             <p class="field-error" id="monthly-revenue-year-error" role="alert">
               @if (monthlyRevenueForm.controls.year.hasError('required')) {
                 El año es obligatorio.
+              } @else if (monthlyRevenueForm.controls.year.hasError('pattern')) {
+                El año debe ser un número de 4 dígitos.
               } @else {
                 El año debe estar entre 2000 y 2100.
               }
@@ -331,6 +333,8 @@
             <p class="field-error" id="top-buyer-year-error" role="alert">
               @if (topBuyerForm.controls.year.hasError('required')) {
                 El año es obligatorio.
+              } @else if (topBuyerForm.controls.year.hasError('pattern')) {
+                El año debe ser un número de 4 dígitos.
               } @else {
                 El año debe estar entre 2000 y 2100.
               }
@@ -381,7 +385,7 @@
             }
           </article>
         } @else {
-          <p class="hint" data-testid="top-buyer-empty">
+          <p class="hint" role="status" data-testid="top-buyer-empty">
             No hubo boletos activos vendidos en {{ monthLabel(monthlyBuyer.month) }} de
             {{ monthlyBuyer.year }}.
           </p>
@@ -425,17 +429,15 @@
               <span data-testid="top-ride-revenue">${{ ride.netRevenue | number: '1.2-2' }}</span>
             </p>
             @if (ride.status !== 'Active') {
-              <span
-                class="ride-status"
-                [class.ride-status-inactive]="ride.status === 'Inactive'"
-                data-testid="top-ride-status"
-              >
+              <span class="ride-status ride-status-inactive" data-testid="top-ride-status">
                 {{ rideStatusLabel(ride.status) }}
               </span>
             }
           </article>
         } @else {
-          <p class="hint" data-testid="top-ride-empty">Aún no se han vendido boletos activos.</p>
+          <p class="hint" role="status" data-testid="top-ride-empty">
+            Aún no se han vendido boletos activos.
+          </p>
         }
       }
     </section>

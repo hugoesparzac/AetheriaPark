@@ -491,7 +491,7 @@ describe('ReportsWorkspace', () => {
 
     // Assert
     expect(monthlyPanel.querySelector('.field-error')?.textContent).toContain(
-      'El año debe estar entre 2000 y 2100.'
+      'El año debe ser un número de 4 dígitos.'
     );
     httpMock.expectNone((request) => request.url === '/api/reports/monthly-revenue');
 
@@ -976,6 +976,7 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelector('[data-testid="top-buyer-amount"]')?.textContent?.trim()).toBe(
       '$75.75'
     );
+    expect(root.querySelector('[data-testid="top-buyer-removed"]')).toBeNull();
     httpMock.verify();
   });
   it('reportsWorkspace_showsRemovedBuyerStatusAndTopBuyerEmptyStateInSpanish', async () => {
@@ -1086,6 +1087,28 @@ describe('ReportsWorkspace', () => {
     // Assert
     expect(panel.querySelector('.field-error')?.textContent).toContain(
       'El año debe estar entre 2000 y 2100.'
+    );
+    httpMock.expectNone((request) => request.url === '/api/reports/top-monthly-buyer');
+
+    // Act: a blank year is rejected
+    setInputValue(panel, '#top-buyer-year', '');
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('.field-error')?.textContent).toContain('El año es obligatorio.');
+    httpMock.expectNone((request) => request.url === '/api/reports/top-monthly-buyer');
+
+    // Act: a non four-digit year is rejected
+    setInputValue(panel, '#top-buyer-year', '2026.5');
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('.field-error')?.textContent).toContain(
+      'El año debe ser un número de 4 dígitos.'
     );
     httpMock.expectNone((request) => request.url === '/api/reports/top-monthly-buyer');
 
@@ -1273,6 +1296,84 @@ describe('ReportsWorkspace', () => {
     expect(panel.querySelector('[data-testid="top-ride-error"]')).toBeNull();
     expect(panel.querySelector('[data-testid="top-ride-empty"]')?.textContent).toContain(
       'Aún no se han vendido boletos activos.'
+    );
+    httpMock.verify();
+  });
+
+  it('reportsWorkspace_showsTopBuyerBackendErrorsAndKeepsOtherPanels', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 3 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 50, saleCount: 2 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 500, saleCount: 6 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+    flushTopSellingRide(httpMock);
+
+    // Act: the top buyer request fails with Spanish validation feedback
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/top-monthly-buyer')
+      .flush(
+        {
+          title: 'Datos inválidos',
+          detail: 'Revisa los campos del formulario.',
+          status: 400,
+          errors: { month: ['El mes no es válido. Debe estar entre 1 y 12.'] },
+        },
+        { status: 400, statusText: 'Bad Request' }
+      );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: the panel shows the error and other panels keep results
+    const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
+    expect(panel.querySelector('[data-testid="top-buyer-error"]')?.textContent).toContain(
+      'El mes no es válido. Debe estar entre 1 y 12.'
+    );
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '3'
+    );
+
+    // Act: retry recovers the panel
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const retryRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-monthly-buyer'
+    );
+    retryRequest.flush({
+      month: 12,
+      year: 2026,
+      buyer: {
+        buyerId: 'buyer-1',
+        fullName: 'Ada Lovelace',
+        documentNumber: 'BUY-001',
+        ticketCount: 2,
+        netAmount: 40.4,
+        status: 'Active',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('[data-testid="top-buyer-error"]')).toBeNull();
+    expect(panel.querySelector('[data-testid="top-buyer-name"]')?.textContent?.trim()).toBe(
+      'Ada Lovelace'
     );
     httpMock.verify();
   });
