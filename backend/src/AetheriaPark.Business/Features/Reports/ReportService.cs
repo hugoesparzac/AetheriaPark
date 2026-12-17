@@ -68,6 +68,33 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         return new DailyRevenueReportResponse(date, revenue.NetAmount, revenue.SaleCount);
     }
 
+    public async Task<OperatorAssignmentsReportResponse> GetOperatorAssignmentsAsync(
+        CancellationToken cancellationToken)
+    {
+        List<ReportOperatorRow> operatorRows =
+            await reportRepository.GetOperatorAssignmentsAsync(cancellationToken);
+        var operators = operatorRows
+            .Select(operatorRow => new OperatorAssignmentResponse(
+                operatorRow.EmployeeId,
+                $"{operatorRow.FirstName} {operatorRow.LastName}",
+                operatorRow.DocumentNumber,
+                operatorRow.Email,
+                operatorRow.Rides.Count,
+                operatorRow.Rides
+                    .Select(ride => new OperatorAssignedRideResponse(
+                        ride.RideId,
+                        ride.Name,
+                        ToRideStatus(ride.IsActive)))
+                    .ToList()))
+            .ToList();
+        int unassignedOperators =
+            operatorRows.Count(operatorRow => operatorRow.Rides.Count == 0);
+        return new OperatorAssignmentsReportResponse(
+            operatorRows.Count,
+            unassignedOperators,
+            operators);
+    }
+
     public async Task<MonthlyRevenueReportResponse> GetMonthlyRevenueAsync(
         int month,
         int year,
@@ -92,10 +119,7 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
     }
 
     private static string ToStatus(ReportRideOptionRow ride) =>
-        (ride.DeletedAt is not null, ride.IsActive) switch
-        {
-            (true, _) => "Removed",
-            (false, true) => "Active",
-            (false, false) => "Inactive",
-        };
+        ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
+
+    private static string ToRideStatus(bool isActive) => isActive ? "Active" : "Inactive";
 }

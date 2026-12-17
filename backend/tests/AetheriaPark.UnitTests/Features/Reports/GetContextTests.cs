@@ -39,30 +39,4 @@ public sealed class GetContextTests
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
-    private sealed class FakeReportRepository : IReportRepository
-    {
-        public List<ReportRideOptionRow> RideOptions { get; set; } = [];
-
-        public Task<List<ReportRideOptionRow>> GetRideOptionsAsync(
-            CancellationToken cancellationToken) =>
-            Task.FromResult(RideOptions);
-
-        public Task<ReportRideOptionRow?> FindRideAsync(
-            Guid rideId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<ReportRideOptionRow?>(null);
-
-        public Task<int> CountDailyTicketsAsync(
-            DateTimeOffset start,
-            DateTimeOffset endExclusive,
-            Guid? rideId,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(0);
-
-        public Task<ReportRevenueRow> GetRevenueAsync(
-            DateTimeOffset start,
-            DateTimeOffset endExclusive,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new ReportRevenueRow(0m, 0));
-    }
 }

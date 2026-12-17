@@ -36,6 +36,29 @@ export interface MonthlyRevenueReport {
   saleCount: number;
 }
 
+export type OperatorAssignedRideStatus = 'Active' | 'Inactive';
+
+export interface OperatorAssignedRide {
+  rideId: string;
+  name: string;
+  status: OperatorAssignedRideStatus;
+}
+
+export interface OperatorAssignment {
+  employeeId: string;
+  fullName: string;
+  documentNumber: string;
+  email: string;
+  assignedRideCount: number;
+  rides: OperatorAssignedRide[];
+}
+
+export interface OperatorAssignmentsReport {
+  totalOperators: number;
+  unassignedOperators: number;
+  operators: OperatorAssignment[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ReportService {
   private readonly http = inject(HttpClient);
@@ -62,5 +85,9 @@ export class ReportService {
     return this.http.get<MonthlyRevenueReport>('/api/reports/monthly-revenue', {
       params: new HttpParams().set('month', month).set('year', year),
     });
+  }
+
+  operatorAssignments(): Observable<OperatorAssignmentsReport> {
+    return this.http.get<OperatorAssignmentsReport>('/api/reports/operator-assignments');
   }
 }

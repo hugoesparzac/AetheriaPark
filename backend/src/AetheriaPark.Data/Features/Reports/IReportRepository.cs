@@ -18,4 +18,7 @@ public interface IReportRepository
         DateTimeOffset start,
         DateTimeOffset endExclusive,
         CancellationToken cancellationToken);
+
+    Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
+        CancellationToken cancellationToken);
 }

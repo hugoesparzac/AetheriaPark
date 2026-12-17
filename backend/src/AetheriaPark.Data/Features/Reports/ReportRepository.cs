@@ -1,3 +1,4 @@
+using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Sales;
 using AetheriaPark.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -69,4 +70,29 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
             .SingleOrDefaultAsync(cancellationToken);
         return revenue ?? new ReportRevenueRow(0m, 0);
     }
+
+    public Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
+        CancellationToken cancellationToken) =>
+        dbContext.Employees
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Where(employee => employee.Role == EmployeeRole.RideOperator)
+            .OrderBy(employee => employee.LastName)
+            .ThenBy(employee => employee.FirstName)
+            .ThenBy(employee => employee.Id)
+            .Select(employee => new ReportOperatorRow(
+                employee.Id,
+                employee.FirstName,
+                employee.LastName,
+                employee.DocumentNumber,
+                employee.Email,
+                employee.RideAssignments
+                    .OrderBy(assignment => assignment.Ride.Name)
+                    .ThenBy(assignment => assignment.Ride.Id)
+                    .Select(assignment => new ReportOperatorRideRow(
+                        assignment.RideId,
+                        assignment.Ride.Name,
+                        assignment.Ride.IsActive))
+                    .ToList()))
+            .ToListAsync(cancellationToken);
 }
