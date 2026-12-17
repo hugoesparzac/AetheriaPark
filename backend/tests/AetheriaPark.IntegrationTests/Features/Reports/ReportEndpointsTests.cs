@@ -421,6 +421,30 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "/api/reports/monthly-revenue?month=12&year=%202026",
         "year",
         "El año no es válido. Debe estar entre 2000 y 2100.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?year=2026",
+        "month",
+        "El mes es obligatorio.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=0&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=13&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12",
+        "year",
+        "El año es obligatorio.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12&year=1999",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12&year=2101",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
     public async Task GetRevenue_RejectsInvalidDateMonthAndYearWithSpanishProblems(
         string path,
         string expectedField,
