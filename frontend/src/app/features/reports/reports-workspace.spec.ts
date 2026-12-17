@@ -1039,6 +1039,80 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+  it('reportsWorkspace_validatesTopBuyerYearRangeAndReloadsWhenMonthChanges', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+    flushTopBuyer(httpMock);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
+
+    // Act: out-of-range year is rejected in the client
+    setInputValue(panel, '#top-buyer-year', '1999');
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(panel.querySelector('.field-error')?.textContent).toContain(
+      'El año debe estar entre 2000 y 2100.'
+    );
+    httpMock.expectNone((request) => request.url === '/api/reports/top-monthly-buyer');
+
+    // Act: a different month reloads the report
+    const monthSelect = panel.querySelector('#top-buyer-month') as HTMLSelectElement;
+    monthSelect.value = '01';
+    monthSelect.dispatchEvent(new Event('change'));
+    setInputValue(panel, '#top-buyer-year', '2025');
+    (panel.querySelector('#top-buyer-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const monthRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-monthly-buyer'
+    );
+    monthRequest.flush({
+      month: 1,
+      year: 2025,
+      buyer: {
+        buyerId: 'buyer-1',
+        fullName: 'Ada Lovelace',
+        documentNumber: 'BUY-001',
+        ticketCount: 2,
+        netAmount: 40.4,
+        status: 'Active',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(monthRequest.request.params.get('month')).toBe('01');
+    expect(monthRequest.request.params.get('year')).toBe('2025');
+    expect(panel.textContent).toContain('Enero de 2025');
+    expect(panel.querySelector('[data-testid="top-buyer-name"]')?.textContent?.trim()).toBe(
+      'Ada Lovelace'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
