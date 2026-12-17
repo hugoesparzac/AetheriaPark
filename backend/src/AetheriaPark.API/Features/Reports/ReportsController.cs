@@ -113,6 +113,42 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    [HttpGet("top-monthly-buyer")]
+    [ProducesResponseType<TopMonthlyBuyerReportResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<TopMonthlyBuyerReportResponse>> GetTopMonthlyBuyer(
+        [FromQuery] string? month,
+        [FromQuery] string? year,
+        CancellationToken cancellationToken)
+    {
+        bool isMonthValid = TryParseMonth(month, out int parsedMonth);
+        bool isYearValid = TryParseYear(year, out int parsedYear);
+        if (!isMonthValid || !isYearValid)
+        {
+            return BadRequest(CreateValidationProblem());
+        }
+
+        TopMonthlyBuyerReportResponse report = await reportService.GetTopMonthlyBuyerAsync(
+            parsedMonth,
+            parsedYear,
+            cancellationToken);
+        return Ok(report);
+    }
+
+    [HttpGet("top-selling-ride")]
+    [ProducesResponseType<TopSellingRideReportResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<TopSellingRideReportResponse>> GetTopSellingRide(
+        CancellationToken cancellationToken)
+    {
+        TopSellingRideReportResponse report =
+            await reportService.GetTopSellingRideToDateAsync(cancellationToken);
+        return Ok(report);
+    }
+
     private bool TryParseReportDate(string? date, out DateOnly parsedDate)
     {
         if (!DateOnly.TryParseExact(

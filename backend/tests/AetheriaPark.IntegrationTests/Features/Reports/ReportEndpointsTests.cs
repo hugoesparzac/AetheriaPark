@@ -45,6 +45,8 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
     [InlineData("/api/reports/daily-revenue?date=2026-12-07")]
     [InlineData("/api/reports/monthly-revenue?month=12&year=2026")]
     [InlineData("/api/reports/operator-assignments")]
+    [InlineData("/api/reports/top-monthly-buyer?month=12&year=2026")]
+    [InlineData("/api/reports/top-selling-ride")]
     public async Task ReportEndpoints_DenyUnauthenticatedAndRideOperatorAccess(string path)
     {
         // Arrange
@@ -419,7 +421,31 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "/api/reports/monthly-revenue?month=12&year=%202026",
         "year",
         "El año no es válido. Debe estar entre 2000 y 2100.")]
-    public async Task GetRevenue_RejectsInvalidDateMonthAndYearWithSpanishProblems(
+    [InlineData(
+        "/api/reports/top-monthly-buyer?year=2026",
+        "month",
+        "El mes es obligatorio.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=0&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=13&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12",
+        "year",
+        "El año es obligatorio.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12&year=1999",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    [InlineData(
+        "/api/reports/top-monthly-buyer?month=12&year=2101",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    public async Task GetReports_RejectInvalidDateMonthAndYearWithSpanishProblems(
         string path,
         string expectedField,
         string expectedMessage)
@@ -444,6 +470,30 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal("Datos inválidos", validationProblem.Title);
         Assert.Equal("Revisa los campos del formulario.", validationProblem.Detail);
         Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
+    }
+
+    [Theory]
+    [InlineData(1, 2000)]
+    [InlineData(12, 2100)]
+    public async Task GetTopMonthlyBuyer_AcceptsBoundaryMonthAndYear(int month, int year)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await GetTopMonthlyBuyerAsync(
+            client,
+            $"month={month}&year={year}");
+
+        // Assert
+        Assert.Equal(month, report.Month);
+        Assert.Equal(year, report.Year);
+        Assert.Null(report.Buyer);
     }
 
     [Fact]
@@ -1067,6 +1117,250 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
                 _ = services.RemoveAll<TimeProvider>();
                 _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(utcNow));
             });
+
+    [Fact]
+    public async Task GetTopMonthlyBuyer_ReturnsTopBuyerForMonthAndEmptyStateWithoutSales()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-101",
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-101",
+            Email = "grace.top.buyer@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 19, 0, 0, TimeSpan.Zero),
+            TotalAmount = 50.50m,
+        };
+        Ticket ticket1 = CreateTicket(saleId, ride.Id, "AP-REPORT-HTTP-0001");
+        Ticket ticket2 = CreateTicket(saleId, ride.Id, "AP-REPORT-HTTP-0002");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(ticket1, ticket2);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await GetTopMonthlyBuyerAsync(
+            client,
+            "month=12&year=2026");
+        TopMonthlyBuyerReportResponse emptyMonth = await GetTopMonthlyBuyerAsync(
+            client,
+            "month=11&year=2026");
+
+        // Assert
+        Assert.Equal(12, report.Month);
+        Assert.Equal(2026, report.Year);
+        Assert.NotNull(report.Buyer);
+        Assert.Equal(buyer.Id, report.Buyer.BuyerId);
+        Assert.Equal("Ada Lovelace", report.Buyer.FullName);
+        Assert.Equal("BUY-REPORT-HTTP-101", report.Buyer.DocumentNumber);
+        Assert.Equal(2, report.Buyer.TicketCount);
+        Assert.Equal(50.50m, report.Buyer.NetAmount);
+        Assert.Equal("Removed", report.Buyer.Status);
+        Assert.Equal(11, emptyMonth.Month);
+        Assert.Equal(2026, emptyMonth.Year);
+        Assert.Null(emptyMonth.Buyer);
+    }
+
+    [Fact]
+    public async Task GetTopSellingRide_ReturnsTopRideUpToNowAndEmptyState()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 16, 3, 30, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-102",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-102",
+            Email = "grace.top.ride@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride splash = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride rueda = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var splashSaleId = Guid.CreateVersion7();
+        Sale splashSale = new()
+        {
+            Id = splashSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 75.75m,
+        };
+        Ticket splashTicket1 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0003");
+        Ticket splashTicket2 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0004");
+        Ticket splashTicket3 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0005");
+        var ruedaSaleId = Guid.CreateVersion7();
+        Sale ruedaSale = new()
+        {
+            Id = ruedaSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 9, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ruedaTicket = CreateTicket(ruedaSaleId, rueda.Id, "AP-REPORT-HTTP-0006");
+        var ruedaFutureSaleId = Guid.CreateVersion7();
+        Sale ruedaFutureSale = new()
+        {
+            Id = ruedaFutureSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 16, 3, 30, 1, TimeSpan.Zero),
+            TotalAmount = 101.00m,
+        };
+        Ticket ruedaFutureTicket1 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0007");
+        Ticket ruedaFutureTicket2 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0008");
+        Ticket ruedaFutureTicket3 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0009");
+        Ticket ruedaFutureTicket4 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0010");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(splash);
+            _ = seed.Rides.Add(rueda);
+            seed.Sales.AddRange(splashSale, ruedaSale, ruedaFutureSale);
+            seed.Tickets.AddRange(
+                splashTicket1,
+                splashTicket2,
+                splashTicket3,
+                ruedaTicket,
+                ruedaFutureTicket1,
+                ruedaFutureTicket2,
+                ruedaFutureTicket3,
+                ruedaFutureTicket4);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using (AetheriaParkDbContext mutate = new(_options))
+        {
+            Ride storedRide = await mutate.Rides.SingleAsync(stored => stored.Id == splash.Id);
+            storedRide.IsActive = false;
+            storedRide.DeletedAt = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+            _ = await mutate.SaveChangesAsync();
+        }
+
+        // Act
+        TopSellingRideReportResponse report = await GetTopSellingRideAsync(client);
+        await using AetheriaParkWebApplicationFactory pastFactory = CreateFactory(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using HttpClient pastClient = pastFactory.CreateClient();
+        pastClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        TopSellingRideReportResponse empty = await GetTopSellingRideAsync(pastClient);
+
+        // Assert
+        Assert.NotNull(report.Ride);
+        Assert.Equal(splash.Id, report.Ride.RideId);
+        Assert.Equal("Splash", report.Ride.Name);
+        Assert.Equal(3, report.Ride.TicketCount);
+        Assert.Equal(75.75m, report.Ride.NetRevenue);
+        Assert.Equal("Removed", report.Ride.Status);
+        Assert.Null(empty.Ride);
+    }
+
+    private static async Task<TopSellingRideReportResponse> GetTopSellingRideAsync(
+        HttpClient client)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/top-selling-ride", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        TopSellingRideReportResponse? report =
+            await response.Content.ReadFromJsonAsync<TopSellingRideReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static async Task<TopMonthlyBuyerReportResponse> GetTopMonthlyBuyerAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/top-monthly-buyer?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        TopMonthlyBuyerReportResponse? report =
+            await response.Content.ReadFromJsonAsync<TopMonthlyBuyerReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
 
     private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
         HttpClient client,

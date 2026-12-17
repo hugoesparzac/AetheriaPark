@@ -118,7 +118,56 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
             revenue.SaleCount);
     }
 
+    public async Task<TopMonthlyBuyerReportResponse> GetTopMonthlyBuyerAsync(
+        int month,
+        int year,
+        CancellationToken cancellationToken)
+    {
+        var firstDay = new DateOnly(year, month, 1);
+        DateTimeOffset start = parkClock
+            .ToParkInstant(firstDay, TimeOnly.MinValue)
+            .ToUniversalTime();
+        DateTimeOffset endExclusive = parkClock
+            .ToParkInstant(firstDay.AddMonths(1), TimeOnly.MinValue)
+            .ToUniversalTime();
+        ReportTopBuyerRow? buyer = await reportRepository.GetTopBuyerAsync(
+            start,
+            endExclusive,
+            cancellationToken);
+        TopBuyerResponse? buyerResponse = buyer is null
+            ? null
+            : new TopBuyerResponse(
+                buyer.BuyerId,
+                $"{buyer.FirstName} {buyer.LastName}",
+                buyer.DocumentNumber,
+                buyer.TicketCount,
+                buyer.NetAmount,
+                buyer.DeletedAt is not null ? "Removed" : "Active");
+        return new TopMonthlyBuyerReportResponse(month, year, buyerResponse);
+    }
+
+    public async Task<TopSellingRideReportResponse> GetTopSellingRideToDateAsync(
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset cutoff = parkClock.Now.ToUniversalTime();
+        ReportTopRideRow? ride = await reportRepository.GetTopSellingRideAsync(
+            cutoff,
+            cancellationToken);
+        TopSellingRideResponse? rideResponse = ride is null
+            ? null
+            : new TopSellingRideResponse(
+                ride.RideId,
+                ride.Name,
+                ride.TicketCount,
+                ride.NetAmount,
+                ToRideStatus(ride));
+        return new TopSellingRideReportResponse(rideResponse);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
+        ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
+
+    private static string ToRideStatus(ReportTopRideRow ride) =>
         ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
 
     private static string ToRideStatus(bool isActive) => isActive ? "Active" : "Inactive";
