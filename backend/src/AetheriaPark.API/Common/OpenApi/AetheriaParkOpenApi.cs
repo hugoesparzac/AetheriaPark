@@ -102,9 +102,7 @@ internal static class AetheriaParkOpenApi
 
     private static SortedSet<OpenApiTag> CreateTags()
     {
-        SortedSet<OpenApiTag> tags = new(
-            Comparer<OpenApiTag>.Create(
-                (left, right) => GetTagRank(left.Name).CompareTo(GetTagRank(right.Name))));
+        SortedSet<OpenApiTag> tags = new(Comparer<OpenApiTag>.Create(CompareTags));
         _ = tags.Add(new OpenApiTag
         {
             Name = "Auth",
@@ -152,6 +150,14 @@ internal static class AetheriaParkOpenApi
         });
 
         return tags;
+    }
+
+    private static int CompareTags(OpenApiTag left, OpenApiTag right)
+    {
+        int rankComparison = GetTagRank(left.Name).CompareTo(GetTagRank(right.Name));
+        return rankComparison != 0
+            ? rankComparison
+            : string.CompareOrdinal(left.Name, right.Name);
     }
 
     private static int GetTagRank(string? name)
@@ -722,19 +728,19 @@ internal static class AetheriaParkOpenApi
         }
         else if (declaringType == typeof(ReportRideOptionResponse))
         {
-            ApplyStatusCodeSchema(schema, propertyName);
+            ApplyRideStatusSchema(schema, propertyName, includeRemoved: true);
         }
         else if (declaringType == typeof(OperatorAssignedRideResponse))
         {
-            ApplyStatusCodeSchema(schema, propertyName);
+            ApplyRideStatusSchema(schema, propertyName, includeRemoved: false);
         }
         else if (declaringType == typeof(TopBuyerResponse))
         {
-            ApplyStatusCodeSchema(schema, propertyName);
+            ApplyBuyerStatusSchema(schema, propertyName);
         }
         else if (declaringType == typeof(TopSellingRideResponse))
         {
-            ApplyStatusCodeSchema(schema, propertyName);
+            ApplyRideStatusSchema(schema, propertyName, includeRemoved: true);
         }
     }
 
@@ -1054,12 +1060,34 @@ internal static class AetheriaParkOpenApi
         }
     }
 
-    private static void ApplyStatusCodeSchema(OpenApiSchema schema, string propertyName)
+    private static void ApplyRideStatusSchema(
+        OpenApiSchema schema,
+        string propertyName,
+        bool includeRemoved)
+    {
+        if (propertyName != "status")
+        {
+            return;
+        }
+
+        if (includeRemoved)
+        {
+            SetStringEnum(schema, "Active", "Inactive", "Removed");
+            schema.Description = "Current ride status.";
+        }
+        else
+        {
+            SetStringEnum(schema, "Active", "Inactive");
+            schema.Description = "Active or inactive assigned ride status.";
+        }
+    }
+
+    private static void ApplyBuyerStatusSchema(OpenApiSchema schema, string propertyName)
     {
         if (propertyName == "status")
         {
-            SetStringEnum(schema, "Active", "Inactive", "Removed");
-            schema.Description = "Current ride or buyer status.";
+            SetStringEnum(schema, "Active", "Removed");
+            schema.Description = "Active or removed buyer status.";
         }
     }
 

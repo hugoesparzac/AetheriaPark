@@ -402,6 +402,10 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
             GetSchemaProperty(GetSchema(root, "EmployeeRequest"), "role"));
         HashSet<string> statusValues = GetEnumValues(
             GetSchemaProperty(GetSchema(root, "ReportRideOptionResponse"), "status"));
+        HashSet<string> operatorRideStatusValues = GetEnumValues(
+            GetSchemaProperty(GetSchema(root, "OperatorAssignedRideResponse"), "status"));
+        HashSet<string> topBuyerStatusValues = GetEnumValues(
+            GetSchemaProperty(GetSchema(root, "TopBuyerResponse"), "status"));
         HashSet<string> pagedRequired =
             GetRequiredProperties(GetSchema(root, "PagedResultOfBuyerResponse"));
         JsonElement loginToken = GetSchemaProperty(GetSchema(root, "LoginResponse"), "token");
@@ -431,6 +435,14 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Contains("Active", statusValues);
         Assert.Contains("Inactive", statusValues);
         Assert.Contains("Removed", statusValues);
+        Assert.Equal(2, operatorRideStatusValues.Count);
+        Assert.Contains("Active", operatorRideStatusValues);
+        Assert.Contains("Inactive", operatorRideStatusValues);
+        Assert.DoesNotContain("Removed", operatorRideStatusValues);
+        Assert.Equal(2, topBuyerStatusValues.Count);
+        Assert.Contains("Active", topBuyerStatusValues);
+        Assert.Contains("Removed", topBuyerStatusValues);
+        Assert.DoesNotContain("Inactive", topBuyerStatusValues);
         Assert.Contains("totalPages", pagedRequired);
         Assert.False(
             string.IsNullOrWhiteSpace(GetRequiredProperty(loginToken, "description").GetString()));
