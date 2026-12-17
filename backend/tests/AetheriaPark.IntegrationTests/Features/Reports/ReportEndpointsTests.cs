@@ -838,6 +838,41 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Empty(unassignedOperator.Rides);
     }
 
+    [Fact]
+    public async Task GetOperatorAssignments_WhenNoActiveOperators_ReturnsZeroTotalsAndEmptyList()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Employee removedOperator = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Alan",
+            LastName = "Turing",
+            DocumentNumber = "EMP-STAFF-201",
+            Email = "alan.empty@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Employees.Add(removedOperator);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        OperatorAssignmentsReportResponse report = await GetOperatorAssignmentsAsync(client);
+
+        // Assert
+        Assert.Equal(0, report.TotalOperators);
+        Assert.Equal(0, report.UnassignedOperators);
+        Assert.Empty(report.Operators);
+    }
+
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
         new(
             fixture,
