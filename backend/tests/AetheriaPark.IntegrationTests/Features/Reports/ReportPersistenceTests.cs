@@ -378,6 +378,90 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(1, deactivatedRideCount);
     }
 
+    [Fact]
+    public async Task GetRevenueAsync_UsesInclusiveStartAndExclusiveEnd()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-005",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-005",
+            Email = "grace.boundaries@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        (Sale BeforeStart, Sale AtStart, Sale BeforeEnd, Sale AtEnd) sales = (
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 7, 5, 59, 59, TimeSpan.Zero),
+                10.00m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+                20.00m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 8, 5, 59, 59, TimeSpan.Zero),
+                30.00m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+                40.00m));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            seed.Sales.AddRange(
+                sales.BeforeStart,
+                sales.AtStart,
+                sales.BeforeEnd,
+                sales.AtEnd);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        ReportRevenueRow revenue = await repository.GetRevenueAsync(
+            new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(50.00m, revenue.NetAmount);
+        Assert.Equal(2, revenue.SaleCount);
+    }
+
+    private static Sale CreateSale(
+        Guid buyerId,
+        Guid employeeId,
+        DateTimeOffset saleDate,
+        decimal totalAmount)
+    {
+        Sale sale = new()
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyerId,
+            EmployeeId = employeeId,
+            SaleDate = saleDate,
+            TotalAmount = totalAmount,
+        };
+        return sale;
+    }
+
     private static (Sale Sale, Ticket Ticket) CreateSale(
         Guid buyerId,
         Guid employeeId,
