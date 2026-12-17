@@ -424,6 +424,65 @@ describe('ReportsWorkspace', () => {
     expect(root.textContent).toContain('Enero de 2025');
     httpMock.verify();
   });
+
+  it('reportsWorkspace_validatesMonthlyYearRangeAndShowsRevenueBackendErrorsInSpanish', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-14',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-14', rideId: null, rideName: null, count: 0 });
+    flushAutoReports(httpMock);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const monthlyPanel = root.querySelector(
+      '[aria-labelledby="monthly-revenue-title"]'
+    ) as HTMLElement;
+
+    // Act: out-of-range year is rejected in the client
+    setInputValue(root, '#monthly-revenue-year', '1999');
+    (root.querySelector('#monthly-revenue-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(monthlyPanel.querySelector('.field-error')?.textContent).toContain(
+      'El año debe estar entre 2000 y 2100.'
+    );
+    httpMock.expectNone((request) => request.url === '/api/reports/monthly-revenue');
+
+    // Act: a backend validation problem is surfaced in Spanish
+    setInputValue(root, '#monthly-revenue-year', '2026');
+    (root.querySelector('#monthly-revenue-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const badRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/monthly-revenue'
+    );
+    badRequest.flush(
+      {
+        title: 'Datos inválidos',
+        detail: 'Revisa los campos del formulario.',
+        status: 400,
+        errors: { month: ['El mes no es válido. Debe estar entre 1 y 12.'] },
+      },
+      { status: 400, statusText: 'Bad Request' }
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(monthlyPanel.querySelector('.form-error')?.textContent).toContain(
+      'El mes no es válido. Debe estar entre 1 y 12.'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
