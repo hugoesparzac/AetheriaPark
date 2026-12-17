@@ -1,0 +1,772 @@
+using System.Text.Json.Nodes;
+using AetheriaPark.API.Features.Auth;
+using AetheriaPark.Business.Common;
+using AetheriaPark.Business.Features.Auth;
+using AetheriaPark.Business.Features.Buyers;
+using AetheriaPark.Business.Features.Employees;
+using AetheriaPark.Business.Features.Reports;
+using AetheriaPark.Business.Features.Rides;
+using AetheriaPark.Business.Features.Sales;
+using AetheriaPark.Business.Features.Tickets;
+using AetheriaPark.Business.Features.Users;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace AetheriaPark.API.Common.OpenApi;
+
+internal static class AetheriaParkOpenApi
+{
+    public static void Configure(OpenApiOptions options)
+    {
+        _ = options.AddDocumentTransformer(AddBearerSecurity);
+        _ = options.AddOperationTransformer(TransformOperation);
+        _ = options.AddSchemaTransformer(TransformSchema);
+    }
+
+    private static Task AddBearerSecurity(
+        OpenApiDocument document,
+        OpenApiDocumentTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "JWT Bearer token issued by /api/auth/login.",
+        };
+        document.Security ??= [];
+        document.Security.Add(new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference("Bearer", document, null)] = [],
+        });
+
+        return Task.CompletedTask;
+    }
+
+    private static Task TransformOperation(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        bool allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
+            .OfType<AllowAnonymousAttribute>()
+            .Any();
+        if (allowsAnonymous)
+        {
+            // An empty array removes the document-level Bearer requirement.
+            operation.Security = [];
+        }
+
+        MarkRequestBodyRequired(operation);
+        ApplyQueryParameterMetadata(operation);
+
+        return Task.CompletedTask;
+    }
+
+    private static void MarkRequestBodyRequired(OpenApiOperation operation)
+    {
+        if (operation.RequestBody is not OpenApiRequestBody requestBody)
+        {
+            return;
+        }
+
+        requestBody.Required = true;
+        IDictionary<string, OpenApiMediaType>? content = requestBody.Content;
+        if (content is null
+            || !content.TryGetValue("application/json", out OpenApiMediaType? mediaType)
+            || mediaType is null)
+        {
+            return;
+        }
+
+        content.Clear();
+        content["application/json"] = mediaType;
+
+        if (mediaType.Schema is not OpenApiSchema schema
+            || schema.OneOf is not { Count: > 0 } oneOf)
+        {
+            return;
+        }
+
+        IOpenApiSchema[] nonNullSchemas =
+            [.. oneOf.Where(candidate => !IsNullSchema(candidate))];
+        if (nonNullSchemas.Length == 1)
+        {
+            mediaType.Schema = nonNullSchemas[0];
+        }
+    }
+
+    private static void ApplyQueryParameterMetadata(OpenApiOperation operation)
+    {
+        if (operation.Parameters is null)
+        {
+            return;
+        }
+
+        foreach (IOpenApiParameter parameter in operation.Parameters)
+        {
+            if (parameter is not OpenApiParameter concreteParameter
+                || concreteParameter.In != ParameterLocation.Query)
+            {
+                continue;
+            }
+
+            switch (concreteParameter.Name)
+            {
+                case "date":
+                    concreteParameter.Required = true;
+                    concreteParameter.Description = "Park-local date in yyyy-MM-dd format.";
+                    break;
+                case "month":
+                    concreteParameter.Required = true;
+                    concreteParameter.Description = "Month number from 1 to 12.";
+                    break;
+                case "year":
+                    concreteParameter.Required = true;
+                    concreteParameter.Description = "Year from 2000 to 2100.";
+                    break;
+                case "page":
+                    concreteParameter.Description = "Page number, starting at 1.";
+                    break;
+                case "pageSize":
+                    concreteParameter.Description = "Page size. Allowed values: 10, 30, or 100.";
+                    break;
+                case "search":
+                    concreteParameter.Description =
+                        "Optional search term. Trimmed and limited to 255 characters.";
+                    break;
+                case "rideId":
+                    concreteParameter.Description = "Ride identifier. Must be a valid GUID.";
+                    break;
+            }
+        }
+    }
+
+    private static Task TransformSchema(
+        OpenApiSchema schema,
+        OpenApiSchemaTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.ParameterDescription is { } parameterDescription)
+        {
+            ApplyParameterSchema(schema, parameterDescription.Name);
+        }
+
+        if (context.JsonPropertyInfo is { } propertyInfo)
+        {
+            ApplyPropertySchema(schema, propertyInfo.DeclaringType, propertyInfo.Name);
+        }
+        else
+        {
+            ApplyTypeSchema(schema, context.JsonTypeInfo.Type);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static void ApplyParameterSchema(OpenApiSchema schema, string? parameterName)
+    {
+        switch (parameterName)
+        {
+            case "page":
+                schema.Format = "int32";
+                schema.Minimum = "1";
+                break;
+            case "pageSize":
+                schema.Format = "int32";
+                SetIntegerEnum(schema, 10, 30, 100);
+                break;
+            case "search":
+                schema.MaxLength = 255;
+                break;
+            case "date":
+                schema.Format = "date";
+                break;
+            case "month":
+                schema.Type = JsonSchemaType.Integer;
+                schema.Format = "int32";
+                schema.Minimum = "1";
+                schema.Maximum = "12";
+                break;
+            case "year":
+                schema.Type = JsonSchemaType.Integer;
+                schema.Format = "int32";
+                schema.Minimum = "2000";
+                schema.Maximum = "2100";
+                break;
+            case "rideId":
+                schema.Format = "uuid";
+                break;
+        }
+    }
+
+    private static void ApplyPropertySchema(
+        OpenApiSchema schema,
+        Type? declaringType,
+        string propertyName)
+    {
+        if (declaringType == typeof(SignInRequest))
+        {
+            ApplySignInRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(LoginResponse))
+        {
+            ApplyLoginResponseSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(CurrentUserResponse))
+        {
+            ApplyRoleSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(BuyerRequest))
+        {
+            ApplyBuyerRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(EmployeeRequest))
+        {
+            ApplyEmployeeRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(EmployeeResponse))
+        {
+            ApplyRoleSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(EmployeeOptionResponse))
+        {
+            ApplyRoleSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(RideRequest))
+        {
+            ApplyRideRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(RideScheduleRequest))
+        {
+            ApplyRideScheduleRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(RideScheduleResponse))
+        {
+            ApplyRideScheduleResponseSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(UserCreateRequest))
+        {
+            ApplyUserCreateRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(UserUpdateRequest))
+        {
+            ApplyUserUpdateRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(UserStatusRequest))
+        {
+            ApplyUserStatusRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(UserResponse))
+        {
+            ApplyRoleSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(SaleRequest))
+        {
+            ApplySaleRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(SaleTicketRequest))
+        {
+            ApplySaleTicketRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(SaleTicketRescheduleRequest))
+        {
+            ApplySaleTicketRescheduleRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(TicketCheckInRequest))
+        {
+            ApplyTicketCheckInRequestSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(ReportRideOptionResponse))
+        {
+            ApplyStatusCodeSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(OperatorAssignedRideResponse))
+        {
+            ApplyStatusCodeSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(TopBuyerResponse))
+        {
+            ApplyStatusCodeSchema(schema, propertyName);
+        }
+        else if (declaringType == typeof(TopSellingRideResponse))
+        {
+            ApplyStatusCodeSchema(schema, propertyName);
+        }
+    }
+
+    private static void ApplySignInRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "username":
+                ApplyString(schema, maxLength: 50, description: "Login username.");
+                break;
+            case "password":
+                ApplyString(schema, maxLength: 128, description: "Account password.");
+                break;
+        }
+    }
+
+    private static void ApplyLoginResponseSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "token":
+                schema.Description =
+                    "JWT Bearer token. Paste it into the Scalar Authentication panel.";
+                break;
+            case "employeeName":
+                schema.Description = "Employee full name.";
+                break;
+            case "role":
+                SetStringEnum(schema, "Admin", "RideOperator");
+                schema.Description = "Employee role.";
+                break;
+        }
+    }
+
+    private static void ApplyBuyerRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "firstName":
+                ApplyString(
+                    schema,
+                    maxLength: 100,
+                    description: "Buyer first name. Trimmed; maximum 100 characters.");
+                break;
+            case "lastName":
+                ApplyString(
+                    schema,
+                    maxLength: 100,
+                    description: "Buyer last name. Trimmed; maximum 100 characters.");
+                break;
+            case "documentNumber":
+                ApplyString(
+                    schema,
+                    maxLength: 30,
+                    description: "Unique document number among active buyers.");
+                break;
+            case "email":
+                ApplyString(
+                    schema,
+                    maxLength: 255,
+                    format: "email",
+                    description: "Optional valid email address.");
+                break;
+            case "phone":
+                ApplyString(
+                    schema,
+                    maxLength: 30,
+                    description: "Optional contact phone number.");
+                break;
+        }
+    }
+
+    private static void ApplyEmployeeRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "firstName":
+                ApplyString(
+                    schema,
+                    maxLength: 100,
+                    description: "Employee first name. Trimmed; maximum 100 characters.");
+                break;
+            case "lastName":
+                ApplyString(
+                    schema,
+                    maxLength: 100,
+                    description: "Employee last name. Trimmed; maximum 100 characters.");
+                break;
+            case "documentNumber":
+                ApplyString(
+                    schema,
+                    maxLength: 30,
+                    description: "Unique document number among active employees.");
+                break;
+            case "email":
+                ApplyString(
+                    schema,
+                    maxLength: 255,
+                    format: "email",
+                    description: "Unique employee email address.");
+                break;
+            case "phone":
+                ApplyString(
+                    schema,
+                    maxLength: 30,
+                    description: "Optional contact phone number.");
+                break;
+            case "role":
+                SetStringEnum(schema, "Admin", "RideOperator");
+                schema.Description =
+                    "Staff role. Admin has full catalog and reporting access; "
+                    + "RideOperator is limited to assigned rides.";
+                break;
+            case "rideIds":
+                schema.Description =
+                    "Ride assignments for RideOperator employees. Ignored for Admin.";
+                break;
+        }
+    }
+
+    private static void ApplyRideRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "name":
+                ApplyString(
+                    schema,
+                    maxLength: 100,
+                    description: "Ride name. Trimmed and unique among active rides.");
+                break;
+            case "description":
+                ApplyString(
+                    schema,
+                    maxLength: 500,
+                    description: "Optional ride description.");
+                break;
+            case "ticketPrice":
+                schema.ExclusiveMinimum = "0";
+                schema.Maximum = "99999999.99";
+                schema.MultipleOf = 0.01m;
+                schema.Description =
+                    "Ticket price in the park currency. Greater than zero, "
+                    + "at most 99,999,999.99, and at most two decimal places.";
+                break;
+            case "isActive":
+                schema.Description = "Defaults to true.";
+                break;
+        }
+    }
+
+    private static void ApplyRideScheduleRequestSchema(
+        OpenApiSchema schema,
+        string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "dayOfWeek":
+                schema.Minimum = "0";
+                schema.Maximum = "6";
+                SetIntegerEnum(schema, 0, 1, 2, 3, 4, 5, 6);
+                schema.Description =
+                    "Day of week from Sunday (0) to Saturday (6). "
+                    + "Omit or set null for a daily schedule.";
+                break;
+            case "startTime":
+                schema.Description = "Park-local schedule start time.";
+                break;
+            case "endTime":
+                schema.Description = "Park-local schedule end time.";
+                break;
+            case "slotDurationMinutes":
+                schema.Minimum = "1";
+                schema.Description = "Fixed slot duration in minutes.";
+                break;
+            case "slotCapacity":
+                schema.Minimum = "1";
+                schema.Description = "Capacity per fixed-duration slot.";
+                break;
+        }
+    }
+
+    private static void ApplyRideScheduleResponseSchema(
+        OpenApiSchema schema,
+        string propertyName)
+    {
+        if (propertyName == "dayOfWeek")
+        {
+            SetIntegerEnum(schema, 0, 1, 2, 3, 4, 5, 6);
+            schema.Description =
+                "Day of week from Sunday (0) to Saturday (6); null means daily.";
+        }
+    }
+
+    private static void ApplyUserCreateRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "username":
+                ApplyString(
+                    schema,
+                    maxLength: 50,
+                    description: "Unique login username.");
+                break;
+            case "password":
+                ApplyPassword(schema);
+                break;
+            case "isActive":
+                RemoveNullType(schema);
+                schema.Description = "Whether the account is active. Required.";
+                break;
+        }
+    }
+
+    private static void ApplyUserUpdateRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "username":
+                ApplyString(
+                    schema,
+                    maxLength: 50,
+                    description: "Unique login username.");
+                break;
+            case "password":
+                ApplyPassword(schema);
+                schema.Description =
+                    "Optional. Leave blank or null to keep the current password.";
+                break;
+            case "isActive":
+                RemoveNullType(schema);
+                schema.Description = "Whether the account is active. Required.";
+                break;
+        }
+    }
+
+    private static void ApplyUserStatusRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        if (propertyName == "isActive")
+        {
+            RemoveNullType(schema);
+            schema.Description = "Whether the account is active. Required.";
+        }
+    }
+
+    private static void ApplySaleRequestSchema(OpenApiSchema schema, string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "buyerId":
+                schema.Description = "Buyer identifier.";
+                break;
+            case "tickets":
+                schema.MinItems = 1;
+                schema.MaxItems = 50;
+                schema.Description = "Tickets to purchase; between 1 and 50.";
+                break;
+        }
+    }
+
+    private static void ApplySaleTicketRequestSchema(
+        OpenApiSchema schema,
+        string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "usageDate":
+                schema.Description =
+                    "Park-local usage date within the 7-day purchase window.";
+                break;
+            case "usageTime":
+                schema.Description =
+                    "Slot start time aligned to the ride's fixed slot duration.";
+                break;
+        }
+    }
+
+    private static void ApplySaleTicketRescheduleRequestSchema(
+        OpenApiSchema schema,
+        string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "usageDate":
+                schema.Description = "New park-local usage date.";
+                break;
+            case "usageTime":
+                RemoveNullType(schema);
+                schema.Description =
+                    "New slot start time. Required; midnight 00:00 is valid.";
+                break;
+        }
+    }
+
+    private static void ApplyTicketCheckInRequestSchema(
+        OpenApiSchema schema,
+        string propertyName)
+    {
+        switch (propertyName)
+        {
+            case "rideId":
+                schema.Description = "Ride station selected by the operator.";
+                break;
+            case "ticketCode":
+                schema.MaxLength = 32;
+                schema.Description =
+                    "Ticket code. Trimmed and matched case-insensitively.";
+                break;
+        }
+    }
+
+    private static void ApplyRoleSchema(OpenApiSchema schema, string propertyName)
+    {
+        if (propertyName == "role")
+        {
+            SetStringEnum(schema, "Admin", "RideOperator");
+            schema.Description = "Employee role.";
+        }
+    }
+
+    private static void ApplyStatusCodeSchema(OpenApiSchema schema, string propertyName)
+    {
+        if (propertyName == "status")
+        {
+            SetStringEnum(schema, "Active", "Inactive", "Removed");
+            schema.Description = "Current ride or buyer status.";
+        }
+    }
+
+    private static void ApplyTypeSchema(OpenApiSchema schema, Type type)
+    {
+        if (type == typeof(SignInRequest))
+        {
+            SetExample(schema, OpenApiExamples.SignInRequest());
+        }
+        else if (type == typeof(LoginResponse))
+        {
+            SetExample(schema, OpenApiExamples.LoginResponse());
+        }
+        else if (type == typeof(BuyerRequest))
+        {
+            RemoveRequired(schema, "email", "phone");
+            SetExample(schema, OpenApiExamples.BuyerRequest());
+        }
+        else if (type == typeof(EmployeeRequest))
+        {
+            RemoveRequired(schema, "phone");
+            SetExample(schema, OpenApiExamples.EmployeeRequest());
+        }
+        else if (type == typeof(RideRequest))
+        {
+            RemoveRequired(schema, "description");
+            SetExample(schema, OpenApiExamples.RideRequest());
+        }
+        else if (type == typeof(RideScheduleRequest))
+        {
+            RemoveRequired(schema, "dayOfWeek");
+            SetExample(schema, OpenApiExamples.RideScheduleRequest());
+        }
+        else if (type == typeof(UserUpdateRequest))
+        {
+            RemoveRequired(schema, "password");
+        }
+        else if (type == typeof(SaleRequest))
+        {
+            SetExample(schema, OpenApiExamples.SaleRequest());
+        }
+        else if (type == typeof(TicketCheckInRequest))
+        {
+            SetExample(schema, OpenApiExamples.TicketCheckInRequest());
+        }
+        else if (type == typeof(DailyRevenueReportResponse))
+        {
+            SetExample(schema, OpenApiExamples.DailyRevenueReportResponse());
+        }
+        else if (type == typeof(TopMonthlyBuyerReportResponse))
+        {
+            SetExample(schema, OpenApiExamples.TopMonthlyBuyerReportResponse());
+        }
+        else if (type == typeof(TopSellingRideReportResponse))
+        {
+            SetExample(schema, OpenApiExamples.TopSellingRideReportResponse());
+        }
+        else if (type == typeof(ValidationProblemDetails))
+        {
+            SetExample(schema, OpenApiExamples.ValidationProblemDetails());
+        }
+        else if (type == typeof(ProblemDetails))
+        {
+            SetExample(schema, OpenApiExamples.ProblemDetails());
+        }
+        else if (type.IsGenericType
+            && type.GetGenericTypeDefinition() == typeof(PagedResult<>))
+        {
+            AddRequired(schema, "totalPages");
+        }
+    }
+
+    private static void ApplyPassword(OpenApiSchema schema)
+    {
+        schema.MinLength = 8;
+        schema.MaxLength = 128;
+        schema.Description =
+            "Password with 8-128 characters, including uppercase, lowercase, "
+            + "digit, and special character.";
+    }
+
+    private static void ApplyString(
+        OpenApiSchema schema,
+        int? maxLength = null,
+        int? minLength = null,
+        string? format = null,
+        string? description = null)
+    {
+        if (maxLength is not null)
+        {
+            schema.MaxLength = maxLength;
+        }
+
+        if (minLength is not null)
+        {
+            schema.MinLength = minLength;
+        }
+
+        if (format is not null)
+        {
+            schema.Format = format;
+        }
+
+        if (description is not null)
+        {
+            schema.Description = description;
+        }
+    }
+
+    private static void RemoveNullType(OpenApiSchema schema)
+    {
+        if (schema.Type is JsonSchemaType type)
+        {
+            schema.Type = type & ~JsonSchemaType.Null;
+        }
+    }
+
+    private static void SetStringEnum(OpenApiSchema schema, params string[] values) =>
+        schema.Enum = [.. values.Select(value => (JsonNode)JsonValue.Create(value)!)];
+
+    private static void SetIntegerEnum(OpenApiSchema schema, params int[] values) =>
+        schema.Enum = [.. values.Select(value => (JsonNode)JsonValue.Create(value)!)];
+
+    private static void RemoveRequired(OpenApiSchema schema, params string[] propertyNames)
+    {
+        if (schema.Required is null)
+        {
+            return;
+        }
+
+        foreach (string propertyName in propertyNames)
+        {
+            _ = schema.Required.Remove(propertyName);
+        }
+    }
+
+    private static void AddRequired(OpenApiSchema schema, string propertyName)
+    {
+        schema.Required ??= new HashSet<string>(StringComparer.Ordinal);
+        _ = schema.Required.Add(propertyName);
+    }
+
+    private static void SetExample(OpenApiSchema schema, JsonNode example) =>
+        schema.Examples = [example];
+
+    private static bool IsNullSchema(IOpenApiSchema schema) =>
+        schema is OpenApiSchema concrete && concrete.Type == JsonSchemaType.Null;
+}

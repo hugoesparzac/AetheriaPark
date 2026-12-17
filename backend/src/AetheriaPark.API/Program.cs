@@ -4,15 +4,14 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using AetheriaPark.API.Common;
+using AetheriaPark.API.Common.OpenApi;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -233,40 +232,7 @@ try
                 cancellationToken);
         };
     });
-    _ = builder.Services.AddOpenApi(options =>
-    {
-        _ = options.AddDocumentTransformer((document, _, _) =>
-        {
-            document.Components ??= new OpenApiComponents();
-            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                BearerFormat = "JWT",
-                Description = "JWT Bearer token issued by /api/auth/login.",
-            };
-            document.Security ??= [];
-            document.Security.Add(new OpenApiSecurityRequirement
-            {
-                [new OpenApiSecuritySchemeReference("Bearer", document, null)] = [],
-            });
-            return Task.CompletedTask;
-        });
-        _ = options.AddOperationTransformer((operation, context, _) =>
-        {
-            bool allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
-                .OfType<AllowAnonymousAttribute>()
-                .Any();
-            if (allowsAnonymous)
-            {
-                // An empty array removes the document-level Bearer requirement.
-                operation.Security = [];
-            }
-
-            return Task.CompletedTask;
-        });
-    });
+    _ = builder.Services.AddOpenApi(AetheriaParkOpenApi.Configure);
 
     WebApplication app = builder.Build();
 

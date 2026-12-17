@@ -375,8 +375,8 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
             GetRequiredProperties(GetSchema(root, "PagedResultOfBuyerResponse"));
         JsonElement loginToken = GetSchemaProperty(GetSchema(root, "LoginResponse"), "token");
         JsonElement ticketCheckIn = GetSchema(root, "TicketCheckInRequest");
-        JsonElement signInExample = GetRequiredProperty(GetSchema(root, "SignInRequest"), "example");
-        JsonElement loginExample = GetRequiredProperty(GetSchema(root, "LoginResponse"), "example");
+        JsonElement signInExample = GetSchemaExample(GetSchema(root, "SignInRequest"));
+        JsonElement loginExample = GetSchemaExample(GetSchema(root, "LoginResponse"));
 
         // Assert
         Assert.DoesNotContain("email", buyerRequired);
@@ -486,6 +486,13 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
     {
         JsonElement properties = GetRequiredProperty(schema, "properties");
         return GetRequiredProperty(properties, propertyName);
+    }
+
+    private static JsonElement GetSchemaExample(JsonElement schema)
+    {
+        JsonElement examples = GetRequiredProperty(schema, "examples");
+        Assert.True(examples.GetArrayLength() > 0, "Schema must include at least one example.");
+        return examples[0];
     }
 
     private static JsonElement GetRequiredProperty(JsonElement element, string propertyName)
