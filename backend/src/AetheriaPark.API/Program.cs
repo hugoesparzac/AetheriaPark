@@ -4,15 +4,14 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using AetheriaPark.API.Common;
+using AetheriaPark.API.Common.OpenApi;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -173,6 +172,24 @@ try
                     identity.AddClaim(new Claim("role", user.Role.ToString()));
                     identity.AddClaim(new Claim("name", user.EmployeeName));
                 },
+                OnChallenge = async context =>
+                {
+                    context.HandleResponse();
+                    context.Response.Headers["WWW-Authenticate"] = "Bearer";
+                    await WriteProblemDetailsAsync(
+                        context.HttpContext,
+                        StatusCodes.Status401Unauthorized,
+                        "No autorizado",
+                        "Debes iniciar sesión para acceder a este recurso.");
+                },
+                OnForbidden = async context =>
+                {
+                    await WriteProblemDetailsAsync(
+                        context.HttpContext,
+                        StatusCodes.Status403Forbidden,
+                        "Acceso denegado",
+                        "No tienes permisos para acceder a este recurso.");
+                },
             };
         });
     _ = builder.Services.AddAuthorization();
@@ -233,47 +250,24 @@ try
                 cancellationToken);
         };
     });
-    _ = builder.Services.AddOpenApi(options =>
-    {
-        _ = options.AddDocumentTransformer((document, _, _) =>
-        {
-            document.Components ??= new OpenApiComponents();
-            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                BearerFormat = "JWT",
-                Description = "JWT Bearer token issued by /api/auth/login.",
-            };
-            document.Security ??= [];
-            document.Security.Add(new OpenApiSecurityRequirement
-            {
-                [new OpenApiSecuritySchemeReference("Bearer", document, null)] = [],
-            });
-            return Task.CompletedTask;
-        });
-        _ = options.AddOperationTransformer((operation, context, _) =>
-        {
-            bool allowsAnonymous = context.Description.ActionDescriptor.EndpointMetadata
-                .OfType<AllowAnonymousAttribute>()
-                .Any();
-            if (allowsAnonymous)
-            {
-                // An empty array removes the document-level Bearer requirement.
-                operation.Security = [];
-            }
-
-            return Task.CompletedTask;
-        });
-    });
+    _ = builder.Services.AddOpenApi(AetheriaParkOpenApi.Configure);
 
     WebApplication app = builder.Build();
 
-    if (app.Environment.IsDevelopment())
+    // Integration tests validate the generated contract in the Testing environment.
+    if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
     {
         _ = app.MapOpenApi();
-        _ = app.MapScalarApiReference();
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
+        _ = app.MapScalarApiReference(options => options
+            .WithTitle("AetheriaPark API")
+            .AddPreferredSecuritySchemes(["Bearer"])
+            .WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient)
+            .WithDefaultOpenFirstTag(true)
+            .EnablePersistentAuthentication());
     }
 
     // Request logging must wrap the exception handler so handled domain errors keep their real status.
@@ -323,6 +317,28 @@ catch (Exception exception)
 finally
 {
     await Log.CloseAndFlushAsync();
+}
+
+
+static async Task WriteProblemDetailsAsync(
+    HttpContext httpContext,
+    int statusCode,
+    string title,
+    string detail)
+{
+    IProblemDetailsService problemDetailsService = httpContext.RequestServices
+        .GetRequiredService<IProblemDetailsService>();
+    httpContext.Response.StatusCode = statusCode;
+    _ = await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+    {
+        HttpContext = httpContext,
+        ProblemDetails = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+            Detail = detail,
+        },
+    });
 }
 
 

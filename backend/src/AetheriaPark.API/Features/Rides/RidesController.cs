@@ -13,6 +13,12 @@ public sealed class RidesController(
     RideService rideService,
     RideRequestValidator rideRequestValidator) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// List rides visible to the current role.
+    /// </summary>
+    /// <remarks>
+    /// Admins see the catalog; RideOperators see only assigned rides.
+    /// </remarks>
     [HttpGet]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<PagedResult<RideResponse>>(StatusCodes.Status200OK)]
@@ -37,6 +43,12 @@ public sealed class RidesController(
         return Ok(rides);
     }
 
+    /// <summary>
+    /// List ride options for selection controls.
+    /// </summary>
+    /// <remarks>
+    /// Admin only; unpaged.
+    /// </remarks>
     [HttpGet("options")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType<RideOptionResponse[]>(StatusCodes.Status200OK)]
@@ -48,6 +60,12 @@ public sealed class RidesController(
         return Ok(options);
     }
 
+    /// <summary>
+    /// Get a ride by identifier.
+    /// </summary>
+    /// <remarks>
+    /// RideOperators can only read assigned rides.
+    /// </remarks>
     [HttpGet("{id:guid}")]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
@@ -65,6 +83,13 @@ public sealed class RidesController(
         return Ok(ride);
     }
 
+    /// <summary>
+    /// Create a ride.
+    /// </summary>
+    /// <remarks>
+    /// Name is unique ignoring case among active rides; price must be positive
+    /// with at most two decimal places.
+    /// </remarks>
     [HttpPost]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status201Created)]
@@ -87,6 +112,12 @@ public sealed class RidesController(
             response);
     }
 
+    /// <summary>
+    /// Update a ride.
+    /// </summary>
+    /// <remarks>
+    /// RideOperators can only edit assigned rides.
+    /// </remarks>
     [HttpPut("{id:guid}")]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideResponse>(StatusCodes.Status200OK)]
@@ -115,6 +146,12 @@ public sealed class RidesController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Soft-delete a ride.
+    /// </summary>
+    /// <remarks>
+    /// Clears active operator assignments and soft-deletes active schedules.
+    /// </remarks>
     [HttpDelete("{id:guid}")]
     [Authorize(Roles = "Admin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

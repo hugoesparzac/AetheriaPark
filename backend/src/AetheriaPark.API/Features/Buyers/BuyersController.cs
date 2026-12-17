@@ -15,6 +15,13 @@ public sealed class BuyersController(
 {
     private const int MaxSearchLength = 255;
 
+    /// <summary>
+    /// List buyers with pagination and optional search.
+    /// </summary>
+    /// <remarks>
+    /// Admin only. Search matches name, document, email, or phone; the term is
+    /// trimmed and limited to 255 characters.
+    /// </remarks>
     [HttpGet]
     [ProducesResponseType<PagedResult<BuyerResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -48,6 +55,9 @@ public sealed class BuyersController(
         return Ok(buyers);
     }
 
+    /// <summary>
+    /// Get a buyer by identifier.
+    /// </summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -61,6 +71,12 @@ public sealed class BuyersController(
         return Ok(buyer);
     }
 
+    /// <summary>
+    /// Create a buyer.
+    /// </summary>
+    /// <remarks>
+    /// Document number must be unique among active buyers, ignoring case.
+    /// </remarks>
     [HttpPost]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -84,6 +100,12 @@ public sealed class BuyersController(
             response);
     }
 
+    /// <summary>
+    /// Update a buyer.
+    /// </summary>
+    /// <remarks>
+    /// Document number must remain unique among active buyers, ignoring case.
+    /// </remarks>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<BuyerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -110,6 +132,12 @@ public sealed class BuyersController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Soft-delete a buyer.
+    /// </summary>
+    /// <remarks>
+    /// Historical sales and tickets retain the buyer reference.
+    /// </remarks>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

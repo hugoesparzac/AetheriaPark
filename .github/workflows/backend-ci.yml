@@ -71,5 +71,6 @@ jobs:
       - name: Build
         run: dotnet build AetheriaPark.slnx --no-restore --configuration Release
 
-      - name: Run Tests
+      # Includes the OpenAPI contract guardrail (OpenApiDocumentTests).
+      - name: Run Tests (including OpenAPI contract)
         run: dotnet test AetheriaPark.slnx --no-build --configuration Release --verbosity normal

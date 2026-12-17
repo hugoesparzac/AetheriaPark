@@ -12,6 +12,9 @@ public sealed class TicketsController(
     TicketCheckInService ticketCheckInService,
     TicketCheckInRequestValidator ticketCheckInRequestValidator) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// List the operator's active stations for check-in.
+    /// </summary>
     [HttpGet("check-in/rides")]
     [ProducesResponseType<TicketCheckInRideResponse[]>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -28,6 +31,13 @@ public sealed class TicketsController(
         return Ok(rides);
     }
 
+    /// <summary>
+    /// Check in a visitor by ticket code.
+    /// </summary>
+    /// <remarks>
+    /// Valid only on the current park date inside the scheduled fixed-duration
+    /// slot. Duplicate check-ins conflict.
+    /// </remarks>
     [HttpPost("check-in")]
     [ProducesResponseType<TicketCheckInResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
