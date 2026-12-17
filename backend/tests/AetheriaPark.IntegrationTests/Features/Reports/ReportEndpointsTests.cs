@@ -300,6 +300,84 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
     }
 
     [Fact]
+    public async Task GetMonthlyRevenue_ReturnsNetAndSaleCountForParkLocalMonth()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-REVENUE-002",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-REVENUE-002",
+            Email = "grace.monthly.revenue@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        (Sale PreviousMonth, Sale AtMonthStart, Sale BeforeMonthEnd, Sale AtNextMonth) sales = (
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 11, 30, 23, 0, 0, TimeSpan.Zero),
+                11.00m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero),
+                25.50m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 31, 5, 59, 59, TimeSpan.Zero),
+                30.25m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2027, 1, 1, 6, 0, 0, TimeSpan.Zero),
+                77.00m));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            seed.Sales.AddRange(
+                sales.PreviousMonth,
+                sales.AtMonthStart,
+                sales.BeforeMonthEnd,
+                sales.AtNextMonth);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        MonthlyRevenueReportResponse report = await GetMonthlyRevenueAsync(
+            client,
+            "month=12&year=2026");
+        MonthlyRevenueReportResponse emptyMonth = await GetMonthlyRevenueAsync(
+            client,
+            "month=10&year=2026");
+
+        // Assert
+        Assert.Equal(12, report.Month);
+        Assert.Equal(2026, report.Year);
+        Assert.Equal(55.75m, report.NetAmount);
+        Assert.Equal(2, report.SaleCount);
+        Assert.Equal(10, emptyMonth.Month);
+        Assert.Equal(2026, emptyMonth.Year);
+        Assert.Equal(0m, emptyMonth.NetAmount);
+        Assert.Equal(0, emptyMonth.SaleCount);
+    }
+
+    [Fact]
     public async Task GetReportContext_ListsActiveDeactivatedAndRemovedRidesWithStatus()
     {
         // Arrange
@@ -408,6 +486,22 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
             $"Expected OK but got {response.StatusCode}: {responseBody}");
         DailyRevenueReportResponse? report =
             await response.Content.ReadFromJsonAsync<DailyRevenueReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static async Task<MonthlyRevenueReportResponse> GetMonthlyRevenueAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/monthly-revenue?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        MonthlyRevenueReportResponse? report =
+            await response.Content.ReadFromJsonAsync<MonthlyRevenueReportResponse>();
         Assert.NotNull(report);
         return report;
     }
