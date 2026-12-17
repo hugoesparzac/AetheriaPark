@@ -797,6 +797,37 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[1].textContent).toContain('Desactivada');
     httpMock.verify();
   });
+  it('reportsWorkspace_showsOperatorAssignmentsEmptyStateWhenNoOperators', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    flushAutoReports(httpMock);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(
+      root.querySelector('[data-testid="operator-assignments-total"]')?.textContent?.trim()
+    ).toBe('0');
+    expect(
+      root.querySelector('[data-testid="operator-assignments-unassigned"]')?.textContent?.trim()
+    ).toBe('0');
+    expect(root.querySelector('[data-testid="operator-assignments-empty"]')?.textContent).toContain(
+      'No hay operadores activos registrados.'
+    );
+    expect(root.querySelectorAll('[data-testid="operator-row"]').length).toBe(0);
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
