@@ -82,6 +82,23 @@ public sealed class GetOperatorAssignmentsTests
             });
     }
 
+    [Fact]
+    public async Task GetOperatorAssignmentsAsync_WhenNoOperators_ReturnsZeroTotalsAndEmptyList()
+    {
+        // Arrange
+        FakeReportRepository repository = new();
+        ReportService reportService = CreateService(repository);
+
+        // Act
+        OperatorAssignmentsReportResponse report =
+            await reportService.GetOperatorAssignmentsAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0, report.TotalOperators);
+        Assert.Equal(0, report.UnassignedOperators);
+        Assert.Empty(report.Operators);
+    }
+
     private static ReportService CreateService(FakeReportRepository repository) =>
         new(
             repository,
