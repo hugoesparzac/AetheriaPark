@@ -1094,6 +1094,100 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
                 _ = services.AddSingleton<TimeProvider>(new FixedTimeProvider(utcNow));
             });
 
+    [Fact]
+    public async Task GetTopMonthlyBuyer_ReturnsTopBuyerForMonthAndEmptyStateWithoutSales()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-101",
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-101",
+            Email = "grace.top.buyer@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var saleId = Guid.CreateVersion7();
+        Sale sale = new()
+        {
+            Id = saleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 19, 0, 0, TimeSpan.Zero),
+            TotalAmount = 50.50m,
+        };
+        Ticket ticket1 = CreateTicket(saleId, ride.Id, "AP-REPORT-HTTP-0001");
+        Ticket ticket2 = CreateTicket(saleId, ride.Id, "AP-REPORT-HTTP-0002");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(ticket1, ticket2);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await GetTopMonthlyBuyerAsync(
+            client,
+            "month=12&year=2026");
+        TopMonthlyBuyerReportResponse emptyMonth = await GetTopMonthlyBuyerAsync(
+            client,
+            "month=11&year=2026");
+
+        // Assert
+        Assert.Equal(12, report.Month);
+        Assert.Equal(2026, report.Year);
+        Assert.NotNull(report.Buyer);
+        Assert.Equal(buyer.Id, report.Buyer.BuyerId);
+        Assert.Equal("Ada Lovelace", report.Buyer.FullName);
+        Assert.Equal("BUY-REPORT-HTTP-101", report.Buyer.DocumentNumber);
+        Assert.Equal(2, report.Buyer.TicketCount);
+        Assert.Equal(50.50m, report.Buyer.NetAmount);
+        Assert.Equal("Removed", report.Buyer.Status);
+        Assert.Equal(11, emptyMonth.Month);
+        Assert.Equal(2026, emptyMonth.Year);
+        Assert.Null(emptyMonth.Buyer);
+    }
+
+    private static async Task<TopMonthlyBuyerReportResponse> GetTopMonthlyBuyerAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/top-monthly-buyer?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        TopMonthlyBuyerReportResponse? report =
+            await response.Content.ReadFromJsonAsync<TopMonthlyBuyerReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
     private static async Task<DailyTicketsReportResponse> GetDailyTicketsAsync(
         HttpClient client,
         string query)
