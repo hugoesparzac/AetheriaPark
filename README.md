@@ -182,6 +182,7 @@ Structured logging uses Serilog: console output plus daily rolling files under `
 ```bash
 dotnet restore backend/AetheriaPark.slnx
 dotnet build backend/AetheriaPark.slnx
+# Includes the OpenAPI contract guardrail
 dotnet test backend/AetheriaPark.slnx
 
 # Run the API
@@ -210,16 +211,30 @@ npm test -- --watch=false
 | Document | Description |
 | :--- | :--- |
 | [System Assumptions](docs/assumptions.md) | Domain scope, role rules, auditing, soft deletes, concurrency, and reporting semantics. |
-| [API & Cross-Cutting Conventions](docs/api_conventions.md) | Error mapping, paginated envelopes, Serilog logging, rate limiting, and DTO mapping rules. |
+| [API & Cross-Cutting Conventions](docs/api_conventions.md) | Error mapping, paginated envelopes, Serilog logging, rate limiting, DTO mapping, and OpenAPI/Scalar conventions. |
 | [UML Class Diagram](docs/uml_class_diagram.md) | Mermaid class diagram of domain entities, `AuditableEntity`, and cardinalities. |
 | [Relational Model (DBML)](docs/relational_model.dbml) | PostgreSQL schema definition ready to render on [dbdiagram.io](https://dbdiagram.io/). |
 | [Data Dictionary](docs/data_dictionary.md) | Detailed breakdown of tables, columns, check constraints, and indexes. |
 
 ### Interactive API Reference
-In development mode, the backend exposes the OpenAPI specification and interactive **Scalar** UI:
 
-- **Scalar UI:** `http://localhost:<port>/scalar/v1`
-- **OpenAPI Spec:** `http://localhost:<port>/openapi/v1.json`
+In **Development**, the backend exposes the OpenAPI 3.1 document and the interactive **Scalar** UI:
+
+- **Scalar UI:** `http://localhost:5299/scalar/v1` (HTTP launch profile; the HTTPS profile uses `https://localhost:7200`)
+- **OpenAPI document:** `http://localhost:5299/openapi/v1.json`
+
+Scalar is configured with the `AetheriaPark API` title, Bearer authentication preselected, C# `HttpClient` code samples, and persistent authentication across reloads. Tags are ordered with `Auth` first, and every operation includes a summary, role requirements, and business-rule notes where applicable.
+
+To authenticate:
+
+1. Open the `Auth` tag and call `POST /api/auth/login` with the bootstrap Admin account.
+2. Copy the `token` from the response.
+3. Paste it into the **Authentication → Bearer Token** field.
+4. Run any authorized operation; the token persists across page reloads.
+
+The login endpoint is limited to 5 requests per minute per client IP and returns `429` with `Retry-After`. See [API & Cross-Cutting Conventions](docs/api_conventions.md) for the error contract, pagination, roles, and business rules.
+
+The OpenAPI JSON is also exposed in the `Testing` environment for the integration contract guardrail; the Scalar UI remains Development-only. Production does not expose either endpoint.
 
 ---
 

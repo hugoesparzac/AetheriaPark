@@ -100,3 +100,17 @@ Directory endpoints return a paged envelope instead of a bare array:
   - `GET /api/reports/top-monthly-buyer?month={1-12}&year={2000-2100}` returns `{ month, year, buyer: { buyerId, fullName, documentNumber, ticketCount, netAmount, status } | null }` for the requested park-local calendar month. The buyer is the one with the most non-canceled tickets of non-canceled sales whose purchase timestamp falls inside the month; ties break by highest net amount (sum of purchase-time `tickets.unit_price` snapshots), then buyer last name, first name, and id. Removed buyers remain eligible with `status: "Removed"` while active buyers report `status: "Active"`. Months without non-canceled tickets return `buyer: null`.
   - `GET /api/reports/top-selling-ride` returns `{ ride: { rideId, name, ticketCount, netRevenue, status } | null }` counting all non-canceled tickets of non-canceled sales recorded at or before the query instant; ties break by highest cumulative net ticket revenue (sum of purchase-time `tickets.unit_price` snapshots), then ride name and id. Deactivated and removed rides remain eligible with `status: "Inactive"` or `"Removed"`. With no non-canceled tickets the endpoint returns `ride: null`.
 - The API derives an exclusive UTC window from the park time zone; `date` must use `yyyy-MM-dd` (the sentinel `9999-12-31` is rejected), `month` and `year` must be integers within range, and `rideId` must be a valid GUID, otherwise the request returns `400 ValidationProblemDetails` with Spanish messages. A valid but unknown ride id returns `404 ProblemDetails` titled `Atracción no encontrada`.
+
+## 9. OpenAPI & Scalar
+
+- `/openapi/v1.json` is mapped in `Development` and `Testing`; `/scalar/v1` is mapped only in `Development`. Production exposes neither.
+- The document is OpenAPI 3.1.1 with a global Bearer security scheme. `POST /api/auth/login` is the only anonymous controller operation.
+- All controller request bodies are required and documented as `application/json`; nullable request-body `oneOf` schemas and legacy content types are removed by an operation transformer.
+- Success responses use `application/json`; errors use `application/problem+json`. `text/plain`, `text/json`, and `application/*+json` are removed from the generated document.
+- Authentication failures return `ProblemDetails`: `401` from JWT `OnChallenge`, `403` from `OnForbidden` and domain access exceptions. `401` keeps `WWW-Authenticate: Bearer`.
+- Login documents `429` with `Retry-After`; the fixed window is 5 requests per minute per client IP.
+- Every controller operation has a stable `operationId` (`{Controller}_{Action}`), an XML `summary`, an `x-roles` extension, and a role line in the description; business-rule remarks are added where applicable.
+- Tags are documented and ordered `Auth`, `Users`, `Employees`, `Rides`, `Schedules`, `Buyers`, `Sales`, `Tickets`, `Reports`; `RideSchedulesController` uses `[Tags("Schedules")]`.
+- Scalar is configured with the `AetheriaPark API` title, Bearer preselected, C# `HttpClient` samples, the first tag open, and persistent authentication.
+- `backend/tests/AetheriaPark.IntegrationTests/Common/OpenApiDocumentTests.cs` is the contract guardrail and runs in the backend CI test job. Update it when adding endpoints, response shapes, security metadata, or Scalar configuration.
+- Add English XML `<summary>`/`<remarks>` to new controller actions and keep `[ProducesResponseType]` declarations aligned with actual status codes.
