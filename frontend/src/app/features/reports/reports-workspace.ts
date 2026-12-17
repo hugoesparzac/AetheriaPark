@@ -35,7 +35,15 @@ export class ReportsWorkspace {
   });
   protected readonly monthlyRevenueForm = this.formBuilder.group({
     month: ['', Validators.required],
-    year: ['', [Validators.required, Validators.min(2000), Validators.max(2100)]],
+    year: [
+      '',
+      [
+        Validators.required,
+        Validators.min(2000),
+        Validators.max(2100),
+        Validators.pattern(/^\d{4}$/),
+      ],
+    ],
   });
   protected readonly monthOptions = [
     { value: '01', label: 'Enero' },
@@ -224,7 +232,7 @@ export class ReportsWorkspace {
     this.monthlyRevenueLoading.set(true);
     this.monthlyRevenueError.set(null);
     this.reportService
-      .monthlyRevenue(month, year)
+      .monthlyRevenue(month, String(year))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (report) => {

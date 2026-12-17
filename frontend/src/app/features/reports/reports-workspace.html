@@ -46,7 +46,14 @@
             }
           </select>
         </div>
-        <button type="submit" id="reports-submit" [disabled]="reportLoading()">Consultar</button>
+        <button
+          type="submit"
+          id="reports-submit"
+          aria-label="Consultar boletos vendidos"
+          [disabled]="reportLoading()"
+        >
+          Consultar
+        </button>
       </form>
 
       @if (reportLoading()) {
@@ -99,7 +106,12 @@
             </p>
           }
         </div>
-        <button type="submit" id="daily-revenue-submit" [disabled]="dailyRevenueLoading()">
+        <button
+          type="submit"
+          id="daily-revenue-submit"
+          aria-label="Consultar ingresos del día"
+          [disabled]="dailyRevenueLoading()"
+        >
           Consultar
         </button>
       </form>
@@ -169,7 +181,12 @@
             </p>
           }
         </div>
-        <button type="submit" id="monthly-revenue-submit" [disabled]="monthlyRevenueLoading()">
+        <button
+          type="submit"
+          id="monthly-revenue-submit"
+          aria-label="Consultar ingresos del mes"
+          [disabled]="monthlyRevenueLoading()"
+        >
           Consultar
         </button>
       </form>

@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { LOCALE_ID } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReportsWorkspace } from './reports-workspace';
 
@@ -304,6 +305,9 @@ describe('ReportsWorkspace', () => {
     expect(dailyRevenueRequest.request.params.get('date')).toBe('2026-12-14');
     expect(monthlyRevenueRequest.request.params.get('month')).toBe('12');
     expect(monthlyRevenueRequest.request.params.get('year')).toBe('2026');
+    expect(
+      (root.querySelector('[data-testid="daily-revenue-result"]') as HTMLElement).textContent
+    ).toContain('14/12/2026');
     expect(root.querySelector('[data-testid="daily-revenue-amount"]')?.textContent?.trim()).toBe(
       '$0.00'
     );
@@ -316,7 +320,6 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelector('[data-testid="monthly-revenue-count"]')?.textContent?.trim()).toBe(
       '0'
     );
-    expect(root.textContent).toContain('14/12/2026');
     expect(root.textContent).toContain('Diciembre de 2026');
     const monthOptions = Array.from(
       (root.querySelector('#monthly-revenue-month') as HTMLSelectElement).options
@@ -458,9 +461,36 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.expectNone((request) => request.url === '/api/reports/monthly-revenue');
 
-    // Act: a backend validation problem is surfaced in Spanish
-    setInputValue(root, '#monthly-revenue-year', '2026');
+    // Act: a missing year is rejected in the client
+    setInputValue(root, '#monthly-revenue-year', '');
     (root.querySelector('#monthly-revenue-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(monthlyPanel.querySelector('.field-error')?.textContent).toContain(
+      'El año es obligatorio.'
+    );
+    httpMock.expectNone((request) => request.url === '/api/reports/monthly-revenue');
+
+    // Act: a non-integer year is rejected in the client
+    setInputValue(root, '#monthly-revenue-year', '2026.5');
+    (root.querySelector('#monthly-revenue-submit') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(monthlyPanel.querySelector('.field-error')?.textContent).toContain(
+      'El año debe estar entre 2000 y 2100.'
+    );
+    httpMock.expectNone((request) => request.url === '/api/reports/monthly-revenue');
+
+    // Act: a backend validation problem is surfaced in Spanish; a double click
+    // while the request is in flight must not duplicate it
+    setInputValue(root, '#monthly-revenue-year', '2026');
+    const submitButton = root.querySelector('#monthly-revenue-submit') as HTMLButtonElement;
+    submitButton.click();
+    submitButton.click();
     await fixture.whenStable();
     const badRequest = httpMock.expectOne(
       (request) => request.url === '/api/reports/monthly-revenue'
@@ -483,6 +513,107 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+
+  it('reportsWorkspace_defaultsMonthlyRevenueToParkMonthWithSingleDigitMonth', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+
+    // Act
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-03-05',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-03-05', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-03-05', netAmount: 0, saleCount: 0 });
+    const monthlyRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/monthly-revenue'
+    );
+    monthlyRequest.flush({ month: 3, year: 2026, netAmount: 0, saleCount: 0 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect((root.querySelector('#daily-revenue-date') as HTMLInputElement).value).toBe(
+      '2026-03-05'
+    );
+    expect((root.querySelector('#monthly-revenue-month') as HTMLSelectElement).value).toBe('03');
+    expect((root.querySelector('#monthly-revenue-year') as HTMLInputElement).value).toBe('2026');
+    expect(monthlyRequest.request.params.get('month')).toBe('03');
+    expect(monthlyRequest.request.params.get('year')).toBe('2026');
+    expect(root.textContent).toContain('Marzo de 2026');
+    httpMock.verify();
+  });
+
+  it('reportsWorkspace_isolatesRevenuePanelErrorFromOtherResults', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-14',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Act: only the daily revenue request fails
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-14', rideId: null, rideName: null, count: 5 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush(
+        { title: 'Error interno', detail: 'No fue posible calcular los ingresos.', status: 500 },
+        { status: 500, statusText: 'Internal Server Error' }
+      );
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 88.5, saleCount: 3 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert: other panels keep their results
+    const dailyRevenuePanel = root.querySelector(
+      '[aria-labelledby="daily-revenue-title"]'
+    ) as HTMLElement;
+    expect(dailyRevenuePanel.querySelector('.form-error')?.textContent).toContain(
+      'No fue posible calcular los ingresos.'
+    );
+    expect(root.querySelector('[data-testid="daily-revenue-result"]')).toBeNull();
+    expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
+      '5'
+    );
+    expect(root.querySelector('[data-testid="monthly-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$88.50'
+    );
+
+    // Act: retry only the daily revenue panel with a double click
+    const submitButton = root.querySelector('#daily-revenue-submit') as HTMLButtonElement;
+    submitButton.click();
+    submitButton.click();
+    await fixture.whenStable();
+    const retryRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/daily-revenue'
+    );
+    retryRequest.flush({ date: '2026-12-14', netAmount: 12.25, saleCount: 1 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(dailyRevenuePanel.querySelector('.form-error')).toBeNull();
+    expect(root.querySelector('[data-testid="daily-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$12.25'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
@@ -491,7 +622,11 @@ function createFixture(): {
 } {
   TestBed.configureTestingModule({
     imports: [ReportsWorkspace],
-    providers: [provideHttpClient(), provideHttpClientTesting()],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: LOCALE_ID, useValue: 'en-US' },
+    ],
   });
   const fixture = TestBed.createComponent(ReportsWorkspace);
   fixture.detectChanges();
