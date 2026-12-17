@@ -439,10 +439,16 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
             new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
             CancellationToken.None);
+        ReportRevenueRow offsetRevenue = await repository.GetRevenueAsync(
+            new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.FromHours(-6)),
+            new DateTimeOffset(2026, 12, 8, 0, 0, 0, TimeSpan.FromHours(-6)),
+            CancellationToken.None);
 
         // Assert
         Assert.Equal(50.00m, revenue.NetAmount);
         Assert.Equal(2, revenue.SaleCount);
+        Assert.Equal(50.00m, offsetRevenue.NetAmount);
+        Assert.Equal(2, offsetRevenue.SaleCount);
     }
 
     [Fact]
@@ -545,7 +551,6 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
             FirstName = "Ada",
             LastName = "Lovelace",
             DocumentNumber = "BUY-REPORT-007",
-            DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero),
         };
         Employee operatorEmployee = new()
         {
@@ -555,15 +560,13 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
             DocumentNumber = "EMP-REPORT-007",
             Email = "grace.snapshot@aetheria.park",
             Role = EmployeeRole.RideOperator,
-            DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 30, 0, TimeSpan.Zero),
         };
-        Ride removedRide = new()
+        Ride ride = new()
         {
             Id = Guid.CreateVersion7(),
             Name = "Splash",
-            TicketPrice = 99.00m,
+            TicketPrice = 20.00m,
             IsActive = true,
-            DeletedAt = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero),
         };
         var saleId = Guid.CreateVersion7();
         Sale sale = new()
@@ -574,28 +577,45 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
             SaleDate = new DateTimeOffset(2026, 12, 7, 19, 0, 0, TimeSpan.Zero),
             TotalAmount = 40.00m,
         };
-        Ticket firstTicket = CreateTicket(
+        Ticket rescheduledTicket = CreateTicket(
             saleId,
-            removedRide.Id,
+            ride.Id,
             "AP-REPORT-0000000016",
             new DateOnly(2026, 12, 10),
-            new TimeOnly(10, 0));
-        firstTicket.UnitPrice = 20.00m;
-        Ticket secondTicket = CreateTicket(
+            new TimeOnly(10, 0),
+            rescheduleCount: 1);
+        rescheduledTicket.UnitPrice = 20.00m;
+        Ticket checkedInTicket = CreateTicket(
             saleId,
-            removedRide.Id,
+            ride.Id,
             "AP-REPORT-0000000017",
             new DateOnly(2026, 12, 10),
-            new TimeOnly(10, 30));
-        secondTicket.UnitPrice = 20.00m;
+            new TimeOnly(10, 30),
+            checkedInAt: new DateTimeOffset(2026, 12, 8, 17, 0, 0, TimeSpan.Zero),
+            checkedInByEmployeeId: operatorEmployee.Id);
+        checkedInTicket.UnitPrice = 20.00m;
         await using (AetheriaParkDbContext seed = new(_options))
         {
             _ = seed.Buyers.Add(buyer);
             _ = seed.Employees.Add(operatorEmployee);
-            _ = seed.Rides.Add(removedRide);
+            _ = seed.Rides.Add(ride);
             _ = seed.Sales.Add(sale);
-            seed.Tickets.AddRange(firstTicket, secondTicket);
+            seed.Tickets.AddRange(rescheduledTicket, checkedInTicket);
             _ = await seed.SaveChangesAsync();
+        }
+
+        await using (AetheriaParkDbContext mutate = new(_options))
+        {
+            Ride storedRide = await mutate.Rides.SingleAsync(stored => stored.Id == ride.Id);
+            storedRide.TicketPrice = 99.00m;
+            storedRide.IsActive = false;
+            storedRide.DeletedAt = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
+            Buyer storedBuyer = await mutate.Buyers.SingleAsync(stored => stored.Id == buyer.Id);
+            storedBuyer.DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero);
+            Employee storedEmployee = await mutate.Employees.SingleAsync(
+                stored => stored.Id == operatorEmployee.Id);
+            storedEmployee.DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 30, 0, TimeSpan.Zero);
+            _ = await mutate.SaveChangesAsync();
         }
 
         await using AetheriaParkDbContext db = new(_options);

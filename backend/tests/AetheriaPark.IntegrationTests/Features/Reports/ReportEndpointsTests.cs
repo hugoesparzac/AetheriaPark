@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using AetheriaPark.Business.Features.Reports;
+using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Data.Features.Buyers;
 using AetheriaPark.Data.Features.Employees;
 using AetheriaPark.Data.Features.Rides;
@@ -383,6 +384,10 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "/api/reports/daily-revenue?date=2026-02-30",
         "date",
         "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData(
+        "/api/reports/daily-revenue?date=9999-12-31",
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
     [InlineData("/api/reports/monthly-revenue", "month", "El mes es obligatorio.")]
     [InlineData(
         "/api/reports/monthly-revenue?month=0&year=2026",
@@ -406,6 +411,10 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "El año no es válido. Debe estar entre 2000 y 2100.")]
     [InlineData(
         "/api/reports/monthly-revenue?month=12&year=2101",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=12&year=%202026",
         "year",
         "El año no es válido. Debe estar entre 2000 y 2100.")]
     public async Task GetRevenue_RejectsInvalidDateMonthAndYearWithSpanishProblems(
@@ -433,6 +442,135 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal("Datos inválidos", validationProblem.Title);
         Assert.Equal("Revisa los campos del formulario.", validationProblem.Detail);
         Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
+    }
+
+    [Fact]
+    public async Task GetDailyRevenue_ReflectsTicketCancellationThroughSalesApi()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient adminClient = factory.CreateClient();
+        (Guid adminUserId, Guid adminEmployeeId) = await CreateAdminUserAsync();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", adminUserId, adminEmployeeId));
+        (Guid operatorUserId, Guid operatorEmployeeId) = await CreateRideOperatorUserAsync();
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-REVENUE-003",
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel Cancelaciones",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        RideSchedule schedule = new()
+        {
+            Id = Guid.CreateVersion7(),
+            RideId = ride.Id,
+            DayOfWeek = null,
+            StartTime = new TimeOnly(8, 0),
+            EndTime = new TimeOnly(20, 0),
+            SlotDurationMinutes = 30,
+            SlotCapacity = 10,
+        };
+        EmployeeRide assignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = operatorEmployeeId,
+            RideId = ride.Id,
+        };
+        DateTimeOffset saleDate = DateTimeOffset.UtcNow;
+        DateOnly parkDate = GetParkDate(saleDate);
+        DateOnly usageDate = parkDate.AddDays(2);
+        var sale = new Sale
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployeeId,
+            SaleDate = saleDate,
+            TotalAmount = 50.50m,
+        };
+        Ticket canceledTicket = CreateTicket(
+            sale.Id,
+            ride.Id,
+            "AP-REPORT-0000000018",
+            usageDate,
+            new TimeOnly(10, 0));
+        Ticket remainingTicket = CreateTicket(
+            sale.Id,
+            ride.Id,
+            "AP-REPORT-0000000019",
+            usageDate,
+            new TimeOnly(10, 30));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Rides.Add(ride);
+            _ = seed.RideSchedules.Add(schedule);
+            _ = seed.EmployeeRides.Add(assignment);
+            _ = seed.Sales.Add(sale);
+            seed.Tickets.AddRange(canceledTicket, remainingTicket);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        using HttpClient operatorClient = factory.CreateClient();
+        operatorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("RideOperator", operatorUserId, operatorEmployeeId));
+
+        // Act
+        using HttpResponseMessage cancelResponse = await operatorClient.DeleteAsync(
+            new Uri($"/api/sales/{sale.Id}/tickets/{canceledTicket.Id}", UriKind.Relative));
+        DailyRevenueReportResponse report = await GetDailyRevenueAsync(
+            adminClient,
+            $"date={parkDate:yyyy-MM-dd}");
+
+        // Assert
+        string cancelBody = await cancelResponse.Content.ReadAsStringAsync();
+        Assert.True(
+            cancelResponse.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {cancelResponse.StatusCode}: {cancelBody}");
+        SaleTicketCancellationResponse? cancellation =
+            await cancelResponse.Content.ReadFromJsonAsync<SaleTicketCancellationResponse>();
+        Assert.NotNull(cancellation);
+        Assert.Equal(25.25m, cancellation.TotalAmount);
+        Assert.False(cancellation.SaleCanceled);
+        Assert.Equal(25.25m, report.NetAmount);
+        Assert.Equal(1, report.SaleCount);
+    }
+
+    [Fact]
+    public async Task GetMonthlyRevenue_ReportsBothMonthAndYearErrors()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/monthly-revenue?month=13&year=1999", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? validationProblem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(validationProblem);
+        Assert.Contains(
+            "El mes no es válido. Debe estar entre 1 y 12.",
+            validationProblem.Errors["month"]);
+        Assert.Contains(
+            "El año no es válido. Debe estar entre 2000 y 2100.",
+            validationProblem.Errors["year"]);
     }
 
     [Fact]
@@ -578,17 +716,28 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
             TotalAmount = totalAmount,
         };
 
-    private static Ticket CreateTicket(Guid saleId, Guid rideId, string ticketCode) =>
+    private static Ticket CreateTicket(
+        Guid saleId,
+        Guid rideId,
+        string ticketCode,
+        DateOnly? usageDate = null,
+        TimeOnly? usageTime = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
             SaleId = saleId,
             RideId = rideId,
             TicketCode = ticketCode,
-            UsageDate = new DateOnly(2026, 12, 10),
-            UsageTime = new TimeOnly(10, 0),
+            UsageDate = usageDate ?? new DateOnly(2026, 12, 10),
+            UsageTime = usageTime ?? new TimeOnly(10, 0),
             UnitPrice = 25.25m,
         };
+
+    private static DateOnly GetParkDate(DateTimeOffset instant)
+    {
+        var parkZone = TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City");
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, parkZone).DateTime);
+    }
 
     private async Task<(Guid UserId, Guid EmployeeId)> CreateAdminUserAsync() =>
         await CreateUserAsync(EmployeeRole.Admin);
