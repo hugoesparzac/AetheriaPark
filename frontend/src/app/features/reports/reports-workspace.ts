@@ -125,6 +125,10 @@ export class ReportsWorkspace {
   }
 
   protected refreshOperatorAssignments(): void {
+    if (this.operatorAssignmentsLoading()) {
+      return;
+    }
+
     this.loadOperatorAssignments();
   }
 

@@ -706,6 +706,97 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[1].textContent).toContain('Sin atracciones asignadas');
     httpMock.verify();
   });
+  it('reportsWorkspace_refreshesOperatorAssignmentsManually', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({
+        totalOperators: 1,
+        unassignedOperators: 0,
+        operators: [
+          {
+            employeeId: 'employee-1',
+            fullName: 'Grace Hopper',
+            documentNumber: 'EMP-001',
+            email: 'grace.hopper@aetheria.park',
+            assignedRideCount: 1,
+            rides: [{ rideId: 'ride-1', name: 'Carrusel', status: 'Active' }],
+          },
+        ],
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      root.querySelector('[data-testid="operator-assignments-total"]')?.textContent?.trim()
+    ).toBe('1');
+
+    // Act
+    const refreshButton = root.querySelector('#operator-assignments-refresh') as HTMLButtonElement;
+    refreshButton.click();
+    refreshButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const refreshRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/operator-assignments'
+    );
+    refreshRequest.flush({
+      totalOperators: 2,
+      unassignedOperators: 1,
+      operators: [
+        {
+          employeeId: 'employee-1',
+          fullName: 'Grace Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace.hopper@aetheria.park',
+          assignedRideCount: 0,
+          rides: [],
+        },
+        {
+          employeeId: 'employee-3',
+          fullName: 'Katherine Johnson',
+          documentNumber: 'EMP-003',
+          email: 'katherine.johnson@aetheria.park',
+          assignedRideCount: 1,
+          rides: [{ rideId: 'ride-2', name: 'Rueda', status: 'Inactive' }],
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(
+      root.querySelector('[data-testid="operator-assignments-total"]')?.textContent?.trim()
+    ).toBe('2');
+    expect(
+      root.querySelector('[data-testid="operator-assignments-unassigned"]')?.textContent?.trim()
+    ).toBe('1');
+    const operatorRows = Array.from(root.querySelectorAll('[data-testid="operator-row"]'));
+    expect(
+      operatorRows.map((row) => row.querySelector('.operator-name')?.textContent?.trim())
+    ).toEqual(['Grace Hopper', 'Katherine Johnson']);
+    expect(operatorRows[0].querySelector('[data-testid="operator-unassigned"]')).not.toBeNull();
+    expect(operatorRows[1].textContent).toContain('Desactivada');
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
