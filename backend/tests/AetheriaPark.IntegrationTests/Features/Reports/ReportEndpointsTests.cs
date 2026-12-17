@@ -1172,6 +1172,148 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Null(emptyMonth.Buyer);
     }
 
+    [Fact]
+    public async Task GetTopSellingRide_ReturnsTopRideUpToNowAndEmptyState()
+    {
+        // Arrange
+        DateTimeOffset utcNow = new(2026, 12, 16, 3, 30, 0, TimeSpan.Zero);
+        await using AetheriaParkWebApplicationFactory factory = CreateFactory(utcNow);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-HTTP-102",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-HTTP-102",
+            Email = "grace.top.ride@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride splash = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride rueda = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var splashSaleId = Guid.CreateVersion7();
+        Sale splashSale = new()
+        {
+            Id = splashSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 75.75m,
+        };
+        Ticket splashTicket1 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0003");
+        Ticket splashTicket2 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0004");
+        Ticket splashTicket3 = CreateTicket(splashSaleId, splash.Id, "AP-REPORT-HTTP-0005");
+        var ruedaSaleId = Guid.CreateVersion7();
+        Sale ruedaSale = new()
+        {
+            Id = ruedaSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 9, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ruedaTicket = CreateTicket(ruedaSaleId, rueda.Id, "AP-REPORT-HTTP-0006");
+        var ruedaFutureSaleId = Guid.CreateVersion7();
+        Sale ruedaFutureSale = new()
+        {
+            Id = ruedaFutureSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 16, 3, 30, 1, TimeSpan.Zero),
+            TotalAmount = 101.00m,
+        };
+        Ticket ruedaFutureTicket1 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0007");
+        Ticket ruedaFutureTicket2 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0008");
+        Ticket ruedaFutureTicket3 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0009");
+        Ticket ruedaFutureTicket4 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-HTTP-0010");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(splash);
+            _ = seed.Rides.Add(rueda);
+            seed.Sales.AddRange(splashSale, ruedaSale, ruedaFutureSale);
+            seed.Tickets.AddRange(
+                splashTicket1,
+                splashTicket2,
+                splashTicket3,
+                ruedaTicket,
+                ruedaFutureTicket1,
+                ruedaFutureTicket2,
+                ruedaFutureTicket3,
+                ruedaFutureTicket4);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        TopSellingRideReportResponse report = await GetTopSellingRideAsync(client);
+        await using AetheriaParkWebApplicationFactory pastFactory = CreateFactory(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using HttpClient pastClient = pastFactory.CreateClient();
+        pastClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        TopSellingRideReportResponse empty = await GetTopSellingRideAsync(pastClient);
+
+        // Assert
+        Assert.NotNull(report.Ride);
+        Assert.Equal(splash.Id, report.Ride.RideId);
+        Assert.Equal("Splash", report.Ride.Name);
+        Assert.Equal(3, report.Ride.TicketCount);
+        Assert.Equal(75.75m, report.Ride.NetRevenue);
+        Assert.Equal("Active", report.Ride.Status);
+        Assert.Null(empty.Ride);
+    }
+
+    private static async Task<TopSellingRideReportResponse> GetTopSellingRideAsync(
+        HttpClient client)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/top-selling-ride", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        TopSellingRideReportResponse? report =
+            await response.Content.ReadFromJsonAsync<TopSellingRideReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
     private static async Task<TopMonthlyBuyerReportResponse> GetTopMonthlyBuyerAsync(
         HttpClient client,
         string query)
