@@ -873,6 +873,76 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Empty(report.Operators);
     }
 
+    [Fact]
+    public async Task GetOperatorAssignments_ReflectsRoleChanges()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Employee promotedEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-STAFF-301",
+            Email = "grace.roles@aetheria.park",
+            Role = EmployeeRole.Admin,
+        };
+        Employee demotedEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Alan",
+            LastName = "Turing",
+            DocumentNumber = "EMP-STAFF-302",
+            Email = "alan.roles@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            seed.Employees.AddRange(promotedEmployee, demotedEmployee);
+            _ = seed.Rides.Add(ride);
+            seed.EmployeeRides.Add(CreateAssignment(demotedEmployee.Id, ride.Id));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        OperatorAssignmentsReportResponse reportBeforeChanges =
+            await GetOperatorAssignmentsAsync(client);
+
+        // Assert
+        Assert.Equal(1, reportBeforeChanges.TotalOperators);
+        Assert.Equal(0, reportBeforeChanges.UnassignedOperators);
+        OperatorAssignmentResponse operatorBeforeChanges =
+            Assert.Single(reportBeforeChanges.Operators);
+        Assert.Equal("Alan Turing", operatorBeforeChanges.FullName);
+
+        // Act
+        await UpdateRoleAsync(promotedEmployee.Id, EmployeeRole.RideOperator);
+        await UpdateRoleAsync(demotedEmployee.Id, EmployeeRole.Admin);
+        OperatorAssignmentsReportResponse reportAfterChanges =
+            await GetOperatorAssignmentsAsync(client);
+
+        // Assert
+        Assert.Equal(1, reportAfterChanges.TotalOperators);
+        Assert.Equal(1, reportAfterChanges.UnassignedOperators);
+        OperatorAssignmentResponse operatorAfterChanges =
+            Assert.Single(reportAfterChanges.Operators);
+        Assert.Equal("Grace Hopper", operatorAfterChanges.FullName);
+        Assert.Equal(0, operatorAfterChanges.AssignedRideCount);
+        Assert.Empty(operatorAfterChanges.Rides);
+    }
+
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
         new(
             fixture,
@@ -992,6 +1062,14 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
     {
         var parkZone = TimeZoneInfo.FindSystemTimeZoneById("America/Mexico_City");
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, parkZone).DateTime);
+    }
+
+    private async Task UpdateRoleAsync(Guid employeeId, EmployeeRole role)
+    {
+        await using AetheriaParkDbContext db = new(_options);
+        Employee employee = await db.Employees.SingleAsync(entity => entity.Id == employeeId);
+        employee.Role = role;
+        _ = await db.SaveChangesAsync();
     }
 
     private async Task<(Guid UserId, Guid EmployeeId)> CreateAdminUserAsync() =>
