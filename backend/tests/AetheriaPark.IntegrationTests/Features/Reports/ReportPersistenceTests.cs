@@ -713,6 +713,166 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(50.50m, topBuyer.NetAmount);
     }
 
+    [Fact]
+    public async Task GetTopBuyerAsync_ExcludesCanceledTicketsAndCanceledSales()
+    {
+        // Arrange
+        Buyer ada = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-102",
+        };
+        Buyer grace = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "BUY-REPORT-103",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Alan",
+            LastName = "Turing",
+            DocumentNumber = "EMP-REPORT-102",
+            Email = "alan.buyer.cancel@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var adaSaleId = Guid.CreateVersion7();
+        Sale adaSale = new()
+        {
+            Id = adaSaleId,
+            BuyerId = ada.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 75.75m,
+        };
+        Ticket adaTicket1 = CreateTicket(
+            adaSaleId,
+            ride.Id,
+            "AP-REPORT-0000000105",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 0));
+        Ticket adaTicket2 = CreateTicket(
+            adaSaleId,
+            ride.Id,
+            "AP-REPORT-0000000106",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 30));
+        Ticket adaTicket3 = CreateTicket(
+            adaSaleId,
+            ride.Id,
+            "AP-REPORT-0000000107",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(11, 0));
+        var adaPartialSaleId = Guid.CreateVersion7();
+        Sale adaPartialSale = new()
+        {
+            Id = adaPartialSaleId,
+            BuyerId = ada.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 8, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket adaKept = CreateTicket(
+            adaPartialSaleId,
+            ride.Id,
+            "AP-REPORT-0000000108",
+            new DateOnly(2026, 12, 11),
+            new TimeOnly(10, 0));
+        Ticket adaCanceled = CreateTicket(
+            adaPartialSaleId,
+            ride.Id,
+            "AP-REPORT-0000000109",
+            new DateOnly(2026, 12, 11),
+            new TimeOnly(10, 30));
+        adaCanceled.DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero);
+        var graceSaleId = Guid.CreateVersion7();
+        Sale graceCanceledSale = new()
+        {
+            Id = graceSaleId,
+            BuyerId = grace.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 9, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 126.25m,
+            DeletedAt = new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero),
+        };
+        Ticket graceTicket1 = CreateTicket(
+            graceSaleId,
+            ride.Id,
+            "AP-REPORT-0000000110",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(10, 0));
+        Ticket graceTicket2 = CreateTicket(
+            graceSaleId,
+            ride.Id,
+            "AP-REPORT-0000000111",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(10, 30));
+        Ticket graceTicket3 = CreateTicket(
+            graceSaleId,
+            ride.Id,
+            "AP-REPORT-0000000112",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(11, 0));
+        Ticket graceTicket4 = CreateTicket(
+            graceSaleId,
+            ride.Id,
+            "AP-REPORT-0000000113",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(11, 30));
+        Ticket graceTicket5 = CreateTicket(
+            graceSaleId,
+            ride.Id,
+            "AP-REPORT-0000000114",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(12, 0));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(ada);
+            _ = seed.Buyers.Add(grace);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            seed.Sales.AddRange(adaSale, adaPartialSale, graceCanceledSale);
+            seed.Tickets.AddRange(
+                adaTicket1,
+                adaTicket2,
+                adaTicket3,
+                adaKept,
+                adaCanceled,
+                graceTicket1,
+                graceTicket2,
+                graceTicket3,
+                graceTicket4,
+                graceTicket5);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        ReportTopBuyerRow? topBuyer = await repository.GetTopBuyerAsync(
+            new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2027, 1, 1, 6, 0, 0, TimeSpan.Zero),
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(topBuyer);
+        Assert.Equal(ada.Id, topBuyer.BuyerId);
+        Assert.Equal(4, topBuyer.TicketCount);
+        Assert.Equal(101.00m, topBuyer.NetAmount);
+    }
+
     private static Sale CreateSale(
         Guid buyerId,
         Guid employeeId,
