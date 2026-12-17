@@ -7,11 +7,18 @@ namespace AetheriaPark.API.Features.Rides;
 
 [ApiController]
 [Route("api/rides/{rideId:guid}/schedules")]
+[Tags("Schedules")]
 [Authorize]
 public sealed class RideSchedulesController(
     RideScheduleService rideScheduleService,
     RideScheduleRequestValidator rideScheduleRequestValidator) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// List operating schedules for a ride.
+    /// </summary>
+    /// <remarks>
+    /// RideOperators can only read schedules for assigned rides.
+    /// </remarks>
     [HttpGet]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideScheduleResponse[]>(StatusCodes.Status200OK)]
@@ -29,6 +36,13 @@ public sealed class RideSchedulesController(
         return Ok(schedules);
     }
 
+    /// <summary>
+    /// Create an operating schedule.
+    /// </summary>
+    /// <remarks>
+    /// Windows must fit whole fixed-duration slots, cannot overlap other active
+    /// schedules, and require positive slot duration and capacity.
+    /// </remarks>
     [HttpPost]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideScheduleResponse>(StatusCodes.Status201Created)]
@@ -61,6 +75,13 @@ public sealed class RideSchedulesController(
             response);
     }
 
+    /// <summary>
+    /// Update an operating schedule.
+    /// </summary>
+    /// <remarks>
+    /// Windows must fit whole fixed-duration slots, cannot overlap other active
+    /// schedules, and require positive slot duration and capacity.
+    /// </remarks>
     [HttpPut("{scheduleId:guid}")]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType<RideScheduleResponse>(StatusCodes.Status200OK)]
@@ -91,6 +112,9 @@ public sealed class RideSchedulesController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Soft-delete an operating schedule.
+    /// </summary>
     [HttpDelete("{scheduleId:guid}")]
     [Authorize(Roles = "Admin,RideOperator")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

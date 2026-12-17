@@ -13,6 +13,12 @@ public sealed class EmployeesController(
     EmployeeService employeeService,
     EmployeeRequestValidator employeeRequestValidator) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// List employees with pagination.
+    /// </summary>
+    /// <remarks>
+    /// Admin only.
+    /// </remarks>
     [HttpGet]
     [ProducesResponseType<PagedResult<EmployeeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -34,6 +40,9 @@ public sealed class EmployeesController(
         return Ok(employees);
     }
 
+    /// <summary>
+    /// Get an employee by identifier.
+    /// </summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<EmployeeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -47,6 +56,13 @@ public sealed class EmployeesController(
         return Ok(employee);
     }
 
+    /// <summary>
+    /// Create an employee.
+    /// </summary>
+    /// <remarks>
+    /// Document and email must be unique among active employees, ignoring case.
+    /// Admin employees cannot hold ride assignments.
+    /// </remarks>
     [HttpPost]
     [ProducesResponseType<EmployeeResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -70,6 +86,13 @@ public sealed class EmployeesController(
             response);
     }
 
+    /// <summary>
+    /// Update an employee.
+    /// </summary>
+    /// <remarks>
+    /// Admins cannot remove their own employee record or demote their own
+    /// Admin role.
+    /// </remarks>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<EmployeeResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -95,6 +118,12 @@ public sealed class EmployeesController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Soft-delete an employee.
+    /// </summary>
+    /// <remarks>
+    /// Clears active ride assignments and soft-deletes the linked login account.
+    /// </remarks>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

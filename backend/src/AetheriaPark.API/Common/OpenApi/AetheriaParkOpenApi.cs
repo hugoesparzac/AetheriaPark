@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using AetheriaPark.API.Features.Auth;
 using AetheriaPark.Business.Common;
 using AetheriaPark.Business.Features.Auth;
@@ -12,6 +14,7 @@ using AetheriaPark.Business.Features.Tickets;
 using AetheriaPark.Business.Features.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi;
@@ -20,18 +23,65 @@ namespace AetheriaPark.API.Common.OpenApi;
 
 internal static class AetheriaParkOpenApi
 {
+    private static readonly string[] _tagOrder =
+    [
+        "Auth",
+        "Users",
+        "Employees",
+        "Rides",
+        "Schedules",
+        "Buyers",
+        "Sales",
+        "Tickets",
+        "Reports",
+    ];
+
+    private static readonly Lazy<XDocument?> _xmlDocumentation =
+        new(LoadXmlDocumentation);
+
     public static void Configure(OpenApiOptions options)
     {
-        _ = options.AddDocumentTransformer(AddBearerSecurity);
+        _ = options.AddDocumentTransformer(ConfigureDocument);
         _ = options.AddOperationTransformer(TransformOperation);
         _ = options.AddSchemaTransformer(TransformSchema);
     }
 
-    private static Task AddBearerSecurity(
+    private static Task ConfigureDocument(
         OpenApiDocument document,
         OpenApiDocumentTransformerContext context,
         CancellationToken cancellationToken)
     {
+        document.Info ??= new OpenApiInfo();
+        document.Info.Title = "AetheriaPark API";
+        document.Info.Version = "1.0.0";
+        document.Info.Summary = "Internal amusement park management API.";
+        document.Info.Description =
+            """
+            Internal **AetheriaPark** management API for a single amusement park.
+
+            ## Authentication
+            Call `POST /api/auth/login` to obtain a JWT, then send it as
+            `Authorization: Bearer <token>`. The login endpoint is limited to
+            5 requests per minute per client IP.
+
+            ## Roles
+            - `Admin`: full access to the ride catalog, staff, login accounts,
+              buyers, and reports.
+            - `RideOperator`: access only to assigned rides, schedules, sales,
+              and visitor check-in.
+
+            ## Conventions
+            - Success responses use `application/json`; errors use
+              `application/problem+json`.
+            - Paged endpoints return `items`, `page`, `pageSize`, `totalCount`,
+              and `totalPages`.
+            - Dates and times use the configured park time zone.
+            - See [API conventions](https://github.com/hugoesparzac/AetheriaPark/blob/develop/docs/api_conventions.md)
+              and [domain assumptions](https://github.com/hugoesparzac/AetheriaPark/blob/develop/docs/assumptions.md)
+              for business rules.
+            """;
+        document.Tags = CreateTags();
+
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
         document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
@@ -50,6 +100,66 @@ internal static class AetheriaParkOpenApi
         return Task.CompletedTask;
     }
 
+    private static SortedSet<OpenApiTag> CreateTags()
+    {
+        SortedSet<OpenApiTag> tags = new(
+            Comparer<OpenApiTag>.Create(
+                (left, right) => GetTagRank(left.Name).CompareTo(GetTagRank(right.Name))));
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Auth",
+            Description = "Login, token issuance, and current profile.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Users",
+            Description = "Admin-managed login accounts.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Employees",
+            Description = "Staff directory and ride assignments.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Rides",
+            Description = "Ride catalog and operator-assigned ride details.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Schedules",
+            Description = "Fixed-duration operating schedules and slot capacity.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Buyers",
+            Description = "Buyer directory and sale-time buyer search.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Sales",
+            Description = "Ticket sales, history, rescheduling, cancellation, and vouchers.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Tickets",
+            Description = "Visitor check-in by ticket code.",
+        });
+        _ = tags.Add(new OpenApiTag
+        {
+            Name = "Reports",
+            Description = "Admin-only operational and financial reports.",
+        });
+
+        return tags;
+    }
+
+    private static int GetTagRank(string? name)
+    {
+        int index = Array.IndexOf(_tagOrder, name);
+        return index < 0 ? int.MaxValue : index;
+    }
+
     private static Task TransformOperation(
         OpenApiOperation operation,
         OpenApiOperationTransformerContext context,
@@ -64,6 +174,8 @@ internal static class AetheriaParkOpenApi
             operation.Security = [];
         }
 
+        SetOperationId(operation, context);
+        ApplyXmlDocumentation(operation, context);
         string[] roles = GetRoles(context);
         AddRoles(operation, roles);
         AppendRoleDescription(operation, roles);
@@ -160,6 +272,88 @@ internal static class AetheriaParkOpenApi
         }
     }
 
+    private static void SetOperationId(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context)
+    {
+        if (context.Description.ActionDescriptor is ControllerActionDescriptor controllerAction)
+        {
+            operation.OperationId =
+                $"{controllerAction.ControllerName}_{controllerAction.ActionName}";
+            return;
+        }
+
+        string method = context.Description.HttpMethod ?? "request";
+        string path = context.Description.RelativePath ?? "unknown";
+        operation.OperationId = $"{method}_{path}"
+            .Replace('/', '_')
+            .Replace('{', '_')
+            .Replace('}', '_');
+    }
+
+    private static void ApplyXmlDocumentation(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context)
+    {
+        if (context.Description.ActionDescriptor is not ControllerActionDescriptor controllerAction)
+        {
+            return;
+        }
+
+        Type? declaringType = controllerAction.MethodInfo.DeclaringType;
+        string? typeName = declaringType?.FullName;
+        if (typeName is null || _xmlDocumentation.Value is not { } documentation)
+        {
+            return;
+        }
+
+        IEnumerable<XElement>? members = documentation.Root?
+            .Element("members")?
+            .Elements("member");
+        if (members is null)
+        {
+            return;
+        }
+
+        string memberName = $"M:{typeName}.{controllerAction.MethodInfo.Name}";
+        XElement? member = members.FirstOrDefault(element => element
+            .Attribute("name")?
+            .Value
+            .StartsWith(memberName, StringComparison.Ordinal) == true);
+        if (member is null)
+        {
+            return;
+        }
+
+        string? summary = GetXmlText(member.Element("summary"));
+        string? remarks = GetXmlText(member.Element("remarks"));
+        if (!string.IsNullOrWhiteSpace(summary))
+        {
+            operation.Summary = summary;
+        }
+
+        if (!string.IsNullOrWhiteSpace(remarks))
+        {
+            operation.Description = remarks;
+        }
+    }
+
+    private static XDocument? LoadXmlDocumentation()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "AetheriaPark.API.xml");
+        return File.Exists(path) ? XDocument.Load(path) : null;
+    }
+
+    private static string? GetXmlText(XElement? element)
+    {
+        if (element is null)
+        {
+            return null;
+        }
+
+        return Regex.Replace(element.Value, @"\s+", " ").Trim();
+    }
+
     private static string[] GetRoles(OpenApiOperationTransformerContext context)
     {
         IList<object> metadata = context.Description.ActionDescriptor.EndpointMetadata;
@@ -206,10 +400,18 @@ internal static class AetheriaParkOpenApi
 
     private static void AppendRoleDescription(OpenApiOperation operation, string[] roles)
     {
+        if (roles.Contains("Anonymous", StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(operation.Description))
+            {
+                operation.Description = "Anonymous.";
+            }
+
+            return;
+        }
+
         string roleText = roles[0] switch
         {
-            "Anonymous" =>
-                "Anonymous. Login is rate limited to 5 requests per minute per client IP.",
             "Authenticated" => "Requires an authenticated account.",
             _ => $"Requires role: {string.Join(" or ", roles)}.",
         };

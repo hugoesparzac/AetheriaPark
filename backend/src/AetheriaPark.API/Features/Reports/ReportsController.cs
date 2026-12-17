@@ -11,6 +11,13 @@ namespace AetheriaPark.API.Features.Reports;
 [Authorize(Roles = "Admin")]
 public sealed class ReportsController(ReportService reportService) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// Get report context with the park date and ride statuses.
+    /// </summary>
+    /// <remarks>
+    /// Removed rides are included so historical per-ride counts reconcile with
+    /// the all-rides total.
+    /// </remarks>
     [HttpGet("context")]
     [ProducesResponseType<ReportContextResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -22,6 +29,13 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(context);
     }
 
+    /// <summary>
+    /// Count non-canceled tickets sold on a park date.
+    /// </summary>
+    /// <remarks>
+    /// Counts tickets by purchase timestamp inside the park-local day. The
+    /// optional ride filter accepts removed rides.
+    /// </remarks>
     [HttpGet("daily-tickets")]
     [ProducesResponseType<DailyTicketsReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -57,6 +71,13 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    /// <summary>
+    /// Get net sales revenue and sale count for a park date.
+    /// </summary>
+    /// <remarks>
+    /// Sums non-canceled sales by purchase date in the park time zone. Empty
+    /// days return 0.00 and 0.
+    /// </remarks>
     [HttpGet("daily-revenue")]
     [ProducesResponseType<DailyRevenueReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -77,6 +98,12 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    /// <summary>
+    /// Get net sales revenue and sale count for a month.
+    /// </summary>
+    /// <remarks>
+    /// Month must be 1-12 and year must be 2000-2100, using the park time zone.
+    /// </remarks>
     [HttpGet("monthly-revenue")]
     [ProducesResponseType<MonthlyRevenueReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -101,6 +128,13 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    /// <summary>
+    /// List active operators and their assigned rides.
+    /// </summary>
+    /// <remarks>
+    /// Operators without assignments remain listed. Admin employees and removed
+    /// employees or rides are excluded.
+    /// </remarks>
     [HttpGet("operator-assignments")]
     [ProducesResponseType<OperatorAssignmentsReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -113,6 +147,13 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    /// <summary>
+    /// Get the top buyer for a month.
+    /// </summary>
+    /// <remarks>
+    /// Ties break by highest net amount, then buyer last name, first name, and
+    /// id. Months without tickets return a null buyer.
+    /// </remarks>
     [HttpGet("top-monthly-buyer")]
     [ProducesResponseType<TopMonthlyBuyerReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -137,6 +178,13 @@ public sealed class ReportsController(ReportService reportService) : AetheriaPar
         return Ok(report);
     }
 
+    /// <summary>
+    /// Get the top-selling ride to date.
+    /// </summary>
+    /// <remarks>
+    /// Ties break by highest net ticket revenue, then ride name and id. With no
+    /// tickets the response contains a null ride.
+    /// </remarks>
     [HttpGet("top-selling-ride")]
     [ProducesResponseType<TopSellingRideReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
