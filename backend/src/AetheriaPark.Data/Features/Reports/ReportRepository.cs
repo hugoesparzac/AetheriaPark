@@ -135,8 +135,36 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public Task<ReportTopRideRow?> GetTopSellingRideAsync(
+    public async Task<ReportTopRideRow?> GetTopSellingRideAsync(
         DateTimeOffset cutoff,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<ReportTopRideRow?>(null);
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset cutoffUtc = cutoff.ToUniversalTime();
+        return await dbContext.Tickets
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(ticket =>
+                ticket.DeletedAt == null
+                && ticket.Sale.DeletedAt == null
+                && ticket.Sale.SaleDate <= cutoffUtc)
+            .GroupBy(ticket => new
+            {
+                ticket.RideId,
+                ticket.Ride.Name,
+                ticket.Ride.IsActive,
+                ticket.Ride.DeletedAt,
+            })
+            .OrderByDescending(group => group.Count())
+            .ThenByDescending(group => group.Sum(ticket => ticket.UnitPrice))
+            .ThenBy(group => group.Key.Name)
+            .ThenBy(group => group.Key.RideId)
+            .Select(group => new ReportTopRideRow(
+                group.Key.RideId,
+                group.Key.Name,
+                group.Count(),
+                group.Sum(ticket => ticket.UnitPrice),
+                group.Key.IsActive,
+                group.Key.DeletedAt))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 }

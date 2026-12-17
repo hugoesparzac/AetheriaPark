@@ -1108,6 +1108,202 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(50.50m, topBuyer.NetAmount);
     }
 
+    [Fact]
+    public async Task GetTopSellingRideAsync_CountsNonCanceledTicketsUpToCutoff()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-108",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-105",
+            Email = "grace.ride.cutoff@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride carrusel = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride rueda = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        var carruselSaleId = Guid.CreateVersion7();
+        Sale carruselSale = new()
+        {
+            Id = carruselSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 75.75m,
+        };
+        Ticket carruselTicket1 = CreateTicket(
+            carruselSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000123",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 0));
+        Ticket carruselTicket2 = CreateTicket(
+            carruselSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000124",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(10, 30));
+        Ticket carruselTicket3 = CreateTicket(
+            carruselSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000125",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(11, 0));
+        Ticket carruselCanceled = CreateTicket(
+            carruselSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000126",
+            new DateOnly(2026, 12, 10),
+            new TimeOnly(11, 30));
+        carruselCanceled.DeletedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero);
+        var carruselCanceledSaleId = Guid.CreateVersion7();
+        Sale carruselCanceledSale = new()
+        {
+            Id = carruselCanceledSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero),
+            TotalAmount = 50.50m,
+            DeletedAt = new DateTimeOffset(2026, 12, 8, 11, 0, 0, TimeSpan.Zero),
+        };
+        Ticket canceledSaleTicket1 = CreateTicket(
+            carruselCanceledSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000127",
+            new DateOnly(2026, 12, 11),
+            new TimeOnly(10, 0));
+        Ticket canceledSaleTicket2 = CreateTicket(
+            carruselCanceledSaleId,
+            carrusel.Id,
+            "AP-REPORT-0000000128",
+            new DateOnly(2026, 12, 11),
+            new TimeOnly(10, 30));
+        var ruedaSaleId = Guid.CreateVersion7();
+        Sale ruedaSale = new()
+        {
+            Id = ruedaSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 9, 18, 0, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ruedaTicket = CreateTicket(
+            ruedaSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000129",
+            new DateOnly(2026, 12, 12),
+            new TimeOnly(10, 0));
+        var ruedaAtCutoffSaleId = Guid.CreateVersion7();
+        Sale ruedaAtCutoffSale = new()
+        {
+            Id = ruedaAtCutoffSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 16, 3, 30, 0, TimeSpan.Zero),
+            TotalAmount = 25.25m,
+        };
+        Ticket ruedaAtCutoffTicket = CreateTicket(
+            ruedaAtCutoffSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000130",
+            new DateOnly(2026, 12, 17),
+            new TimeOnly(10, 0));
+        var ruedaFutureSaleId = Guid.CreateVersion7();
+        Sale ruedaFutureSale = new()
+        {
+            Id = ruedaFutureSaleId,
+            BuyerId = buyer.Id,
+            EmployeeId = operatorEmployee.Id,
+            SaleDate = new DateTimeOffset(2026, 12, 16, 3, 30, 1, TimeSpan.Zero),
+            TotalAmount = 101.00m,
+        };
+        Ticket ruedaFutureTicket1 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000131",
+            new DateOnly(2026, 12, 18),
+            new TimeOnly(10, 0));
+        Ticket ruedaFutureTicket2 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000132",
+            new DateOnly(2026, 12, 18),
+            new TimeOnly(10, 30));
+        Ticket ruedaFutureTicket3 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000133",
+            new DateOnly(2026, 12, 18),
+            new TimeOnly(11, 0));
+        Ticket ruedaFutureTicket4 = CreateTicket(
+            ruedaFutureSaleId,
+            rueda.Id,
+            "AP-REPORT-0000000134",
+            new DateOnly(2026, 12, 18),
+            new TimeOnly(11, 30));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(carrusel);
+            _ = seed.Rides.Add(rueda);
+            seed.Sales.AddRange(
+                carruselSale,
+                carruselCanceledSale,
+                ruedaSale,
+                ruedaAtCutoffSale,
+                ruedaFutureSale);
+            seed.Tickets.AddRange(
+                carruselTicket1,
+                carruselTicket2,
+                carruselTicket3,
+                carruselCanceled,
+                canceledSaleTicket1,
+                canceledSaleTicket2,
+                ruedaTicket,
+                ruedaAtCutoffTicket,
+                ruedaFutureTicket1,
+                ruedaFutureTicket2,
+                ruedaFutureTicket3,
+                ruedaFutureTicket4);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        ReportTopRideRow? topRide = await repository.GetTopSellingRideAsync(
+            new DateTimeOffset(2026, 12, 16, 3, 30, 0, TimeSpan.Zero),
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(topRide);
+        Assert.Equal(carrusel.Id, topRide.RideId);
+        Assert.Equal(3, topRide.TicketCount);
+        Assert.Equal(75.75m, topRide.NetAmount);
+    }
+
     private static Sale CreateSale(
         Guid buyerId,
         Guid employeeId,
