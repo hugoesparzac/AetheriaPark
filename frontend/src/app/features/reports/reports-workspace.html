@@ -6,19 +6,19 @@
     </div>
   </header>
 
-  <section class="report-panel" aria-labelledby="daily-tickets-title">
-    <div class="panel-heading">
-      <h3 id="daily-tickets-title">Boletos vendidos por día</h3>
-    </div>
+  @if (contextLoading()) {
+    <p class="hint" role="status">Cargando filtros del reporte…</p>
+  } @else if (contextError()) {
+    <p class="form-error" role="alert">{{ contextError() }}</p>
+    <button type="button" class="secondary-button" id="reports-retry" (click)="reloadContext()">
+      Reintentar
+    </button>
+  } @else {
+    <section class="report-panel" aria-labelledby="daily-tickets-title">
+      <div class="panel-heading">
+        <h3 id="daily-tickets-title">Boletos vendidos por día</h3>
+      </div>
 
-    @if (contextLoading()) {
-      <p class="hint" role="status">Cargando filtros del reporte…</p>
-    } @else if (contextError()) {
-      <p class="form-error" role="alert">{{ contextError() }}</p>
-      <button type="button" class="secondary-button" id="reports-retry" (click)="reloadContext()">
-        Reintentar
-      </button>
-    } @else {
       <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <div class="field">
           <label for="reports-date">Fecha de compra</label>
@@ -48,26 +48,152 @@
         </div>
         <button type="submit" id="reports-submit" [disabled]="reportLoading()">Consultar</button>
       </form>
-    }
 
-    @if (reportLoading()) {
-      <p class="hint" role="status" data-testid="daily-tickets-loading">
-        Consultando boletos vendidos…
-      </p>
-    } @else if (reportError()) {
-      <p class="form-error" role="alert">{{ reportError() }}</p>
-    } @else if (report(); as daily) {
-      <article class="metric" data-testid="daily-tickets-result" role="status">
-        <p class="metric-label">
-          @if (daily.rideName) {
-            Boletos vendidos para {{ daily.rideName }}
-          } @else {
-            Boletos vendidos en todas las atracciones
-          }
+      @if (reportLoading()) {
+        <p class="hint" role="status" data-testid="daily-tickets-loading">
+          Consultando boletos vendidos…
         </p>
-        <p class="metric-value" data-testid="daily-tickets-count">{{ daily.count }}</p>
-        <p class="metric-caption">Fecha de compra consultada: {{ formatDate(daily.date) }}</p>
-      </article>
-    }
-  </section>
+      } @else if (reportError()) {
+        <p class="form-error" role="alert">{{ reportError() }}</p>
+      } @else if (report(); as daily) {
+        <article class="metric" data-testid="daily-tickets-result" role="status">
+          <p class="metric-label">
+            @if (daily.rideName) {
+              Boletos vendidos para {{ daily.rideName }}
+            } @else {
+              Boletos vendidos en todas las atracciones
+            }
+          </p>
+          <p class="metric-value" data-testid="daily-tickets-count">{{ daily.count }}</p>
+          <p class="metric-caption">Fecha de compra consultada: {{ formatDate(daily.date) }}</p>
+        </article>
+      }
+    </section>
+
+    <section class="report-panel" aria-labelledby="daily-revenue-title">
+      <div class="panel-heading">
+        <h3 id="daily-revenue-title">Ingresos netos por día</h3>
+      </div>
+
+      <form [formGroup]="dailyRevenueForm" (ngSubmit)="submitDailyRevenue()" novalidate>
+        <div class="field">
+          <label for="daily-revenue-date">Fecha de compra</label>
+          <input
+            id="daily-revenue-date"
+            type="date"
+            formControlName="date"
+            [attr.aria-invalid]="
+              dailyRevenueForm.controls.date.touched && dailyRevenueForm.controls.date.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              dailyRevenueForm.controls.date.touched && dailyRevenueForm.controls.date.invalid
+                ? 'daily-revenue-date-error'
+                : null
+            "
+          />
+          @if (dailyRevenueForm.controls.date.touched && dailyRevenueForm.controls.date.invalid) {
+            <p class="field-error" id="daily-revenue-date-error" role="alert">
+              La fecha es obligatoria.
+            </p>
+          }
+        </div>
+        <button type="submit" id="daily-revenue-submit" [disabled]="dailyRevenueLoading()">
+          Consultar
+        </button>
+      </form>
+
+      @if (dailyRevenueLoading()) {
+        <p class="hint" role="status" data-testid="daily-revenue-loading">
+          Consultando ingresos del día…
+        </p>
+      } @else if (dailyRevenueError()) {
+        <p class="form-error" role="alert">{{ dailyRevenueError() }}</p>
+      } @else if (dailyRevenue(); as daily) {
+        <article class="metric" data-testid="daily-revenue-result" role="status">
+          <p class="metric-label">Ingresos netos del {{ formatDate(daily.date) }}</p>
+          <p class="metric-value" data-testid="daily-revenue-amount">
+            ${{ daily.netAmount | number: '1.2-2' }}
+          </p>
+          <p class="metric-caption">
+            Ventas que contribuyen:
+            <span data-testid="daily-revenue-count">{{ daily.saleCount }}</span>
+          </p>
+        </article>
+      }
+    </section>
+
+    <section class="report-panel" aria-labelledby="monthly-revenue-title">
+      <div class="panel-heading">
+        <h3 id="monthly-revenue-title">Ingresos netos por mes</h3>
+      </div>
+
+      <form [formGroup]="monthlyRevenueForm" (ngSubmit)="submitMonthlyRevenue()" novalidate>
+        <div class="field">
+          <label for="monthly-revenue-month">Mes</label>
+          <select id="monthly-revenue-month" formControlName="month">
+            @for (option of monthOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="monthly-revenue-year">Año</label>
+          <input
+            id="monthly-revenue-year"
+            type="number"
+            min="2000"
+            max="2100"
+            formControlName="year"
+            [attr.aria-invalid]="
+              monthlyRevenueForm.controls.year.touched && monthlyRevenueForm.controls.year.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              monthlyRevenueForm.controls.year.touched && monthlyRevenueForm.controls.year.invalid
+                ? 'monthly-revenue-year-error'
+                : null
+            "
+          />
+          @if (
+            monthlyRevenueForm.controls.year.touched && monthlyRevenueForm.controls.year.invalid
+          ) {
+            <p class="field-error" id="monthly-revenue-year-error" role="alert">
+              @if (monthlyRevenueForm.controls.year.hasError('required')) {
+                El año es obligatorio.
+              } @else {
+                El año debe estar entre 2000 y 2100.
+              }
+            </p>
+          }
+        </div>
+        <button type="submit" id="monthly-revenue-submit" [disabled]="monthlyRevenueLoading()">
+          Consultar
+        </button>
+      </form>
+
+      @if (monthlyRevenueLoading()) {
+        <p class="hint" role="status" data-testid="monthly-revenue-loading">
+          Consultando ingresos del mes…
+        </p>
+      } @else if (monthlyRevenueError()) {
+        <p class="form-error" role="alert">{{ monthlyRevenueError() }}</p>
+      } @else if (monthlyRevenue(); as monthly) {
+        <article class="metric" data-testid="monthly-revenue-result" role="status">
+          <p class="metric-label">
+            Ingresos netos de {{ monthLabel(monthly.month) }} de {{ monthly.year }}
+          </p>
+          <p class="metric-value" data-testid="monthly-revenue-amount">
+            ${{ monthly.netAmount | number: '1.2-2' }}
+          </p>
+          <p class="metric-caption">
+            Ventas que contribuyen:
+            <span data-testid="monthly-revenue-count">{{ monthly.saleCount }}</span>
+          </p>
+        </article>
+      }
+    </section>
+  }
 </section>

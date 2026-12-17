@@ -27,6 +27,7 @@ describe('ReportsWorkspace', () => {
         rideName: null,
         count: 4,
       });
+    flushAutoReports(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
     const rideSelect = root.querySelector('#reports-ride') as HTMLSelectElement;
@@ -105,6 +106,7 @@ describe('ReportsWorkspace', () => {
         rideName: null,
         count: 0,
       });
+    flushAutoReports(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
     const form = root.querySelector('form') as HTMLFormElement;
@@ -199,6 +201,7 @@ describe('ReportsWorkspace', () => {
       rideName: null,
       count: 0,
     });
+    flushAutoReports(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -253,6 +256,7 @@ describe('ReportsWorkspace', () => {
         rideName: null,
         count: 0,
       });
+    flushAutoReports(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -261,6 +265,76 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelector('[data-testid="daily-tickets-count"]')?.textContent?.trim()).toBe(
       '0'
     );
+    httpMock.verify();
+  });
+
+  it('reportsWorkspace_defaultsDailyRevenueToParkDateAndMonthlyToParkMonthYearAndShowsZero', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+
+    // Act
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-14',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-14', rideId: null, rideName: null, count: 0 });
+    const dailyRevenueRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/daily-revenue'
+    );
+    dailyRevenueRequest.flush({ date: '2026-12-14', netAmount: 0, saleCount: 0 });
+    const monthlyRevenueRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/monthly-revenue'
+    );
+    monthlyRevenueRequest.flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect((root.querySelector('#daily-revenue-date') as HTMLInputElement).value).toBe(
+      '2026-12-14'
+    );
+    expect((root.querySelector('#monthly-revenue-month') as HTMLSelectElement).value).toBe('12');
+    expect((root.querySelector('#monthly-revenue-year') as HTMLInputElement).value).toBe('2026');
+    expect(dailyRevenueRequest.request.params.get('date')).toBe('2026-12-14');
+    expect(monthlyRevenueRequest.request.params.get('month')).toBe('12');
+    expect(monthlyRevenueRequest.request.params.get('year')).toBe('2026');
+    expect(root.querySelector('[data-testid="daily-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$0.00'
+    );
+    expect(root.querySelector('[data-testid="daily-revenue-count"]')?.textContent?.trim()).toBe(
+      '0'
+    );
+    expect(root.querySelector('[data-testid="monthly-revenue-amount"]')?.textContent?.trim()).toBe(
+      '$0.00'
+    );
+    expect(root.querySelector('[data-testid="monthly-revenue-count"]')?.textContent?.trim()).toBe(
+      '0'
+    );
+    expect(root.textContent).toContain('14/12/2026');
+    expect(root.textContent).toContain('Diciembre de 2026');
+    const monthOptions = Array.from(
+      (root.querySelector('#monthly-revenue-month') as HTMLSelectElement).options
+    ).map((option) => option.textContent?.trim());
+    expect(monthOptions).toEqual([
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ]);
     httpMock.verify();
   });
 });
@@ -282,4 +356,13 @@ function setInputValue(root: HTMLElement, selector: string, value: string): void
   const input = root.querySelector(selector) as HTMLInputElement;
   input.value = value;
   input.dispatchEvent(new Event('input'));
+}
+
+function flushAutoReports(httpMock: HttpTestingController): void {
+  httpMock
+    .expectOne((request) => request.url === '/api/reports/daily-revenue')
+    .flush({ date: '2026-12-14', netAmount: 0, saleCount: 0 });
+  httpMock
+    .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+    .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
 }

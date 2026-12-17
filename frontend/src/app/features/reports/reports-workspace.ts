@@ -1,9 +1,12 @@
+import { DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
+  DailyRevenueReport,
   DailyTicketsReport,
+  MonthlyRevenueReport,
   ReportContext,
   ReportRideOption,
   ReportService,
@@ -11,7 +14,7 @@ import {
 
 @Component({
   selector: 'app-reports-workspace',
-  imports: [ReactiveFormsModule],
+  imports: [DecimalPipe, ReactiveFormsModule],
   templateUrl: './reports-workspace.html',
   styleUrl: './reports-workspace.css',
 })
@@ -20,17 +23,46 @@ export class ReportsWorkspace {
   private readonly formBuilder = inject(NonNullableFormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private reportRequest = 0;
+  private dailyRevenueRequest = 0;
+  private monthlyRevenueRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     date: ['', Validators.required],
     rideId: [''],
   });
+  protected readonly dailyRevenueForm = this.formBuilder.group({
+    date: ['', Validators.required],
+  });
+  protected readonly monthlyRevenueForm = this.formBuilder.group({
+    month: ['', Validators.required],
+    year: ['', [Validators.required, Validators.min(2000), Validators.max(2100)]],
+  });
+  protected readonly monthOptions = [
+    { value: '01', label: 'Enero' },
+    { value: '02', label: 'Febrero' },
+    { value: '03', label: 'Marzo' },
+    { value: '04', label: 'Abril' },
+    { value: '05', label: 'Mayo' },
+    { value: '06', label: 'Junio' },
+    { value: '07', label: 'Julio' },
+    { value: '08', label: 'Agosto' },
+    { value: '09', label: 'Septiembre' },
+    { value: '10', label: 'Octubre' },
+    { value: '11', label: 'Noviembre' },
+    { value: '12', label: 'Diciembre' },
+  ];
   protected readonly context = signal<ReportContext | null>(null);
   protected readonly contextLoading = signal(true);
   protected readonly contextError = signal<string | null>(null);
   protected readonly report = signal<DailyTicketsReport | null>(null);
   protected readonly reportLoading = signal(false);
   protected readonly reportError = signal<string | null>(null);
+  protected readonly dailyRevenue = signal<DailyRevenueReport | null>(null);
+  protected readonly dailyRevenueLoading = signal(false);
+  protected readonly dailyRevenueError = signal<string | null>(null);
+  protected readonly monthlyRevenue = signal<MonthlyRevenueReport | null>(null);
+  protected readonly monthlyRevenueLoading = signal(false);
+  protected readonly monthlyRevenueError = signal<string | null>(null);
 
   constructor() {
     this.loadContext();
@@ -49,6 +81,32 @@ export class ReportsWorkspace {
     this.loadReport();
   }
 
+  protected submitDailyRevenue(): void {
+    if (this.dailyRevenueLoading()) {
+      return;
+    }
+
+    if (this.dailyRevenueForm.controls.date.invalid) {
+      this.dailyRevenueForm.controls.date.markAsTouched();
+      return;
+    }
+
+    this.loadDailyRevenue();
+  }
+
+  protected submitMonthlyRevenue(): void {
+    if (this.monthlyRevenueLoading()) {
+      return;
+    }
+
+    if (this.monthlyRevenueForm.invalid) {
+      this.monthlyRevenueForm.markAllAsTouched();
+      return;
+    }
+
+    this.loadMonthlyRevenue();
+  }
+
   protected reloadContext(): void {
     this.loadContext();
   }
@@ -63,6 +121,10 @@ export class ReportsWorkspace {
       default:
         return ride.name;
     }
+  }
+
+  protected monthLabel(month: number): string {
+    return this.monthOptions[month - 1]?.label ?? '';
   }
 
   protected formatDate(value: string): string {
@@ -85,7 +147,13 @@ export class ReportsWorkspace {
           this.context.set(context);
           this.contextLoading.set(false);
           this.form.controls.date.setValue(context.parkDate);
+          this.dailyRevenueForm.controls.date.setValue(context.parkDate);
+          const [parkYear, parkMonth] = context.parkDate.split('-');
+          this.monthlyRevenueForm.controls.month.setValue(parkMonth ?? '');
+          this.monthlyRevenueForm.controls.year.setValue(parkYear ?? '');
           this.loadReport();
+          this.loadDailyRevenue();
+          this.loadMonthlyRevenue();
         },
         error: (error: unknown) => {
           this.contextLoading.set(false);
@@ -118,6 +186,62 @@ export class ReportsWorkspace {
 
           this.reportLoading.set(false);
           this.reportError.set(reportErrorMessage(error));
+        },
+      });
+  }
+
+  private loadDailyRevenue(): void {
+    const { date } = this.dailyRevenueForm.getRawValue();
+    const requestId = ++this.dailyRevenueRequest;
+    this.dailyRevenueLoading.set(true);
+    this.dailyRevenueError.set(null);
+    this.reportService
+      .dailyRevenue(date)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (requestId !== this.dailyRevenueRequest) {
+            return;
+          }
+
+          this.dailyRevenue.set(report);
+          this.dailyRevenueLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.dailyRevenueRequest) {
+            return;
+          }
+
+          this.dailyRevenueLoading.set(false);
+          this.dailyRevenueError.set(reportErrorMessage(error));
+        },
+      });
+  }
+
+  private loadMonthlyRevenue(): void {
+    const { month, year } = this.monthlyRevenueForm.getRawValue();
+    const requestId = ++this.monthlyRevenueRequest;
+    this.monthlyRevenueLoading.set(true);
+    this.monthlyRevenueError.set(null);
+    this.reportService
+      .monthlyRevenue(month, year)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (requestId !== this.monthlyRevenueRequest) {
+            return;
+          }
+
+          this.monthlyRevenue.set(report);
+          this.monthlyRevenueLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.monthlyRevenueRequest) {
+            return;
+          }
+
+          this.monthlyRevenueLoading.set(false);
+          this.monthlyRevenueError.set(reportErrorMessage(error));
         },
       });
   }

@@ -23,6 +23,19 @@ export interface DailyTicketsReport {
   count: number;
 }
 
+export interface DailyRevenueReport {
+  date: string;
+  netAmount: number;
+  saleCount: number;
+}
+
+export interface MonthlyRevenueReport {
+  month: number;
+  year: number;
+  netAmount: number;
+  saleCount: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ReportService {
   private readonly http = inject(HttpClient);
@@ -37,5 +50,17 @@ export class ReportService {
       params = params.set('rideId', rideId);
     }
     return this.http.get<DailyTicketsReport>('/api/reports/daily-tickets', { params });
+  }
+
+  dailyRevenue(date: string): Observable<DailyRevenueReport> {
+    return this.http.get<DailyRevenueReport>('/api/reports/daily-revenue', {
+      params: new HttpParams().set('date', date),
+    });
+  }
+
+  monthlyRevenue(month: string, year: string): Observable<MonthlyRevenueReport> {
+    return this.http.get<MonthlyRevenueReport>('/api/reports/monthly-revenue', {
+      params: new HttpParams().set('month', month).set('year', year),
+    });
   }
 }
