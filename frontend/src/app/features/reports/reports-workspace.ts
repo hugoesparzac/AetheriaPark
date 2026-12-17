@@ -7,12 +7,13 @@ import {
   DailyRevenueReport,
   DailyTicketsReport,
   MonthlyRevenueReport,
-  OperatorAssignedRideStatus,
   OperatorAssignmentsReport,
   ReportContext,
   ReportRideOption,
+  ReportRideStatus,
   ReportService,
   TopMonthlyBuyerReport,
+  TopSellingRideReport,
 } from './report.service';
 
 @Component({
@@ -30,6 +31,7 @@ export class ReportsWorkspace {
   private monthlyRevenueRequest = 0;
   private operatorAssignmentsRequest = 0;
   private topBuyerRequest = 0;
+  private topSellingRideRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     date: ['', Validators.required],
@@ -94,6 +96,9 @@ export class ReportsWorkspace {
   protected readonly topBuyer = signal<TopMonthlyBuyerReport | null>(null);
   protected readonly topBuyerLoading = signal(false);
   protected readonly topBuyerError = signal<string | null>(null);
+  protected readonly topSellingRide = signal<TopSellingRideReport | null>(null);
+  protected readonly topSellingRideLoading = signal(false);
+  protected readonly topSellingRideError = signal<string | null>(null);
 
   constructor() {
     this.loadContext();
@@ -163,6 +168,14 @@ export class ReportsWorkspace {
     this.loadOperatorAssignments();
   }
 
+  protected refreshTopSellingRide(): void {
+    if (this.topSellingRideLoading()) {
+      return;
+    }
+
+    this.loadTopSellingRide();
+  }
+
   protected rideOptionLabel(ride: ReportRideOption): string {
     switch (ride.status) {
       case 'Inactive':
@@ -175,12 +188,14 @@ export class ReportsWorkspace {
     }
   }
 
-  protected operatorRideStatusLabel(status: OperatorAssignedRideStatus): string {
+  protected rideStatusLabel(status: ReportRideStatus): string {
     switch (status) {
       case 'Active':
         return 'Activa';
       case 'Inactive':
         return 'Desactivada';
+      case 'Removed':
+        return 'Eliminada';
       default:
         return status;
     }
@@ -221,6 +236,7 @@ export class ReportsWorkspace {
           this.loadMonthlyRevenue();
           this.loadOperatorAssignments();
           this.loadTopBuyer();
+          this.loadTopSellingRide();
         },
         error: (error: unknown) => {
           this.contextLoading.set(false);
@@ -337,6 +353,33 @@ export class ReportsWorkspace {
 
           this.topBuyerLoading.set(false);
           this.topBuyerError.set(reportErrorMessage(error));
+        },
+      });
+  }
+
+  private loadTopSellingRide(): void {
+    const requestId = ++this.topSellingRideRequest;
+    this.topSellingRideLoading.set(true);
+    this.topSellingRideError.set(null);
+    this.reportService
+      .topSellingRide()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (requestId !== this.topSellingRideRequest) {
+            return;
+          }
+
+          this.topSellingRide.set(report);
+          this.topSellingRideLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.topSellingRideRequest) {
+            return;
+          }
+
+          this.topSellingRideLoading.set(false);
+          this.topSellingRideError.set(reportErrorMessage(error));
         },
       });
   }

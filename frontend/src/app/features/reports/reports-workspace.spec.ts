@@ -342,6 +342,7 @@ describe('ReportsWorkspace', () => {
       'Diciembre',
     ]);
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -433,6 +434,7 @@ describe('ReportsWorkspace', () => {
     );
     expect(root.textContent).toContain('Enero de 2025');
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -561,6 +563,7 @@ describe('ReportsWorkspace', () => {
     expect(monthlyRequest.request.params.get('year')).toBe('2026');
     expect(root.textContent).toContain('Marzo de 2026');
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -628,6 +631,7 @@ describe('ReportsWorkspace', () => {
       '$12.25'
     );
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
   it('reportsWorkspace_autoLoadsOperatorAssignmentsWithSummaryCountsAndSpanishStatusLabels', async () => {
@@ -709,6 +713,7 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[1].textContent).toContain('Alan Turing');
     expect(operatorRows[1].textContent).toContain('Sin atracciones asignadas');
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -806,6 +811,7 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[0].querySelector('[data-testid="operator-unassigned"]')).not.toBeNull();
     expect(operatorRows[1].textContent).toContain('Desactivada');
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -904,6 +910,7 @@ describe('ReportsWorkspace', () => {
     expect(panel.querySelector('[data-testid="operator-assignments-error"]')).toBeNull();
     expect(panel.querySelector('[data-testid="operator-assignments-empty"]')).not.toBeNull();
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     httpMock.verify();
   });
 
@@ -947,6 +954,7 @@ describe('ReportsWorkspace', () => {
         status: 'Active',
       },
     });
+    flushTopSellingRide(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -998,6 +1006,7 @@ describe('ReportsWorkspace', () => {
     httpMock
       .expectOne((request) => request.url === '/api/reports/top-monthly-buyer')
       .flush({ month: 12, year: 2026, buyer: null });
+    flushTopSellingRide(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -1063,6 +1072,7 @@ describe('ReportsWorkspace', () => {
       .expectOne((request) => request.url === '/api/reports/operator-assignments')
       .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
     flushTopBuyer(httpMock);
+    flushTopSellingRide(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
     const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
@@ -1113,6 +1123,98 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+
+  it('reportsWorkspace_autoLoadsTopSellingRideWithStatusLabelsAndRefreshesManually', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+    flushTopBuyer(httpMock);
+
+    // Act: the panel auto-loads
+    const initialRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-selling-ride'
+    );
+    initialRequest.flush({
+      ride: {
+        rideId: 'ride-1',
+        name: 'Splash',
+        ticketCount: 3,
+        netRevenue: 75.75,
+        status: 'Inactive',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    const panel = root.querySelector('[aria-labelledby="top-ride-title"]') as HTMLElement;
+    expect(initialRequest.request.method).toBe('GET');
+    expect(panel).not.toBeNull();
+    expect(panel.textContent).toContain('Atracción más vendida a la fecha');
+    expect(panel.querySelector('[data-testid="top-ride-name"]')?.textContent?.trim()).toBe(
+      'Splash'
+    );
+    expect(panel.querySelector('[data-testid="top-ride-tickets"]')?.textContent?.trim()).toBe('3');
+    expect(panel.querySelector('[data-testid="top-ride-revenue"]')?.textContent?.trim()).toBe(
+      '$75.75'
+    );
+    expect(panel.querySelector('[data-testid="top-ride-status"]')?.textContent?.trim()).toBe(
+      'Desactivada'
+    );
+
+    // Act: refresh reloads the panel
+    const refreshButton = panel.querySelector('#top-ride-refresh') as HTMLButtonElement;
+    refreshButton.click();
+    refreshButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(refreshButton.disabled).toBe(true);
+    expect(panel.querySelector('[data-testid="top-ride-loading"]')).not.toBeNull();
+    const refreshRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-selling-ride'
+    );
+    refreshRequest.flush({
+      ride: {
+        rideId: 'ride-2',
+        name: 'Splash',
+        ticketCount: 6,
+        netRevenue: 151.5,
+        status: 'Removed',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(refreshButton.disabled).toBe(false);
+    expect(panel.querySelector('[data-testid="top-ride-tickets"]')?.textContent?.trim()).toBe('6');
+    expect(panel.querySelector('[data-testid="top-ride-revenue"]')?.textContent?.trim()).toBe(
+      '$151.50'
+    );
+    expect(panel.querySelector('[data-testid="top-ride-status"]')?.textContent?.trim()).toBe(
+      'Eliminada'
+    );
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
@@ -1144,6 +1246,12 @@ function flushTopBuyer(httpMock: HttpTestingController): void {
     .flush({ month: 12, year: 2026, buyer: null });
 }
 
+function flushTopSellingRide(httpMock: HttpTestingController): void {
+  httpMock
+    .expectOne((request) => request.url === '/api/reports/top-selling-ride')
+    .flush({ ride: null });
+}
+
 function flushAutoReports(httpMock: HttpTestingController): void {
   httpMock
     .expectOne((request) => request.url === '/api/reports/daily-revenue')
@@ -1155,4 +1263,5 @@ function flushAutoReports(httpMock: HttpTestingController): void {
     .expectOne((request) => request.url === '/api/reports/operator-assignments')
     .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
   flushTopBuyer(httpMock);
+  flushTopSellingRide(httpMock);
 }

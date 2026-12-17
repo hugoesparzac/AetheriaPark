@@ -76,6 +76,18 @@ export interface TopMonthlyBuyerReport {
   buyer: TopBuyer | null;
 }
 
+export interface TopSellingRide {
+  rideId: string;
+  name: string;
+  ticketCount: number;
+  netRevenue: number;
+  status: ReportRideStatus;
+}
+
+export interface TopSellingRideReport {
+  ride: TopSellingRide | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ReportService {
   private readonly http = inject(HttpClient);
@@ -112,5 +124,9 @@ export class ReportService {
     return this.http.get<TopMonthlyBuyerReport>('/api/reports/top-monthly-buyer', {
       params: new HttpParams().set('month', month).set('year', year),
     });
+  }
+
+  topSellingRide(): Observable<TopSellingRideReport> {
+    return this.http.get<TopSellingRideReport>('/api/reports/top-selling-ride');
   }
 }

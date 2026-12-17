@@ -280,7 +280,7 @@
                             class="ride-status"
                             [class.ride-status-inactive]="ride.status === 'Inactive'"
                           >
-                            {{ operatorRideStatusLabel(ride.status) }}
+                            {{ rideStatusLabel(ride.status) }}
                           </span>
                         </li>
                       }
@@ -385,6 +385,55 @@
             No hubo boletos activos vendidos en {{ monthLabel(monthlyBuyer.month) }} de
             {{ monthlyBuyer.year }}.
           </p>
+        }
+      }
+    </section>
+
+    <section class="report-panel" aria-labelledby="top-ride-title">
+      <div class="panel-heading">
+        <h3 id="top-ride-title">Atracción más vendida a la fecha</h3>
+        <button
+          type="button"
+          class="secondary-button"
+          id="top-ride-refresh"
+          (click)="refreshTopSellingRide()"
+          [disabled]="topSellingRideLoading()"
+        >
+          Actualizar
+        </button>
+      </div>
+
+      @if (topSellingRideLoading()) {
+        <p class="hint" role="status" data-testid="top-ride-loading">
+          Consultando atracción más vendida…
+        </p>
+      } @else if (topSellingRideError()) {
+        <p class="form-error" role="alert" data-testid="top-ride-error">
+          {{ topSellingRideError() }}
+        </p>
+      } @else if (topSellingRide(); as topRideReport) {
+        @if (topRideReport.ride; as ride) {
+          <article class="metric" data-testid="top-ride-result" role="status">
+            <p class="metric-label">Atracción con más boletos vendidos</p>
+            <p class="metric-value" data-testid="top-ride-name">{{ ride.name }}</p>
+            <p class="metric-caption">
+              Boletos vendidos:
+              <span data-testid="top-ride-tickets">{{ ride.ticketCount }}</span>
+            </p>
+            <p class="metric-caption">
+              Ingresos netos:
+              <span data-testid="top-ride-revenue">${{ ride.netRevenue | number: '1.2-2' }}</span>
+            </p>
+            @if (ride.status !== 'Active') {
+              <span
+                class="ride-status"
+                [class.ride-status-inactive]="ride.status === 'Inactive'"
+                data-testid="top-ride-status"
+              >
+                {{ rideStatusLabel(ride.status) }}
+              </span>
+            }
+          </article>
         }
       }
     </section>
