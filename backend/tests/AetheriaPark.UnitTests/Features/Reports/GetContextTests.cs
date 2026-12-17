@@ -64,5 +64,9 @@ public sealed class GetContextTests
             DateTimeOffset endExclusive,
             CancellationToken cancellationToken) =>
             Task.FromResult(new ReportRevenueRow(0m, 0));
+
+        public Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<ReportOperatorRow>>([]);
     }
 }

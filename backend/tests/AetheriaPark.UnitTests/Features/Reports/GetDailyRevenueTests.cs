@@ -82,5 +82,9 @@ public sealed class GetDailyRevenueTests
             LastEndExclusive = endExclusive;
             return Task.FromResult(Revenue);
         }
+
+        public Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
+            CancellationToken cancellationToken) =>
+            Task.FromResult<List<ReportOperatorRow>>([]);
     }
 }

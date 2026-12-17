@@ -68,6 +68,33 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         return new DailyRevenueReportResponse(date, revenue.NetAmount, revenue.SaleCount);
     }
 
+    public async Task<OperatorAssignmentsReportResponse> GetOperatorAssignmentsAsync(
+        CancellationToken cancellationToken)
+    {
+        List<ReportOperatorRow> operatorRows =
+            await reportRepository.GetOperatorAssignmentsAsync(cancellationToken);
+        var operators = operatorRows
+            .Select(operatorRow => new OperatorAssignmentResponse(
+                operatorRow.EmployeeId,
+                $"{operatorRow.FirstName} {operatorRow.LastName}",
+                operatorRow.DocumentNumber,
+                operatorRow.Email,
+                operatorRow.Rides.Count,
+                operatorRow.Rides
+                    .Select(ride => new OperatorAssignedRideResponse(
+                        ride.RideId,
+                        ride.Name,
+                        ride.IsActive ? "Active" : "Inactive"))
+                    .ToList()))
+            .ToList();
+        int unassignedOperators =
+            operatorRows.Count(operatorRow => operatorRow.Rides.Count == 0);
+        return new OperatorAssignmentsReportResponse(
+            operatorRows.Count,
+            unassignedOperators,
+            operators);
+    }
+
     public async Task<MonthlyRevenueReportResponse> GetMonthlyRevenueAsync(
         int month,
         int year,
