@@ -277,6 +277,10 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("No autorizado", problem.Title);
     }
 
     [Fact]
@@ -292,6 +296,10 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("No autorizado", problem.Title);
     }
 
     [Fact]
@@ -318,6 +326,33 @@ public sealed class AuthEndpointsTests(PostgreSqlFixture fixture) : IAsyncLifeti
         Assert.NotNull(profile);
         Assert.Equal("Ada Lovelace", profile.EmployeeName);
         Assert.Equal("Admin", profile.Role);
+    }
+
+    [Fact]
+    public async Task ProtectedEndpoints_ReturnForbiddenProblemDetails_WhenRequiredRoleIsMissing()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { Username = "admin", Password = "ChangeMe123!" });
+        LoginResponse? login = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(login);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", login.Token);
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/sales", UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        ProblemDetails? problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        Assert.NotNull(problem);
+        Assert.Equal("Acceso denegado", problem.Title);
+        Assert.Equal((int)HttpStatusCode.Forbidden, problem.Status);
     }
 
     private static HttpRequestMessage CreateLoginRequest(

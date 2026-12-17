@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using AetheriaPark.API.Features.Auth;
 using AetheriaPark.Business.Common;
@@ -12,6 +13,7 @@ using AetheriaPark.Business.Features.Users;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi;
 
 namespace AetheriaPark.API.Common.OpenApi;
@@ -62,8 +64,19 @@ internal static class AetheriaParkOpenApi
             operation.Security = [];
         }
 
+        string[] roles = GetRoles(context);
+        AddRoles(operation, roles);
+        AppendRoleDescription(operation, roles);
+        if (context.Document is { } document)
+        {
+            AddSecurityResponses(operation, roles, document);
+            AddRateLimitResponse(operation, context, document);
+        }
+
+        MarkRequestBodyRequired(operation);
         MarkRequestBodyRequired(operation);
         ApplyQueryParameterMetadata(operation);
+        NormalizeResponseContentTypes(operation);
 
         return Task.CompletedTask;
     }
@@ -146,6 +159,229 @@ internal static class AetheriaParkOpenApi
             }
         }
     }
+
+    private static string[] GetRoles(OpenApiOperationTransformerContext context)
+    {
+        IList<object> metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (metadata.OfType<AllowAnonymousAttribute>().Any())
+        {
+            return ["Anonymous"];
+        }
+
+        var roleSets = metadata
+            .OfType<AuthorizeAttribute>()
+            .Select(attribute => attribute.Roles)
+            .Where(roles => !string.IsNullOrWhiteSpace(roles))
+            .Select(roles => roles!
+                .Split(
+                    ',',
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.Ordinal))
+            .ToList();
+
+        if (roleSets.Count == 0)
+        {
+            return ["Authenticated"];
+        }
+
+        HashSet<string> effectiveRoles = roleSets.Aggregate((current, next) =>
+            current.Intersect(next, StringComparer.Ordinal)
+                .ToHashSet(StringComparer.Ordinal));
+        return effectiveRoles.Count == 0
+            ? ["Authenticated"]
+            : [.. effectiveRoles.Order(StringComparer.Ordinal)];
+    }
+
+    private static void AddRoles(OpenApiOperation operation, string[] roles)
+    {
+        JsonArray rolesArray = new();
+        foreach (string role in roles)
+        {
+            rolesArray.Add(JsonValue.Create(role)!);
+        }
+
+        operation.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+        operation.Extensions["x-roles"] = new JsonNodeExtension(rolesArray);
+    }
+
+    private static void AppendRoleDescription(OpenApiOperation operation, string[] roles)
+    {
+        string roleText = roles[0] switch
+        {
+            "Anonymous" =>
+                "Anonymous. Login is rate limited to 5 requests per minute per client IP.",
+            "Authenticated" => "Requires an authenticated account.",
+            _ => $"Requires role: {string.Join(" or ", roles)}.",
+        };
+
+        operation.Description = string.IsNullOrWhiteSpace(operation.Description)
+            ? roleText
+            : $"{operation.Description} {roleText}";
+    }
+
+    private static void AddSecurityResponses(
+        OpenApiOperation operation,
+        string[] roles,
+        OpenApiDocument document)
+    {
+        if (roles.Contains("Anonymous", StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        EnsureProblemDetailsResponse(
+            operation,
+            "401",
+            "Unauthorized. A valid Bearer token is required.",
+            document);
+
+        bool hasRestrictedRole = roles.Length == 1
+            && roles[0] is "Admin" or "RideOperator";
+        if (hasRestrictedRole)
+        {
+            EnsureProblemDetailsResponse(
+                operation,
+                "403",
+                "Forbidden. The authenticated account lacks the required role.",
+                document);
+        }
+    }
+
+    private static void AddRateLimitResponse(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        OpenApiDocument document)
+    {
+        bool isRateLimited = context.Description.ActionDescriptor.EndpointMetadata
+            .OfType<EnableRateLimitingAttribute>()
+            .Any();
+        OpenApiResponses? responses = operation.Responses;
+        if (!isRateLimited || responses is null || responses.ContainsKey("429"))
+        {
+            return;
+        }
+
+        responses["429"] = new OpenApiResponse
+        {
+            Description =
+                "Too Many Requests. Login is limited to 5 requests per minute per client IP.",
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["application/problem+json"] = CreateProblemDetailsMediaType(document),
+            },
+            Headers = new Dictionary<string, IOpenApiHeader>
+            {
+                ["Retry-After"] = new OpenApiHeader
+                {
+                    Description = "Seconds to wait before retrying.",
+                    Schema = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Integer,
+                        Format = "int32",
+                    },
+                },
+            },
+        };
+    }
+
+    private static void EnsureProblemDetailsResponse(
+        OpenApiOperation operation,
+        string statusCode,
+        string description,
+        OpenApiDocument document)
+    {
+        OpenApiResponses? responses = operation.Responses;
+        if (responses is null)
+        {
+            return;
+        }
+
+        if (responses.TryGetValue(statusCode, out IOpenApiResponse? existing)
+            && existing is OpenApiResponse response)
+        {
+            if (string.IsNullOrWhiteSpace(response.Description))
+            {
+                response.Description = description;
+            }
+
+            if (response.Content is null || response.Content.Count == 0)
+            {
+                response.Content = new Dictionary<string, OpenApiMediaType>
+                {
+                    ["application/problem+json"] = CreateProblemDetailsMediaType(document),
+                };
+            }
+
+            return;
+        }
+
+        responses[statusCode] = new OpenApiResponse
+        {
+            Description = description,
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["application/problem+json"] = CreateProblemDetailsMediaType(document),
+            },
+        };
+    }
+
+    private static void NormalizeResponseContentTypes(OpenApiOperation operation)
+    {
+        OpenApiResponses? responses = operation.Responses;
+        if (responses is null)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<string, IOpenApiResponse> responseEntry in responses)
+        {
+            if (responseEntry.Value is OpenApiResponse response)
+            {
+                NormalizeResponseContent(responseEntry.Key, response);
+            }
+        }
+    }
+
+    private static void NormalizeResponseContent(string statusCode, OpenApiResponse response)
+    {
+        IDictionary<string, OpenApiMediaType>? content = response.Content;
+        if (content is null || content.Count == 0)
+        {
+            return;
+        }
+
+        if (!int.TryParse(
+                statusCode,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out int status))
+        {
+            return;
+        }
+
+        if (status is 204 or 205 or 304)
+        {
+            content.Clear();
+            return;
+        }
+
+        string canonicalContentType = status is >= 200 and < 300
+            ? "application/json"
+            : "application/problem+json";
+        OpenApiMediaType mediaType = content.TryGetValue(
+                canonicalContentType,
+                out OpenApiMediaType? exact)
+            ? exact!
+            : content.Values.First();
+        content.Clear();
+        content[canonicalContentType] = mediaType;
+    }
+
+    private static OpenApiMediaType CreateProblemDetailsMediaType(OpenApiDocument document) =>
+        new()
+        {
+            Schema = new OpenApiSchemaReference("ProblemDetails", document, null),
+        };
 
     private static Task TransformSchema(
         OpenApiSchema schema,

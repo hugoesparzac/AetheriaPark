@@ -172,6 +172,24 @@ try
                     identity.AddClaim(new Claim("role", user.Role.ToString()));
                     identity.AddClaim(new Claim("name", user.EmployeeName));
                 },
+                OnChallenge = async context =>
+                {
+                    context.HandleResponse();
+                    context.Response.Headers["WWW-Authenticate"] = "Bearer";
+                    await WriteProblemDetailsAsync(
+                        context.HttpContext,
+                        StatusCodes.Status401Unauthorized,
+                        "No autorizado",
+                        "Debes iniciar sesión para acceder a este recurso.");
+                },
+                OnForbidden = async context =>
+                {
+                    await WriteProblemDetailsAsync(
+                        context.HttpContext,
+                        StatusCodes.Status403Forbidden,
+                        "Acceso denegado",
+                        "No tienes permisos para acceder a este recurso.");
+                },
             };
         });
     _ = builder.Services.AddAuthorization();
@@ -294,6 +312,28 @@ catch (Exception exception)
 finally
 {
     await Log.CloseAndFlushAsync();
+}
+
+
+static async Task WriteProblemDetailsAsync(
+    HttpContext httpContext,
+    int statusCode,
+    string title,
+    string detail)
+{
+    IProblemDetailsService problemDetailsService = httpContext.RequestServices
+        .GetRequiredService<IProblemDetailsService>();
+    httpContext.Response.StatusCode = statusCode;
+    _ = await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+    {
+        HttpContext = httpContext,
+        ProblemDetails = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+            Detail = detail,
+        },
+    });
 }
 
 

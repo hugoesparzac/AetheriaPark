@@ -161,7 +161,7 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
         // Assert
         Assert.True(IsAnonymous(login));
         Assert.Equal("Anonymous", loginRole);
-        Assert.False(HasResponse(login, "401"));
+        Assert.False(HasResponse(login, "403"));
 
         foreach ((string path, string method, JsonElement operation) in EnumerateOperations(root))
         {
@@ -277,6 +277,37 @@ public sealed class OpenApiDocumentTests(PostgreSqlFixture fixture) : IAsyncLife
             string.IsNullOrWhiteSpace(GetRequiredProperty(rateLimited, "description").GetString()));
         Assert.False(
             string.IsNullOrWhiteSpace(GetRequiredProperty(retryAfter, "description").GetString()));
+    }
+
+    [Fact]
+    public async Task SalesBadRequests_DocumentValidationProblemDetails()
+    {
+        // Arrange
+        using JsonDocument document = await GetOpenApiDocumentAsync();
+        JsonElement root = document.RootElement;
+        (string Path, string Method)[] endpoints =
+        [
+            ("/api/sales", "post"),
+            ("/api/sales/{saleId}/tickets/{ticketId}/reschedule", "post"),
+            ("/api/sales/rides/{rideId}/slots", "get"),
+        ];
+
+        // Act
+        foreach ((string path, string method) in endpoints)
+        {
+            JsonElement responses = GetRequiredProperty(
+                GetOperation(root, path, method),
+                "responses");
+            JsonElement badRequest = GetRequiredProperty(responses, "400");
+            JsonElement content = GetRequiredProperty(badRequest, "content");
+            JsonElement problemDetails = GetRequiredProperty(content, "application/problem+json");
+            JsonElement schema = GetRequiredProperty(problemDetails, "schema");
+            string reference = GetRequiredProperty(schema, "$ref").GetString()
+                ?? string.Empty;
+
+            // Assert
+            Assert.Contains("ValidationProblemDetails", reference, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
