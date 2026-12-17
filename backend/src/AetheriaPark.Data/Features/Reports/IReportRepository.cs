@@ -26,4 +26,8 @@ public interface IReportRepository
         DateTimeOffset start,
         DateTimeOffset endExclusive,
         CancellationToken cancellationToken);
+
+    Task<ReportTopRideRow?> GetTopSellingRideAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken);
 }

@@ -146,6 +146,17 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         return new TopMonthlyBuyerReportResponse(month, year, buyerResponse);
     }
 
+    public async Task<TopSellingRideReportResponse> GetTopSellingRideToDateAsync(
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset cutoff = parkClock.Now.ToUniversalTime();
+        ReportTopRideRow? ride = await reportRepository.GetTopSellingRideAsync(
+            cutoff,
+            cancellationToken);
+        _ = ride;
+        return new TopSellingRideReportResponse(null);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
         ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
 

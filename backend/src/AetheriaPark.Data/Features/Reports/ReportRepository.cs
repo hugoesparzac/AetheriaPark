@@ -101,4 +101,9 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
         DateTimeOffset endExclusive,
         CancellationToken cancellationToken) =>
         Task.FromResult<ReportTopBuyerRow?>(null);
+
+    public Task<ReportTopRideRow?> GetTopSellingRideAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<ReportTopRideRow?>(null);
 }

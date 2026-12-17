@@ -16,6 +16,8 @@ internal sealed class FakeReportRepository : IReportRepository
 
     public ReportTopBuyerRow? TopBuyer { get; set; }
 
+    public ReportTopRideRow? TopRide { get; set; }
+
     public int CountCalls { get; private set; }
 
     public DateTimeOffset? LastStart { get; private set; }
@@ -25,6 +27,8 @@ internal sealed class FakeReportRepository : IReportRepository
     public DateTimeOffset? LastEndExclusive { get; private set; }
 
     public Guid? LastRideId { get; private set; }
+
+    public DateTimeOffset? LastCutoff { get; private set; }
 
     public Task<List<ReportRideOptionRow>> GetRideOptionsAsync(
         CancellationToken cancellationToken) =>
@@ -70,5 +74,13 @@ internal sealed class FakeReportRepository : IReportRepository
         LastStart = start;
         LastEndExclusive = endExclusive;
         return Task.FromResult(TopBuyer);
+    }
+
+    public Task<ReportTopRideRow?> GetTopSellingRideAsync(
+        DateTimeOffset cutoff,
+        CancellationToken cancellationToken)
+    {
+        LastCutoff = cutoff;
+        return Task.FromResult(TopRide);
     }
 }
