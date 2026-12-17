@@ -12,6 +12,7 @@ import {
   ReportContext,
   ReportRideOption,
   ReportService,
+  TopMonthlyBuyerReport,
 } from './report.service';
 
 @Component({
@@ -28,6 +29,7 @@ export class ReportsWorkspace {
   private dailyRevenueRequest = 0;
   private monthlyRevenueRequest = 0;
   private operatorAssignmentsRequest = 0;
+  private topBuyerRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     date: ['', Validators.required],
@@ -37,6 +39,18 @@ export class ReportsWorkspace {
     date: ['', Validators.required],
   });
   protected readonly monthlyRevenueForm = this.formBuilder.group({
+    month: ['', Validators.required],
+    year: [
+      '',
+      [
+        Validators.required,
+        Validators.min(2000),
+        Validators.max(2100),
+        Validators.pattern(/^\d{4}$/),
+      ],
+    ],
+  });
+  protected readonly topBuyerForm = this.formBuilder.group({
     month: ['', Validators.required],
     year: [
       '',
@@ -77,6 +91,9 @@ export class ReportsWorkspace {
   protected readonly operatorAssignments = signal<OperatorAssignmentsReport | null>(null);
   protected readonly operatorAssignmentsLoading = signal(false);
   protected readonly operatorAssignmentsError = signal<string | null>(null);
+  protected readonly topBuyer = signal<TopMonthlyBuyerReport | null>(null);
+  protected readonly topBuyerLoading = signal(false);
+  protected readonly topBuyerError = signal<string | null>(null);
 
   constructor() {
     this.loadContext();
@@ -119,6 +136,19 @@ export class ReportsWorkspace {
     }
 
     this.loadMonthlyRevenue();
+  }
+
+  protected submitTopBuyer(): void {
+    if (this.topBuyerLoading()) {
+      return;
+    }
+
+    if (this.topBuyerForm.invalid) {
+      this.topBuyerForm.markAllAsTouched();
+      return;
+    }
+
+    this.loadTopBuyer();
   }
 
   protected reloadContext(): void {
@@ -184,10 +214,13 @@ export class ReportsWorkspace {
           const [parkYear, parkMonth] = context.parkDate.split('-');
           this.monthlyRevenueForm.controls.month.setValue(parkMonth ?? '');
           this.monthlyRevenueForm.controls.year.setValue(parkYear ?? '');
+          this.topBuyerForm.controls.month.setValue(parkMonth ?? '');
+          this.topBuyerForm.controls.year.setValue(parkYear ?? '');
           this.loadReport();
           this.loadDailyRevenue();
           this.loadMonthlyRevenue();
           this.loadOperatorAssignments();
+          this.loadTopBuyer();
         },
         error: (error: unknown) => {
           this.contextLoading.set(false);
@@ -276,6 +309,34 @@ export class ReportsWorkspace {
 
           this.monthlyRevenueLoading.set(false);
           this.monthlyRevenueError.set(reportErrorMessage(error));
+        },
+      });
+  }
+
+  private loadTopBuyer(): void {
+    const { month, year } = this.topBuyerForm.getRawValue();
+    const requestId = ++this.topBuyerRequest;
+    this.topBuyerLoading.set(true);
+    this.topBuyerError.set(null);
+    this.reportService
+      .topMonthlyBuyer(month, String(year))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (requestId !== this.topBuyerRequest) {
+            return;
+          }
+
+          this.topBuyer.set(report);
+          this.topBuyerLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.topBuyerRequest) {
+            return;
+          }
+
+          this.topBuyerLoading.set(false);
+          this.topBuyerError.set(reportErrorMessage(error));
         },
       });
   }

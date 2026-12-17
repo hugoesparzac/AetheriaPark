@@ -341,6 +341,7 @@ describe('ReportsWorkspace', () => {
       'Noviembre',
       'Diciembre',
     ]);
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
 
@@ -431,6 +432,7 @@ describe('ReportsWorkspace', () => {
       '1'
     );
     expect(root.textContent).toContain('Enero de 2025');
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
 
@@ -558,6 +560,7 @@ describe('ReportsWorkspace', () => {
     expect(monthlyRequest.request.params.get('month')).toBe('03');
     expect(monthlyRequest.request.params.get('year')).toBe('2026');
     expect(root.textContent).toContain('Marzo de 2026');
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
 
@@ -624,6 +627,7 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelector('[data-testid="daily-revenue-amount"]')?.textContent?.trim()).toBe(
       '$12.25'
     );
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
   it('reportsWorkspace_autoLoadsOperatorAssignmentsWithSummaryCountsAndSpanishStatusLabels', async () => {
@@ -704,6 +708,7 @@ describe('ReportsWorkspace', () => {
     expect(rideChips).toEqual(['Carrusel Activa', 'Rueda Desactivada']);
     expect(operatorRows[1].textContent).toContain('Alan Turing');
     expect(operatorRows[1].textContent).toContain('Sin atracciones asignadas');
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
 
@@ -800,6 +805,7 @@ describe('ReportsWorkspace', () => {
     ).toEqual(['Grace Hopper', 'Katherine Johnson']);
     expect(operatorRows[0].querySelector('[data-testid="operator-unassigned"]')).not.toBeNull();
     expect(operatorRows[1].textContent).toContain('Desactivada');
+    flushTopBuyer(httpMock);
     httpMock.verify();
   });
 
@@ -897,6 +903,71 @@ describe('ReportsWorkspace', () => {
     // Assert
     expect(panel.querySelector('[data-testid="operator-assignments-error"]')).toBeNull();
     expect(panel.querySelector('[data-testid="operator-assignments-empty"]')).not.toBeNull();
+    flushTopBuyer(httpMock);
+    httpMock.verify();
+  });
+
+  it('reportsWorkspace_autoLoadsTopMonthlyBuyerForParkMonthAndShowsBuyerDetailsInSpanish', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+
+    // Act
+    const topBuyerRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/top-monthly-buyer'
+    );
+    topBuyerRequest.flush({
+      month: 12,
+      year: 2026,
+      buyer: {
+        buyerId: 'buyer-1',
+        fullName: 'Ada Lovelace',
+        documentNumber: 'BUY-001',
+        ticketCount: 3,
+        netAmount: 75.75,
+        status: 'Active',
+      },
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(topBuyerRequest.request.method).toBe('GET');
+    expect(topBuyerRequest.request.params.get('month')).toBe('12');
+    expect(topBuyerRequest.request.params.get('year')).toBe('2026');
+    const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(panel.textContent).toContain('Comprador destacado del mes');
+    expect(panel.textContent).toContain('Diciembre de 2026');
+    expect(root.querySelector('[data-testid="top-buyer-name"]')?.textContent?.trim()).toBe(
+      'Ada Lovelace'
+    );
+    expect(root.querySelector('[data-testid="top-buyer-document"]')?.textContent?.trim()).toBe(
+      'BUY-001'
+    );
+    expect(root.querySelector('[data-testid="top-buyer-tickets"]')?.textContent?.trim()).toBe('3');
+    expect(root.querySelector('[data-testid="top-buyer-amount"]')?.textContent?.trim()).toBe(
+      '$75.75'
+    );
     httpMock.verify();
   });
 });
@@ -924,6 +995,12 @@ function setInputValue(root: HTMLElement, selector: string, value: string): void
   input.dispatchEvent(new Event('input'));
 }
 
+function flushTopBuyer(httpMock: HttpTestingController): void {
+  httpMock
+    .expectOne((request) => request.url === '/api/reports/top-monthly-buyer')
+    .flush({ month: 12, year: 2026, buyer: null });
+}
+
 function flushAutoReports(httpMock: HttpTestingController): void {
   httpMock
     .expectOne((request) => request.url === '/api/reports/daily-revenue')
@@ -934,4 +1011,5 @@ function flushAutoReports(httpMock: HttpTestingController): void {
   httpMock
     .expectOne((request) => request.url === '/api/reports/operator-assignments')
     .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
+  flushTopBuyer(httpMock);
 }

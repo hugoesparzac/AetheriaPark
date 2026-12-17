@@ -293,5 +293,90 @@
         </div>
       }
     </section>
+
+    <section class="report-panel" aria-labelledby="top-buyer-title">
+      <div class="panel-heading">
+        <h3 id="top-buyer-title">Comprador destacado del mes</h3>
+      </div>
+
+      <form [formGroup]="topBuyerForm" (ngSubmit)="submitTopBuyer()" novalidate>
+        <div class="field">
+          <label for="top-buyer-month">Mes</label>
+          <select id="top-buyer-month" formControlName="month">
+            @for (option of monthOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="top-buyer-year">Año</label>
+          <input
+            id="top-buyer-year"
+            type="number"
+            min="2000"
+            max="2100"
+            formControlName="year"
+            [attr.aria-invalid]="
+              topBuyerForm.controls.year.touched && topBuyerForm.controls.year.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              topBuyerForm.controls.year.touched && topBuyerForm.controls.year.invalid
+                ? 'top-buyer-year-error'
+                : null
+            "
+          />
+          @if (topBuyerForm.controls.year.touched && topBuyerForm.controls.year.invalid) {
+            <p class="field-error" id="top-buyer-year-error" role="alert">
+              @if (topBuyerForm.controls.year.hasError('required')) {
+                El año es obligatorio.
+              } @else {
+                El año debe estar entre 2000 y 2100.
+              }
+            </p>
+          }
+        </div>
+        <button
+          type="submit"
+          id="top-buyer-submit"
+          aria-label="Consultar comprador del mes"
+          [disabled]="topBuyerLoading()"
+        >
+          Consultar
+        </button>
+      </form>
+
+      @if (topBuyerLoading()) {
+        <p class="hint" role="status" data-testid="top-buyer-loading">
+          Consultando comprador del mes…
+        </p>
+      } @else if (topBuyerError()) {
+        <p class="form-error" role="alert" data-testid="top-buyer-error">
+          {{ topBuyerError() }}
+        </p>
+      } @else if (topBuyer(); as monthlyBuyer) {
+        @if (monthlyBuyer.buyer; as buyer) {
+          <article class="metric" data-testid="top-buyer-result" role="status">
+            <p class="metric-label">
+              Comprador con más boletos en {{ monthLabel(monthlyBuyer.month) }} de
+              {{ monthlyBuyer.year }}
+            </p>
+            <p class="metric-value" data-testid="top-buyer-name">{{ buyer.fullName }}</p>
+            <p class="metric-caption" data-testid="top-buyer-document">
+              {{ buyer.documentNumber }}
+            </p>
+            <p class="metric-caption">
+              Boletos comprados:
+              <span data-testid="top-buyer-tickets">{{ buyer.ticketCount }}</span>
+            </p>
+            <p class="metric-caption">
+              Monto neto gastado:
+              <span data-testid="top-buyer-amount">${{ buyer.netAmount | number: '1.2-2' }}</span>
+            </p>
+          </article>
+        }
+      }
+    </section>
   }
 </section>

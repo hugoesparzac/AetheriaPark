@@ -59,6 +59,23 @@ export interface OperatorAssignmentsReport {
   operators: OperatorAssignment[];
 }
 
+export type TopBuyerStatus = 'Active' | 'Removed';
+
+export interface TopBuyer {
+  buyerId: string;
+  fullName: string;
+  documentNumber: string;
+  ticketCount: number;
+  netAmount: number;
+  status: TopBuyerStatus;
+}
+
+export interface TopMonthlyBuyerReport {
+  month: number;
+  year: number;
+  buyer: TopBuyer | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ReportService {
   private readonly http = inject(HttpClient);
@@ -89,5 +106,11 @@ export class ReportService {
 
   operatorAssignments(): Observable<OperatorAssignmentsReport> {
     return this.http.get<OperatorAssignmentsReport>('/api/reports/operator-assignments');
+  }
+
+  topMonthlyBuyer(month: string, year: string): Observable<TopMonthlyBuyerReport> {
+    return this.http.get<TopMonthlyBuyerReport>('/api/reports/top-monthly-buyer', {
+      params: new HttpParams().set('month', month).set('year', year),
+    });
   }
 }
