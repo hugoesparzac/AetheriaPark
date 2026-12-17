@@ -61,6 +61,21 @@ public sealed class GetTopSellingRideTests
         Assert.Equal(expectedStatus, report.Ride.Status);
     }
 
+    [Fact]
+    public async Task GetTopSellingRideToDateAsync_WhenNoTickets_ReturnsEmptyReport()
+    {
+        // Arrange
+        (ReportService reportService, _) = CreateFixture(
+            new DateTimeOffset(2026, 12, 16, 3, 30, 0, TimeSpan.Zero));
+
+        // Act
+        TopSellingRideReportResponse report =
+            await reportService.GetTopSellingRideToDateAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Null(report.Ride);
+    }
+
     private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
         DateTimeOffset utcNow)
     {
