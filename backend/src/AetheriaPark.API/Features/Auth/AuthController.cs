@@ -14,6 +14,13 @@ public sealed class AuthController(
     SignInRequestValidator signInRequestValidator,
     ILogger<AuthController> logger) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// Authenticate a staff account and issue a JWT.
+    /// </summary>
+    /// <remarks>
+    /// Anonymous endpoint limited to 5 requests per minute per client IP.
+    /// Invalid credentials return a generic 401 ProblemDetails response.
+    /// </remarks>
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Login)]
@@ -51,6 +58,13 @@ public sealed class AuthController(
         return Ok(new LoginResponse(token, user.EmployeeName, user.Role.ToString()));
     }
 
+    /// <summary>
+    /// Get the authenticated employee profile from the current token.
+    /// </summary>
+    /// <remarks>
+    /// Every authenticated request revalidates the account and linked employee,
+    /// so name and role changes apply immediately.
+    /// </remarks>
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType<CurrentUserResponse>(StatusCodes.Status200OK)]

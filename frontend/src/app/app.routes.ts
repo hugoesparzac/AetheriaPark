@@ -57,7 +57,8 @@ export const routes: Routes = [
       },
       {
         path: 'reports',
-        component: PortalPlaceholder,
+        loadComponent: () =>
+          import('./features/reports/reports-workspace').then((module) => module.ReportsWorkspace),
         canActivate: [adminGuard],
         data: { title: 'Reportes' },
       },

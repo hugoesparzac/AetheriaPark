@@ -16,6 +16,12 @@ public sealed class UsersController(
     UserUpdateRequestValidator userUpdateRequestValidator,
     UserStatusRequestValidator userStatusRequestValidator) : AetheriaParkControllerBase
 {
+    /// <summary>
+    /// List login accounts with pagination.
+    /// </summary>
+    /// <remarks>
+    /// Admin only.
+    /// </remarks>
     [HttpGet]
     [ProducesResponseType<PagedResult<UserResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -37,6 +43,12 @@ public sealed class UsersController(
         return Ok(users);
     }
 
+    /// <summary>
+    /// List employees available for a login account.
+    /// </summary>
+    /// <remarks>
+    /// Admin only; unpaged.
+    /// </remarks>
     [HttpGet("available-employees")]
     [ProducesResponseType<EmployeeOptionResponse[]>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<EmployeeOptionResponse>>> GetAvailableEmployees(
@@ -47,6 +59,13 @@ public sealed class UsersController(
         return Ok(employees);
     }
 
+    /// <summary>
+    /// Create a login account for an employee.
+    /// </summary>
+    /// <remarks>
+    /// One active account per employee. Passwords must be 8-128 characters and
+    /// include uppercase, lowercase, digit, and special character classes.
+    /// </remarks>
     [HttpPost]
     [ProducesResponseType<UserResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -68,6 +87,13 @@ public sealed class UsersController(
             response);
     }
 
+    /// <summary>
+    /// Update a login account.
+    /// </summary>
+    /// <remarks>
+    /// A blank password keeps the current hash. Admins cannot deactivate or
+    /// remove their own account.
+    /// </remarks>
     [HttpPut("{id:guid}")]
     [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -99,6 +125,13 @@ public sealed class UsersController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Activate or deactivate a login account.
+    /// </summary>
+    /// <remarks>
+    /// Deactivation invalidates existing sessions on the next authenticated
+    /// request.
+    /// </remarks>
     [HttpPatch("{id:guid}/status")]
     [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -130,6 +163,12 @@ public sealed class UsersController(
         return Ok(response);
     }
 
+    /// <summary>
+    /// Remove a login account.
+    /// </summary>
+    /// <remarks>
+    /// Frees the username and employee for a new account.
+    /// </remarks>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

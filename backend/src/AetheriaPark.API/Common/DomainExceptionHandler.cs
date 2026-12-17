@@ -1,5 +1,6 @@
 using AetheriaPark.Business.Features.Buyers;
 using AetheriaPark.Business.Features.Employees;
+using AetheriaPark.Business.Features.Reports;
 using AetheriaPark.Business.Features.Rides;
 using AetheriaPark.Business.Features.Sales;
 using AetheriaPark.Business.Features.Users;
@@ -24,6 +25,7 @@ public sealed class DomainExceptionHandler(
         [typeof(EmployeeSelfDemotionException)] = (StatusCodes.Status409Conflict, "Cambio de rol no permitido"),
         [typeof(EmployeeSelfRemovalException)] = (StatusCodes.Status409Conflict, "Operación no permitida"),
         [typeof(EmployeeConcurrencyConflictException)] = (StatusCodes.Status409Conflict, "Conflicto de actualización"),
+        [typeof(ReportRideNotFoundException)] = (StatusCodes.Status404NotFound, "Atracción no encontrada"),
         [typeof(RideNotFoundException)] = (StatusCodes.Status404NotFound, "Atracción no encontrada"),
         [typeof(RideAccessDeniedException)] = (StatusCodes.Status403Forbidden, "Acceso denegado"),
         [typeof(RideNameConflictException)] = (StatusCodes.Status409Conflict, "Nombre duplicado"),

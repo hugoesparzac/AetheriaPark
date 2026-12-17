@@ -1,0 +1,5 @@
+[allowlist]
+description = "Placeholder JWT used only in the OpenAPI login response example"
+regexes = [
+  '''eyJhbGciOiJIUzI1NiJ9\.placeholder''',
+]
