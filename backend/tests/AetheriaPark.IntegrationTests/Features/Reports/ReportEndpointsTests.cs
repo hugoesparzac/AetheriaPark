@@ -445,7 +445,7 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         "/api/reports/top-monthly-buyer?month=12&year=2101",
         "year",
         "El año no es válido. Debe estar entre 2000 y 2100.")]
-    public async Task GetRevenue_RejectsInvalidDateMonthAndYearWithSpanishProblems(
+    public async Task GetReports_RejectInvalidDateMonthAndYearWithSpanishProblems(
         string path,
         string expectedField,
         string expectedMessage)
@@ -470,6 +470,30 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal("Datos inválidos", validationProblem.Title);
         Assert.Equal("Revisa los campos del formulario.", validationProblem.Detail);
         Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
+    }
+
+    [Theory]
+    [InlineData(1, 2000)]
+    [InlineData(12, 2100)]
+    public async Task GetTopMonthlyBuyer_AcceptsBoundaryMonthAndYear(int month, int year)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await GetTopMonthlyBuyerAsync(
+            client,
+            $"month={month}&year={year}");
+
+        // Assert
+        Assert.Equal(month, report.Month);
+        Assert.Equal(year, report.Year);
+        Assert.Null(report.Buyer);
     }
 
     [Fact]
@@ -1279,6 +1303,14 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
             _ = await seed.SaveChangesAsync();
         }
 
+        await using (AetheriaParkDbContext mutate = new(_options))
+        {
+            Ride storedRide = await mutate.Rides.SingleAsync(stored => stored.Id == splash.Id);
+            storedRide.IsActive = false;
+            storedRide.DeletedAt = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+            _ = await mutate.SaveChangesAsync();
+        }
+
         // Act
         TopSellingRideReportResponse report = await GetTopSellingRideAsync(client);
         await using AetheriaParkWebApplicationFactory pastFactory = CreateFactory(
@@ -1295,7 +1327,7 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal("Splash", report.Ride.Name);
         Assert.Equal(3, report.Ride.TicketCount);
         Assert.Equal(75.75m, report.Ride.NetRevenue);
-        Assert.Equal("Active", report.Ride.Status);
+        Assert.Equal("Removed", report.Ride.Status);
         Assert.Null(empty.Ride);
     }
 
