@@ -970,7 +970,7 @@ describe('ReportsWorkspace', () => {
       'Ada Lovelace'
     );
     expect(root.querySelector('[data-testid="top-buyer-document"]')?.textContent?.trim()).toBe(
-      'BUY-001'
+      'Documento: BUY-001'
     );
     expect(root.querySelector('[data-testid="top-buyer-tickets"]')?.textContent?.trim()).toBe('3');
     expect(root.querySelector('[data-testid="top-buyer-amount"]')?.textContent?.trim()).toBe(
@@ -1072,11 +1072,27 @@ describe('ReportsWorkspace', () => {
     httpMock
       .expectOne((request) => request.url === '/api/reports/operator-assignments')
       .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
-    flushTopBuyer(httpMock);
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/top-monthly-buyer')
+      .flush({
+        month: 12,
+        year: 2026,
+        buyer: {
+          buyerId: 'buyer-1',
+          fullName: 'Ada Lovelace',
+          documentNumber: 'BUY-001',
+          ticketCount: 2,
+          netAmount: 40.4,
+          status: 'Active',
+        },
+      });
     flushTopSellingRide(httpMock);
     await fixture.whenStable();
     fixture.detectChanges();
     const panel = root.querySelector('[aria-labelledby="top-buyer-title"]') as HTMLElement;
+    expect(panel.querySelector('[data-testid="top-buyer-name"]')?.textContent?.trim()).toBe(
+      'Ada Lovelace'
+    );
 
     // Act: out-of-range year is rejected in the client
     setInputValue(panel, '#top-buyer-year', '1999');
@@ -1088,6 +1104,7 @@ describe('ReportsWorkspace', () => {
     expect(panel.querySelector('.field-error')?.textContent).toContain(
       'El año debe estar entre 2000 y 2100.'
     );
+    expect(panel.querySelector('[data-testid="top-buyer-name"]')).toBeNull();
     httpMock.expectNone((request) => request.url === '/api/reports/top-monthly-buyer');
 
     // Act: a blank year is rejected

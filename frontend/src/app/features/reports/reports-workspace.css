@@ -43,6 +43,10 @@
   gap: 0.75rem;
 }
 
+.panel-heading .secondary-button {
+  margin-left: auto;
+}
+
 form {
   display: grid;
   gap: 0.7rem;

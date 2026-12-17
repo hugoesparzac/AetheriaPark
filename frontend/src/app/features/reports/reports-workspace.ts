@@ -150,6 +150,7 @@ export class ReportsWorkspace {
 
     if (this.topBuyerForm.invalid) {
       this.topBuyerForm.markAllAsTouched();
+      this.topBuyer.set(null);
       return;
     }
 
