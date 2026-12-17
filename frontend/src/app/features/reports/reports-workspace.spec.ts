@@ -706,6 +706,7 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[1].textContent).toContain('Sin atracciones asignadas');
     httpMock.verify();
   });
+
   it('reportsWorkspace_refreshesOperatorAssignmentsManually', async () => {
     // Arrange
     const { fixture, httpMock } = createFixture();
@@ -754,6 +755,8 @@ describe('ReportsWorkspace', () => {
     refreshButton.click();
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(refreshButton.disabled).toBe(true);
+    expect(root.querySelector('[data-testid="operator-assignments-loading"]')).not.toBeNull();
     const refreshRequest = httpMock.expectOne(
       (request) => request.url === '/api/reports/operator-assignments'
     );
@@ -783,6 +786,8 @@ describe('ReportsWorkspace', () => {
     fixture.detectChanges();
 
     // Assert
+    expect(refreshButton.disabled).toBe(false);
+    expect(root.querySelector('[data-testid="operator-assignments-loading"]')).toBeNull();
     expect(
       root.querySelector('[data-testid="operator-assignments-total"]')?.textContent?.trim()
     ).toBe('2');
@@ -797,6 +802,7 @@ describe('ReportsWorkspace', () => {
     expect(operatorRows[1].textContent).toContain('Desactivada');
     httpMock.verify();
   });
+
   it('reportsWorkspace_showsOperatorAssignmentsEmptyStateWhenNoOperators', async () => {
     // Arrange
     const { fixture, httpMock } = createFixture();
@@ -828,6 +834,7 @@ describe('ReportsWorkspace', () => {
     expect(root.querySelectorAll('[data-testid="operator-row"]').length).toBe(0);
     httpMock.verify();
   });
+
   it('reportsWorkspace_showsOperatorAssignmentsErrorAndKeepsOtherPanels', async () => {
     // Arrange
     const { fixture, httpMock } = createFixture();

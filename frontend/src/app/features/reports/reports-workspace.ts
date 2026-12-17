@@ -7,6 +7,7 @@ import {
   DailyRevenueReport,
   DailyTicketsReport,
   MonthlyRevenueReport,
+  OperatorAssignedRideStatus,
   OperatorAssignmentsReport,
   ReportContext,
   ReportRideOption,
@@ -141,6 +142,17 @@ export class ReportsWorkspace {
       case 'Active':
       default:
         return ride.name;
+    }
+  }
+
+  protected operatorRideStatusLabel(status: OperatorAssignedRideStatus): string {
+    switch (status) {
+      case 'Active':
+        return 'Activa';
+      case 'Inactive':
+        return 'Desactivada';
+      default:
+        return status;
     }
   }
 

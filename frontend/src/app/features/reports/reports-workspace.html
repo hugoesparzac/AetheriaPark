@@ -236,59 +236,61 @@
           {{ operatorAssignmentsError() }}
         </p>
       } @else if (operatorAssignments(); as assignments) {
-        <div class="staffing-summary">
-          <p class="metric-caption">
-            Operadores activos:
-            <strong data-testid="operator-assignments-total">{{
-              assignments.totalOperators
-            }}</strong>
-          </p>
-          <p class="metric-caption">
-            Sin atracciones asignadas:
-            <strong data-testid="operator-assignments-unassigned">{{
-              assignments.unassignedOperators
-            }}</strong>
-          </p>
-        </div>
+        <div class="operator-assignments-content" role="status">
+          <div class="staffing-summary">
+            <p class="metric-caption">
+              Operadores activos:
+              <strong data-testid="operator-assignments-total">{{
+                assignments.totalOperators
+              }}</strong>
+            </p>
+            <p class="metric-caption">
+              Sin atracciones asignadas:
+              <strong data-testid="operator-assignments-unassigned">{{
+                assignments.unassignedOperators
+              }}</strong>
+            </p>
+          </div>
 
-        @if (assignments.operators.length === 0) {
-          <p class="hint" data-testid="operator-assignments-empty">
-            No hay operadores activos registrados.
-          </p>
-        } @else {
-          <ul class="operator-list">
-            @for (operatorReport of assignments.operators; track operatorReport.employeeId) {
-              <li class="operator-card" data-testid="operator-row">
-                <p class="operator-name">{{ operatorReport.fullName }}</p>
-                <p class="operator-meta">
-                  {{ operatorReport.documentNumber }} · {{ operatorReport.email }}
-                </p>
-                <p class="operator-count">
-                  Atracciones asignadas: {{ operatorReport.assignedRideCount }}
-                </p>
-                @if (operatorReport.rides.length === 0) {
-                  <p class="operator-unassigned" data-testid="operator-unassigned">
-                    Sin atracciones asignadas
+          @if (assignments.operators.length === 0) {
+            <p class="hint" data-testid="operator-assignments-empty">
+              No hay operadores activos registrados.
+            </p>
+          } @else {
+            <ul class="operator-list" role="list">
+              @for (operatorReport of assignments.operators; track operatorReport.employeeId) {
+                <li class="operator-card" data-testid="operator-row">
+                  <p class="operator-name">{{ operatorReport.fullName }}</p>
+                  <p class="operator-meta">
+                    {{ operatorReport.documentNumber }} · {{ operatorReport.email }}
                   </p>
-                } @else {
-                  <ul class="operator-rides">
-                    @for (ride of operatorReport.rides; track ride.rideId) {
-                      <li class="operator-ride" data-testid="operator-ride">
-                        {{ ride.name }}
-                        <span
-                          class="ride-status"
-                          [class.ride-status-inactive]="ride.status === 'Inactive'"
-                        >
-                          {{ ride.status === 'Inactive' ? 'Desactivada' : 'Activa' }}
-                        </span>
-                      </li>
-                    }
-                  </ul>
-                }
-              </li>
-            }
-          </ul>
-        }
+                  <p class="operator-count">
+                    Atracciones asignadas: {{ operatorReport.assignedRideCount }}
+                  </p>
+                  @if (operatorReport.rides.length === 0) {
+                    <p class="operator-unassigned" data-testid="operator-unassigned">
+                      Sin atracciones asignadas
+                    </p>
+                  } @else {
+                    <ul class="operator-rides" role="list">
+                      @for (ride of operatorReport.rides; track ride.rideId) {
+                        <li class="operator-ride" data-testid="operator-ride">
+                          {{ ride.name }}
+                          <span
+                            class="ride-status"
+                            [class.ride-status-inactive]="ride.status === 'Inactive'"
+                          >
+                            {{ operatorRideStatusLabel(ride.status) }}
+                          </span>
+                        </li>
+                      }
+                    </ul>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </div>
       }
     </section>
   }
