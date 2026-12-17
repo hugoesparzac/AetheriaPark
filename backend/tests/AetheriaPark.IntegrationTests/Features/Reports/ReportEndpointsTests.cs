@@ -233,6 +233,73 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
     }
 
     [Fact]
+    public async Task GetDailyRevenue_ReturnsNetAndSaleCountWithZeroForEmptyDates()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-REVENUE-001",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-REVENUE-001",
+            Email = "grace.daily.revenue@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        (Sale AtParkMidnight, Sale BeforeNextMidnight, Sale AtNextMidnight) sales = (
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 7, 6, 0, 0, TimeSpan.Zero),
+                30.50m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 8, 5, 0, 0, TimeSpan.Zero),
+                10.25m),
+            CreateSale(
+                buyer.Id,
+                operatorEmployee.Id,
+                new DateTimeOffset(2026, 12, 8, 6, 0, 0, TimeSpan.Zero),
+                99.00m));
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            seed.Sales.AddRange(sales.AtParkMidnight, sales.BeforeNextMidnight, sales.AtNextMidnight);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        DailyRevenueReportResponse report = await GetDailyRevenueAsync(
+            client,
+            "date=2026-12-07");
+        DailyRevenueReportResponse emptyDay = await GetDailyRevenueAsync(
+            client,
+            "date=2026-12-09");
+
+        // Assert
+        Assert.Equal(new DateOnly(2026, 12, 7), report.Date);
+        Assert.Equal(40.75m, report.NetAmount);
+        Assert.Equal(2, report.SaleCount);
+        Assert.Equal(new DateOnly(2026, 12, 9), emptyDay.Date);
+        Assert.Equal(0m, emptyDay.NetAmount);
+        Assert.Equal(0, emptyDay.SaleCount);
+    }
+
+    [Fact]
     public async Task GetReportContext_ListsActiveDeactivatedAndRemovedRidesWithStatus()
     {
         // Arrange
@@ -328,6 +395,36 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.NotNull(report);
         return report;
     }
+
+    private static async Task<DailyRevenueReportResponse> GetDailyRevenueAsync(
+        HttpClient client,
+        string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"/api/reports/daily-revenue?{query}", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        DailyRevenueReportResponse? report =
+            await response.Content.ReadFromJsonAsync<DailyRevenueReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static Sale CreateSale(
+        Guid buyerId,
+        Guid employeeId,
+        DateTimeOffset saleDate,
+        decimal totalAmount) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            BuyerId = buyerId,
+            EmployeeId = employeeId,
+            SaleDate = saleDate,
+            TotalAmount = totalAmount,
+        };
 
     private static Ticket CreateTicket(Guid saleId, Guid rideId, string ticketCode) =>
         new()
