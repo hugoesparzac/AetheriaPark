@@ -293,6 +293,9 @@ describe('ReportsWorkspace', () => {
       (request) => request.url === '/api/reports/monthly-revenue'
     );
     monthlyRevenueRequest.flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -361,6 +364,9 @@ describe('ReportsWorkspace', () => {
     httpMock
       .expectOne((request) => request.url === '/api/reports/monthly-revenue')
       .flush({ month: 12, year: 2026, netAmount: 1234.5, saleCount: 9 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -537,6 +543,9 @@ describe('ReportsWorkspace', () => {
       (request) => request.url === '/api/reports/monthly-revenue'
     );
     monthlyRequest.flush({ month: 3, year: 2026, netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -577,6 +586,9 @@ describe('ReportsWorkspace', () => {
     httpMock
       .expectOne((request) => request.url === '/api/reports/monthly-revenue')
       .flush({ month: 12, year: 2026, netAmount: 88.5, saleCount: 3 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/operator-assignments')
+      .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -614,6 +626,86 @@ describe('ReportsWorkspace', () => {
     );
     httpMock.verify();
   });
+  it('reportsWorkspace_autoLoadsOperatorAssignmentsWithSummaryCountsAndSpanishStatusLabels', async () => {
+    // Arrange
+    const { fixture, httpMock } = createFixture();
+    const root = fixture.nativeElement as HTMLElement;
+    httpMock.expectOne('/api/reports/context').flush({
+      parkDate: '2026-12-16',
+      parkTimeZone: 'America/Mexico_City',
+      rides: [],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-tickets')
+      .flush({ date: '2026-12-16', rideId: null, rideName: null, count: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/daily-revenue')
+      .flush({ date: '2026-12-16', netAmount: 0, saleCount: 0 });
+    httpMock
+      .expectOne((request) => request.url === '/api/reports/monthly-revenue')
+      .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+
+    // Act
+    const operatorRequest = httpMock.expectOne(
+      (request) => request.url === '/api/reports/operator-assignments'
+    );
+    operatorRequest.flush({
+      totalOperators: 2,
+      unassignedOperators: 1,
+      operators: [
+        {
+          employeeId: 'employee-1',
+          fullName: 'Grace Hopper',
+          documentNumber: 'EMP-001',
+          email: 'grace.hopper@aetheria.park',
+          assignedRideCount: 2,
+          rides: [
+            { rideId: 'ride-1', name: 'Carrusel', status: 'Active' },
+            { rideId: 'ride-2', name: 'Rueda', status: 'Inactive' },
+          ],
+        },
+        {
+          employeeId: 'employee-2',
+          fullName: 'Alan Turing',
+          documentNumber: 'EMP-002',
+          email: 'alan.turing@aetheria.park',
+          assignedRideCount: 0,
+          rides: [],
+        },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Assert
+    expect(operatorRequest.request.method).toBe('GET');
+    const panel = root.querySelector(
+      '[aria-labelledby="operator-assignments-title"]'
+    ) as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(panel.textContent).toContain('Operadores activos y atracciones asignadas');
+    expect(
+      root.querySelector('[data-testid="operator-assignments-total"]')?.textContent?.trim()
+    ).toBe('2');
+    expect(
+      root.querySelector('[data-testid="operator-assignments-unassigned"]')?.textContent?.trim()
+    ).toBe('1');
+    const operatorRows = Array.from(root.querySelectorAll('[data-testid="operator-row"]'));
+    expect(operatorRows.length).toBe(2);
+    expect(operatorRows[0].textContent).toContain('Grace Hopper');
+    expect(operatorRows[0].textContent).toContain('EMP-001');
+    expect(operatorRows[0].textContent).toContain('grace.hopper@aetheria.park');
+    expect(operatorRows[0].textContent).toContain('Atracciones asignadas: 2');
+    const rideChips = Array.from(
+      operatorRows[0].querySelectorAll('[data-testid="operator-ride"]')
+    ).map((chip) => chip.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rideChips).toEqual(['Carrusel Activa', 'Rueda Desactivada']);
+    expect(operatorRows[1].textContent).toContain('Alan Turing');
+    expect(operatorRows[1].textContent).toContain('Sin atracciones asignadas');
+    httpMock.verify();
+  });
 });
 
 function createFixture(): {
@@ -646,4 +738,7 @@ function flushAutoReports(httpMock: HttpTestingController): void {
   httpMock
     .expectOne((request) => request.url === '/api/reports/monthly-revenue')
     .flush({ month: 12, year: 2026, netAmount: 0, saleCount: 0 });
+  httpMock
+    .expectOne((request) => request.url === '/api/reports/operator-assignments')
+    .flush({ totalOperators: 0, unassignedOperators: 0, operators: [] });
 }

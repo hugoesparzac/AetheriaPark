@@ -7,6 +7,7 @@ import {
   DailyRevenueReport,
   DailyTicketsReport,
   MonthlyRevenueReport,
+  OperatorAssignmentsReport,
   ReportContext,
   ReportRideOption,
   ReportService,
@@ -25,6 +26,7 @@ export class ReportsWorkspace {
   private reportRequest = 0;
   private dailyRevenueRequest = 0;
   private monthlyRevenueRequest = 0;
+  private operatorAssignmentsRequest = 0;
 
   protected readonly form = this.formBuilder.group({
     date: ['', Validators.required],
@@ -71,6 +73,9 @@ export class ReportsWorkspace {
   protected readonly monthlyRevenue = signal<MonthlyRevenueReport | null>(null);
   protected readonly monthlyRevenueLoading = signal(false);
   protected readonly monthlyRevenueError = signal<string | null>(null);
+  protected readonly operatorAssignments = signal<OperatorAssignmentsReport | null>(null);
+  protected readonly operatorAssignmentsLoading = signal(false);
+  protected readonly operatorAssignmentsError = signal<string | null>(null);
 
   constructor() {
     this.loadContext();
@@ -119,6 +124,10 @@ export class ReportsWorkspace {
     this.loadContext();
   }
 
+  protected refreshOperatorAssignments(): void {
+    this.loadOperatorAssignments();
+  }
+
   protected rideOptionLabel(ride: ReportRideOption): string {
     switch (ride.status) {
       case 'Inactive':
@@ -162,6 +171,7 @@ export class ReportsWorkspace {
           this.loadReport();
           this.loadDailyRevenue();
           this.loadMonthlyRevenue();
+          this.loadOperatorAssignments();
         },
         error: (error: unknown) => {
           this.contextLoading.set(false);
@@ -250,6 +260,33 @@ export class ReportsWorkspace {
 
           this.monthlyRevenueLoading.set(false);
           this.monthlyRevenueError.set(reportErrorMessage(error));
+        },
+      });
+  }
+
+  private loadOperatorAssignments(): void {
+    const requestId = ++this.operatorAssignmentsRequest;
+    this.operatorAssignmentsLoading.set(true);
+    this.operatorAssignmentsError.set(null);
+    this.reportService
+      .operatorAssignments()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (requestId !== this.operatorAssignmentsRequest) {
+            return;
+          }
+
+          this.operatorAssignments.set(report);
+          this.operatorAssignmentsLoading.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.operatorAssignmentsRequest) {
+            return;
+          }
+
+          this.operatorAssignmentsLoading.set(false);
+          this.operatorAssignmentsError.set(reportErrorMessage(error));
         },
       });
   }
