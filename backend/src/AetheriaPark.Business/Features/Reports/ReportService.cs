@@ -68,6 +68,29 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         return new DailyRevenueReportResponse(date, revenue.NetAmount, revenue.SaleCount);
     }
 
+    public async Task<MonthlyRevenueReportResponse> GetMonthlyRevenueAsync(
+        int month,
+        int year,
+        CancellationToken cancellationToken)
+    {
+        var firstDay = new DateOnly(year, month, 1);
+        DateTimeOffset start = parkClock
+            .ToParkInstant(firstDay, TimeOnly.MinValue)
+            .ToUniversalTime();
+        DateTimeOffset endExclusive = parkClock
+            .ToParkInstant(firstDay.AddMonths(1), TimeOnly.MinValue)
+            .ToUniversalTime();
+        ReportRevenueRow revenue = await reportRepository.GetRevenueAsync(
+            start,
+            endExclusive,
+            cancellationToken);
+        return new MonthlyRevenueReportResponse(
+            month,
+            year,
+            revenue.NetAmount,
+            revenue.SaleCount);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
         (ride.DeletedAt is not null, ride.IsActive) switch
         {
