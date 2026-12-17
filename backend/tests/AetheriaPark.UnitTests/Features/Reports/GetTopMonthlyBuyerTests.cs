@@ -42,6 +42,44 @@ public sealed class GetTopMonthlyBuyerTests
         Assert.Equal(TimeSpan.Zero, repository.LastEndExclusive!.Value.Offset);
     }
 
+    [Theory]
+    [InlineData(false, "Active")]
+    [InlineData(true, "Removed")]
+    public async Task GetTopMonthlyBuyerAsync_MapsBuyerDetailsAndRemovedStatus(
+        bool isRemoved,
+        string expectedStatus)
+    {
+        // Arrange
+        (ReportService reportService, FakeReportRepository repository) = CreateFixture(
+            new DateTimeOffset(2026, 12, 16, 18, 0, 0, TimeSpan.Zero));
+        var buyerId = Guid.CreateVersion7();
+        repository.TopBuyer = new ReportTopBuyerRow(
+            buyerId,
+            "Ada",
+            "Lovelace",
+            "BUY-0001",
+            3,
+            75.75m,
+            isRemoved ? new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero) : null);
+
+        // Act
+        TopMonthlyBuyerReportResponse report = await reportService.GetTopMonthlyBuyerAsync(
+            12,
+            2026,
+            CancellationToken.None);
+
+        // Assert
+        Assert.Equal(12, report.Month);
+        Assert.Equal(2026, report.Year);
+        Assert.NotNull(report.Buyer);
+        Assert.Equal(buyerId, report.Buyer.BuyerId);
+        Assert.Equal("Ada Lovelace", report.Buyer.FullName);
+        Assert.Equal("BUY-0001", report.Buyer.DocumentNumber);
+        Assert.Equal(3, report.Buyer.TicketCount);
+        Assert.Equal(75.75m, report.Buyer.NetAmount);
+        Assert.Equal(expectedStatus, report.Buyer.Status);
+    }
+
     private static (ReportService Service, FakeReportRepository Repository) CreateFixture(
         DateTimeOffset utcNow)
     {

@@ -134,8 +134,16 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
             start,
             endExclusive,
             cancellationToken);
-        _ = buyer;
-        return new TopMonthlyBuyerReportResponse(month, year, null);
+        TopBuyerResponse? buyerResponse = buyer is null
+            ? null
+            : new TopBuyerResponse(
+                buyer.BuyerId,
+                $"{buyer.FirstName} {buyer.LastName}",
+                buyer.DocumentNumber,
+                buyer.TicketCount,
+                buyer.NetAmount,
+                buyer.DeletedAt is not null ? "Removed" : "Active");
+        return new TopMonthlyBuyerReportResponse(month, year, buyerResponse);
     }
 
     private static string ToStatus(ReportRideOptionRow ride) =>
