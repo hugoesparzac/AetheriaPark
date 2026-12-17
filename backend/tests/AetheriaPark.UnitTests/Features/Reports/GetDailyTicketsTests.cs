@@ -137,5 +137,11 @@ public sealed class GetDailyTicketsTests
             LastRideId = rideId;
             return Task.FromResult(DailyTicketCount);
         }
+
+        public Task<ReportRevenueRow> GetRevenueAsync(
+            DateTimeOffset start,
+            DateTimeOffset endExclusive,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new ReportRevenueRow(0m, 0));
     }
 }

@@ -13,4 +13,9 @@ public interface IReportRepository
         DateTimeOffset endExclusive,
         Guid? rideId,
         CancellationToken cancellationToken);
+
+    Task<ReportRevenueRow> GetRevenueAsync(
+        DateTimeOffset start,
+        DateTimeOffset endExclusive,
+        CancellationToken cancellationToken);
 }

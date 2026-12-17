@@ -51,6 +51,23 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
         return new DailyTicketsReportResponse(date, rideId, rideName, count);
     }
 
+    public async Task<DailyRevenueReportResponse> GetDailyRevenueAsync(
+        DateOnly date,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset start = parkClock
+            .ToParkInstant(date, TimeOnly.MinValue)
+            .ToUniversalTime();
+        DateTimeOffset endExclusive = parkClock
+            .ToParkInstant(date.AddDays(1), TimeOnly.MinValue)
+            .ToUniversalTime();
+        ReportRevenueRow revenue = await reportRepository.GetRevenueAsync(
+            start,
+            endExclusive,
+            cancellationToken);
+        return new DailyRevenueReportResponse(date, revenue.NetAmount, revenue.SaleCount);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
         (ride.DeletedAt is not null, ride.IsActive) switch
         {
