@@ -377,6 +377,64 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.Equal(0, emptyMonth.SaleCount);
     }
 
+    [Theory]
+    [InlineData("/api/reports/daily-revenue", "date", "La fecha es obligatoria.")]
+    [InlineData(
+        "/api/reports/daily-revenue?date=2026-02-30",
+        "date",
+        "La fecha no es válida. Usa el formato AAAA-MM-DD.")]
+    [InlineData("/api/reports/monthly-revenue", "month", "El mes es obligatorio.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=0&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=13&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=abc&year=2026",
+        "month",
+        "El mes no es válido. Debe estar entre 1 y 12.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=12",
+        "year",
+        "El año es obligatorio.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=12&year=1999",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    [InlineData(
+        "/api/reports/monthly-revenue?month=12&year=2101",
+        "year",
+        "El año no es válido. Debe estar entre 2000 y 2100.")]
+    public async Task GetRevenue_RejectsInvalidDateMonthAndYearWithSpanishProblems(
+        string path,
+        string expectedField,
+        string expectedMessage)
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri(path, UriKind.Relative));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        ValidationProblemDetails? validationProblem =
+            await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.NotNull(validationProblem);
+        Assert.Equal("Datos inválidos", validationProblem.Title);
+        Assert.Equal("Revisa los campos del formulario.", validationProblem.Detail);
+        Assert.Contains(expectedMessage, validationProblem.Errors[expectedField]);
+    }
+
     [Fact]
     public async Task GetReportContext_ListsActiveDeactivatedAndRemovedRidesWithStatus()
     {
