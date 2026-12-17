@@ -645,6 +645,109 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
             context.Rides.Select(ride => ride.Status));
     }
 
+    [Fact]
+    public async Task GetOperatorAssignments_ExcludesAdminsRemovedEmployeesAndRemovedRidesAndAssignments()
+    {
+        // Arrange
+        await using AetheriaParkWebApplicationFactory factory = new(fixture);
+        using HttpClient client = factory.CreateClient();
+        (Guid userId, Guid employeeId) = await CreateAdminUserAsync();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateTokenForRole("Admin", userId, employeeId));
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-STAFF-001",
+            Email = "grace.staff@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Employee removedOperator = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Alan",
+            LastName = "Turing",
+            DocumentNumber = "EMP-STAFF-002",
+            Email = "alan.staff@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        Employee adminEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "EMP-STAFF-003",
+            Email = "ada.staff@aetheria.park",
+            Role = EmployeeRole.Admin,
+        };
+        Ride activeRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        Ride deactivatedRide = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Rueda",
+            TicketPrice = 25.25m,
+            IsActive = false,
+        };
+        Ride removedRideAssigned = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Splash",
+            TicketPrice = 25.25m,
+            IsActive = true,
+            DeletedAt = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero),
+        };
+        Ride rideWithRemovedAssignment = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Tobogán",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            seed.Employees.AddRange(operatorEmployee, removedOperator, adminEmployee);
+            seed.Rides.AddRange(
+                activeRide,
+                deactivatedRide,
+                removedRideAssigned,
+                rideWithRemovedAssignment);
+            seed.EmployeeRides.AddRange(
+                CreateAssignment(operatorEmployee.Id, activeRide.Id),
+                CreateAssignment(operatorEmployee.Id, deactivatedRide.Id),
+                CreateAssignment(operatorEmployee.Id, removedRideAssigned.Id),
+                CreateAssignment(
+                    operatorEmployee.Id,
+                    rideWithRemovedAssignment.Id,
+                    deletedAt: new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero)),
+                CreateAssignment(removedOperator.Id, rideWithRemovedAssignment.Id));
+            _ = await seed.SaveChangesAsync();
+        }
+
+        // Act
+        OperatorAssignmentsReportResponse report = await GetOperatorAssignmentsAsync(client);
+
+        // Assert
+        Assert.Equal(1, report.TotalOperators);
+        Assert.Equal(0, report.UnassignedOperators);
+        OperatorAssignmentResponse operatorReport = Assert.Single(report.Operators);
+        Assert.Equal(operatorEmployee.Id, operatorReport.EmployeeId);
+        Assert.Equal("Grace Hopper", operatorReport.FullName);
+        Assert.Equal("EMP-STAFF-001", operatorReport.DocumentNumber);
+        Assert.Equal("grace.staff@aetheria.park", operatorReport.Email);
+        Assert.Equal(2, operatorReport.AssignedRideCount);
+        Assert.Equal(["Carrusel", "Rueda"], operatorReport.Rides.Select(ride => ride.Name));
+        Assert.Equal(["Active", "Inactive"], operatorReport.Rides.Select(ride => ride.Status));
+    }
+
     private AetheriaParkWebApplicationFactory CreateFactory(DateTimeOffset utcNow) =>
         new(
             fixture,
@@ -701,6 +804,33 @@ public sealed class ReportEndpointsTests(PostgreSqlFixture fixture) : IAsyncLife
         Assert.NotNull(report);
         return report;
     }
+
+    private static async Task<OperatorAssignmentsReportResponse> GetOperatorAssignmentsAsync(
+        HttpClient client)
+    {
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri("/api/reports/operator-assignments", UriKind.Relative));
+        string responseBody = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"Expected OK but got {response.StatusCode}: {responseBody}");
+        OperatorAssignmentsReportResponse? report =
+            await response.Content.ReadFromJsonAsync<OperatorAssignmentsReportResponse>();
+        Assert.NotNull(report);
+        return report;
+    }
+
+    private static EmployeeRide CreateAssignment(
+        Guid employeeId,
+        Guid rideId,
+        DateTimeOffset? deletedAt = null) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            EmployeeId = employeeId,
+            RideId = rideId,
+            DeletedAt = deletedAt,
+        };
 
     private static Sale CreateSale(
         Guid buyerId,
