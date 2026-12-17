@@ -14,6 +14,8 @@ internal sealed class FakeReportRepository : IReportRepository
 
     public List<ReportOperatorRow> Operators { get; set; } = [];
 
+    public ReportTopBuyerRow? TopBuyer { get; set; }
+
     public int CountCalls { get; private set; }
 
     public DateTimeOffset? LastStart { get; private set; }
@@ -59,4 +61,14 @@ internal sealed class FakeReportRepository : IReportRepository
     public Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
         CancellationToken cancellationToken) =>
         Task.FromResult(Operators);
+
+    public Task<ReportTopBuyerRow?> GetTopBuyerAsync(
+        DateTimeOffset start,
+        DateTimeOffset endExclusive,
+        CancellationToken cancellationToken)
+    {
+        LastStart = start;
+        LastEndExclusive = endExclusive;
+        return Task.FromResult(TopBuyer);
+    }
 }

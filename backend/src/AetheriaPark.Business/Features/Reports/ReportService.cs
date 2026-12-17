@@ -118,6 +118,26 @@ public sealed class ReportService(IReportRepository reportRepository, ParkClock 
             revenue.SaleCount);
     }
 
+    public async Task<TopMonthlyBuyerReportResponse> GetTopMonthlyBuyerAsync(
+        int month,
+        int year,
+        CancellationToken cancellationToken)
+    {
+        var firstDay = new DateOnly(year, month, 1);
+        DateTimeOffset start = parkClock
+            .ToParkInstant(firstDay, TimeOnly.MinValue)
+            .ToUniversalTime();
+        DateTimeOffset endExclusive = parkClock
+            .ToParkInstant(firstDay.AddMonths(1), TimeOnly.MinValue)
+            .ToUniversalTime();
+        ReportTopBuyerRow? buyer = await reportRepository.GetTopBuyerAsync(
+            start,
+            endExclusive,
+            cancellationToken);
+        _ = buyer;
+        return new TopMonthlyBuyerReportResponse(month, year, null);
+    }
+
     private static string ToStatus(ReportRideOptionRow ride) =>
         ride.DeletedAt is not null ? "Removed" : ToRideStatus(ride.IsActive);
 

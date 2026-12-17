@@ -21,4 +21,9 @@ public interface IReportRepository
 
     Task<List<ReportOperatorRow>> GetOperatorAssignmentsAsync(
         CancellationToken cancellationToken);
+
+    Task<ReportTopBuyerRow?> GetTopBuyerAsync(
+        DateTimeOffset start,
+        DateTimeOffset endExclusive,
+        CancellationToken cancellationToken);
 }

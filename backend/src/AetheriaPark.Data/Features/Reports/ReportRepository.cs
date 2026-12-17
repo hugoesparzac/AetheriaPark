@@ -95,4 +95,10 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
                         assignment.Ride.IsActive))
                     .ToList()))
             .ToListAsync(cancellationToken);
+
+    public Task<ReportTopBuyerRow?> GetTopBuyerAsync(
+        DateTimeOffset start,
+        DateTimeOffset endExclusive,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<ReportTopBuyerRow?>(null);
 }
