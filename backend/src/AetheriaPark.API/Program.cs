@@ -270,9 +270,14 @@ try
 
     WebApplication app = builder.Build();
 
-    if (app.Environment.IsDevelopment())
+    // Integration tests validate the generated contract in the Testing environment.
+    if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
     {
         _ = app.MapOpenApi();
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
         _ = app.MapScalarApiReference();
     }
 
