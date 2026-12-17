@@ -632,6 +632,87 @@ public sealed class ReportPersistenceTests(PostgreSqlFixture fixture) : IAsyncLi
         Assert.Equal(1, revenue.SaleCount);
     }
 
+    [Fact]
+    public async Task GetTopBuyerAsync_UsesParkTimezoneMonthBoundaries()
+    {
+        // Arrange
+        Buyer buyer = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            DocumentNumber = "BUY-REPORT-101",
+        };
+        Employee operatorEmployee = new()
+        {
+            Id = Guid.CreateVersion7(),
+            FirstName = "Grace",
+            LastName = "Hopper",
+            DocumentNumber = "EMP-REPORT-101",
+            Email = "grace.buyer.boundary@aetheria.park",
+            Role = EmployeeRole.RideOperator,
+        };
+        Ride ride = new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Carrusel",
+            TicketPrice = 25.25m,
+            IsActive = true,
+        };
+        (Sale Sale, Ticket Ticket) beforeStart = CreateSale(
+            buyer.Id,
+            operatorEmployee.Id,
+            ride.Id,
+            new DateTimeOffset(2026, 12, 1, 5, 59, 59, TimeSpan.Zero),
+            "AP-REPORT-0000000101");
+        (Sale Sale, Ticket Ticket) atStart = CreateSale(
+            buyer.Id,
+            operatorEmployee.Id,
+            ride.Id,
+            new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero),
+            "AP-REPORT-0000000102");
+        (Sale Sale, Ticket Ticket) beforeEnd = CreateSale(
+            buyer.Id,
+            operatorEmployee.Id,
+            ride.Id,
+            new DateTimeOffset(2026, 12, 31, 5, 59, 59, TimeSpan.Zero),
+            "AP-REPORT-0000000103");
+        (Sale Sale, Ticket Ticket) atEnd = CreateSale(
+            buyer.Id,
+            operatorEmployee.Id,
+            ride.Id,
+            new DateTimeOffset(2027, 1, 1, 6, 0, 0, TimeSpan.Zero),
+            "AP-REPORT-0000000104");
+        await using (AetheriaParkDbContext seed = new(_options))
+        {
+            _ = seed.Buyers.Add(buyer);
+            _ = seed.Employees.Add(operatorEmployee);
+            _ = seed.Rides.Add(ride);
+            seed.Sales.AddRange(beforeStart.Sale, atStart.Sale, beforeEnd.Sale, atEnd.Sale);
+            seed.Tickets.AddRange(
+                beforeStart.Ticket,
+                atStart.Ticket,
+                beforeEnd.Ticket,
+                atEnd.Ticket);
+            _ = await seed.SaveChangesAsync();
+        }
+
+        await using AetheriaParkDbContext db = new(_options);
+        ReportRepository repository = new(db);
+
+        // Act
+        ReportTopBuyerRow? topBuyer = await repository.GetTopBuyerAsync(
+            new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2027, 1, 1, 6, 0, 0, TimeSpan.Zero),
+            CancellationToken.None);
+
+        // Assert
+        Assert.NotNull(topBuyer);
+        Assert.Equal(buyer.Id, topBuyer.BuyerId);
+        Assert.Equal(2, topBuyer.TicketCount);
+        Assert.Equal(50.50m, topBuyer.NetAmount);
+    }
+
     private static Sale CreateSale(
         Guid buyerId,
         Guid employeeId,

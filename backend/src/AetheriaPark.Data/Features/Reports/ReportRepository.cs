@@ -96,11 +96,44 @@ public sealed class ReportRepository(AetheriaParkDbContext dbContext) : IReportR
                     .ToList()))
             .ToListAsync(cancellationToken);
 
-    public Task<ReportTopBuyerRow?> GetTopBuyerAsync(
+    public async Task<ReportTopBuyerRow?> GetTopBuyerAsync(
         DateTimeOffset start,
         DateTimeOffset endExclusive,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<ReportTopBuyerRow?>(null);
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset startUtc = start.ToUniversalTime();
+        DateTimeOffset endUtc = endExclusive.ToUniversalTime();
+        return await dbContext.Tickets
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(ticket =>
+                ticket.DeletedAt == null
+                && ticket.Sale.DeletedAt == null
+                && ticket.Sale.SaleDate >= startUtc
+                && ticket.Sale.SaleDate < endUtc)
+            .GroupBy(ticket => new
+            {
+                ticket.Sale.BuyerId,
+                ticket.Sale.Buyer.FirstName,
+                ticket.Sale.Buyer.LastName,
+                ticket.Sale.Buyer.DocumentNumber,
+                ticket.Sale.Buyer.DeletedAt,
+            })
+            .OrderByDescending(group => group.Count())
+            .ThenByDescending(group => group.Sum(ticket => ticket.UnitPrice))
+            .ThenBy(group => group.Key.LastName)
+            .ThenBy(group => group.Key.FirstName)
+            .ThenBy(group => group.Key.BuyerId)
+            .Select(group => new ReportTopBuyerRow(
+                group.Key.BuyerId,
+                group.Key.FirstName,
+                group.Key.LastName,
+                group.Key.DocumentNumber,
+                group.Count(),
+                group.Sum(ticket => ticket.UnitPrice),
+                group.Key.DeletedAt))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 
     public Task<ReportTopRideRow?> GetTopSellingRideAsync(
         DateTimeOffset cutoff,
