@@ -12,7 +12,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-    <PackageReference Include="Scalar.AspNetCore" Version="3.5.2" />
+    <PackageReference Include="Scalar.AspNetCore" Version="3.6.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <!-- Pinned above a transitive advisory; remove once Serilog ships the patch. -->
     <PackageReference Include="System.Text.Json" Version="11.0.1" />
